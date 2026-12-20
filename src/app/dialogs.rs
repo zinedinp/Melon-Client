@@ -6,6 +6,7 @@
 use std::sync::Arc;
 
 use crate::game::InWorld;
+use melon_gui::screen::ScreenAction;
 use melon_gui::screens::dialog::{DialogLayer, DialogRequest, DialogScreen, WaitingScreen};
 use melon_net::dialog::connection::{self, Request};
 use melon_net::dialog::{AfterAction, Dialog, DialogClick};
@@ -118,7 +119,11 @@ impl RunningState {
         match event {
             ClickEvent::RunCommand { command } => {
                 if let Some(world) = &self.world {
-                    world.run_command(&command);
+                    let action = world.run_command(&command, &self.env.lang);
+                    if let ScreenAction::Open(screen) = action {
+                        let ctx = self.env.ctx(self.scale());
+                        self.screens.push(screen, &ctx);
+                    }
                 } else {
                     melon_base::warn!("No commands in the configuration phase: {command}");
                 }

@@ -2,10 +2,11 @@
 
 use melon_protocol::component::ClickEvent;
 
+use super::abilities::ChatAbilities;
 use crate::hud::item_slot::ItemPainter;
 use crate::overlay::chat::Chat;
 use crate::overlay::{OverlayAction, OverlayContext};
-use crate::screen::TextEvent;
+use crate::screen::{CursorKind, TextEvent};
 use crate::text::font::Font;
 use crate::text::{self, Hover, StyledText, TextStyle, colors};
 use crate::widgets::text_input::{Edit, TextInput};
@@ -14,7 +15,7 @@ use melon_base::gfx::quad::DrawList;
 use melon_core::math::argb;
 use melon_net::play::chat::Suggestions;
 use melon_net::play::chat::command_suggestions::{self, Known, SELECTOR_LEVEL, Source};
-use melon_net::play::chat::commands::{CommandTree, SpanKind};
+use melon_net::play::chat::commands::{CommandTree, ParseError, SpanKind};
 use melon_settings::options::{ChatSettings, ChatVisibility};
 
 /// `ChatScreen.input.setMaxLength(256)`.
@@ -46,6 +47,15 @@ use melon_settings::options::ChatToggle;
 use miraculix::cast::Cast;
 use suggest::{Completer, Pending, SuggestionList};
 
+/// What sending the input does.
+#[derive(Clone, Copy, Default)]
+struct Typed {
+    /// `currentParseIsCommand`.
+    command: bool,
+    /// `currentParseIsMessage`: it sends a chat message, a command's argument too.
+    message: bool,
+}
+
 pub struct ChatInput {
     input: TextInput,
     history_pos: usize,
@@ -65,8 +75,12 @@ pub struct ChatInput {
     colors: Option<(String, Vec<[f32; 3]>)>,
     /// `commandUsage`.
     usage: Vec<StyledText>,
-    /// The character the usage lines start over.
-    usage_start: usize,
+    /// The character the usage lines start over; at the screen's edge without one.
+    usage_start: Option<usize>,
+    /// `setRestrictions`.
+    abilities: ChatAbilities,
+    typed: Typed,
+    cursor: CursorKind,
 }
 
 impl ChatInput {
@@ -88,7 +102,10 @@ impl ChatInput {
             selecting: false,
             colors: None,
             usage: Vec::new(),
-            usage_start: 0,
+            usage_start: None,
+            abilities: ChatAbilities::new(ChatVisibility::Full, false),
+            typed: Typed::default(),
+            cursor: CursorKind::Default,
         }
     }
 
@@ -161,10 +178,10 @@ impl ChatInput {
                 self.suggest_names(completer.source.known);
             }
             TextEvent::Enter => {
-                let message = normalize(&self.value());
-                if !may_send(&message, settings) {
+                if !self.has_allowed_input() {
                     return OverlayAction::None;
                 }
+                let message = normalize(&self.value());
                 if !message.is_empty() {
                     chat.add_recent(&message);
                 }
@@ -201,13 +218,13 @@ impl ChatInput {
         }
         let entry = chat.history.get(pos).unwrap_or_default().to_owned();
         self.set_value(&entry);
-        let _ = self.edited(settings, completer);
+        let action = self.edited(settings, completer);
         // `setAllowSuggestions(false)`.
         self.allow_suggestions = false;
         self.suggestions = None;
         self.input.set_suggestion(None);
         self.history_pos = pos;
-        OverlayAction::None
+        action
     }
 
     /// `mouseScrolled`: the list under the mouse scrolls, else the chat.
@@ -258,7 +275,7 @@ impl ChatInput {
             self.selecting = true;
             return OverlayAction::None;
         }
-        if chat.is_over_queue(font, completer.lang, size.1, (mx, my)) {
+        if !shift && chat.is_over_queue(font, completer.lang, size.1, (mx, my)) {
             chat.accept_next_delayed(font);
             return OverlayAction::None;
         }
@@ -267,7 +284,7 @@ impl ChatInput {
         };
         if shift {
             if let Some(insertion) = &style.insertion {
-                self.insert(insertion, settings, completer);
+                return self.insert(insertion, settings, completer);
             }
             return OverlayAction::None;
         }
@@ -309,9 +326,14 @@ impl ChatInput {
         OverlayAction::None
     }
 
-    fn insert(&mut self, text: &str, settings: &ChatSettings, completer: &Completer) {
+    fn insert(
+        &mut self,
+        text: &str,
+        settings: &ChatSettings,
+        completer: &Completer,
+    ) -> OverlayAction {
         self.input.insert(text);
-        let _ = self.edited(settings, completer);
+        self.edited(settings, completer)
     }
 
     /// The unsent text, for the next opening (`removed`'s draft). A restored draft
@@ -355,13 +377,4 @@ pub fn normalize(message: &str) -> String {
             units <= MAX_LENGTH
         })
         .collect()
-}
-
-/// `ChatAbilities` for the chat visibility.
-fn may_send(message: &str, settings: &ChatSettings) -> bool {
-    match settings.visibility {
-        ChatVisibility::Full => true,
-        ChatVisibility::System => message.starts_with('/') || message.is_empty(),
-        ChatVisibility::Hidden => message.is_empty(),
-    }
 }

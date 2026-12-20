@@ -197,7 +197,8 @@ impl RunningState {
 
     /// `AbstractWidget.handleCursor`.
     fn update_os_cursor(&self) {
-        let Some(cursor) = self.screens.cursor() else {
+        let overlay = || self.world.as_ref()?.overlay_cursor();
+        let Some(cursor) = self.screens.cursor().or_else(overlay) else {
             return;
         };
         self.window.set_cursor(match cursor {
@@ -325,6 +326,7 @@ impl RunningState {
             if let Some(world) = &mut self.world {
                 world.mouse_moved(x, y, &ui);
             }
+            self.update_os_cursor();
             return;
         }
         if let Some(screen) = self.screens.top_mut() {

@@ -8,6 +8,7 @@ fn with_completer(f: impl FnOnce(&Completer)) {
     let node = |kind, children: &[usize]| Node {
         kind,
         executable: true,
+        restricted: false,
         children: children.to_vec(),
         redirect: None,
     };
@@ -44,6 +45,8 @@ fn with_completer(f: impl FnOnce(&Completer)) {
             "Integer must not be less than %s, found %s",
         ),
         ("command.context.parse_error", "%s at position %s: %s"),
+        ("command.unknown.command", "Unknown"),
+        ("command.unknown.argument", "Incorrect"),
     ]);
     let known = Known {
         players: vec!["Steve".to_owned(), "alex".to_owned()],
@@ -173,7 +176,7 @@ fn history_and_suggestions_end_a_draft() {
 fn a_rejected_value_is_red_with_its_error() {
     with_completer(|completer| {
         let mut screen = ChatInput::new("/give -1", false, 0);
-        screen.update_command_info(completer, false);
+        screen.edited(&ChatSettings::default(), completer);
         let (_, colors) = screen.colors.clone().unwrap();
         assert_eq!(colors[6..], [colors::RED; 2]);
         assert_ne!(colors[1], colors::RED);
@@ -190,7 +193,52 @@ fn a_cursor_before_the_slash_asks_for_nothing() {
     with_completer(|completer| {
         let mut screen = ChatInput::new("/sh recreate", false, 0);
         screen.input.set_cursor(0);
-        screen.update_command_info(completer, false);
+        screen.edited(&ChatSettings::default(), completer);
         assert_eq!(screen.usage, [] as [StyledText; 0]);
+    });
+}
+
+#[test]
+fn the_navigation_leaves_the_chat_its_keys() {
+    use crate::overlay::Overlay;
+    assert!(ChatInput::new("hi", false, 0).typing());
+}
+
+#[test]
+fn unknown_parts_are_explained() {
+    with_completer(|completer| {
+        let usage = |text: &str| {
+            let mut screen = ChatInput::new(text, false, 0);
+            screen.edited(&ChatSettings::default(), completer);
+            let lines = screen.usage.iter().map(StyledText::to_plain);
+            lines.collect::<Vec<_>>()
+        };
+        assert_eq!(usage("/foo"), ["Unknown at position 1: /<--[HERE]"]);
+        assert_eq!(
+            usage("/gamemode x"),
+            ["Incorrect at position 10: /gamemode <--[HERE]"]
+        );
+        assert_eq!(
+            usage("/gamemode survival "),
+            ["Incorrect at position 18: ...e survival<--[HERE]"]
+        );
+    });
+}
+
+#[test]
+fn restricted_input_stays() {
+    with_completer(|completer| {
+        let settings = ChatSettings::default();
+        let mut chat = Chat::new(melon_net::play::chat::ChatTypes::default(), None, None);
+        let mut sends = |text: &str| {
+            let mut screen = ChatInput::new(text, false, 0);
+            screen.abilities = ChatAbilities::new(ChatVisibility::System, false);
+            screen.edited(&settings, completer);
+            let action = screen.on_text(&TextEvent::Enter, &mut chat, &settings, completer);
+            matches!(action, OverlayAction::Send(_))
+        };
+        assert!(sends("/give 3"));
+        assert!(sends(""));
+        assert!(!sends("hello"));
     });
 }

@@ -29,6 +29,8 @@ pub enum ScreenAction {
     LeaveWorld,
     /// The death screen's Respawn.
     Respawn,
+    /// The command confirmation's Run Command (no slash), then back.
+    RunCommand(String),
     /// An options screen changed a setting.
     ChangeConfig(ConfigChange),
     /// `Util.getPlatform().openUri`, then back.

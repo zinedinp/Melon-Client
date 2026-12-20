@@ -2,8 +2,8 @@
 
 use super::{
     ARGUMENT_COLORS, ChatInput, ChatSettings, CommandTree, Known, Lang, OverlayAction,
-    OverlayContext, SELECTOR_LEVEL, SUGGESTION_LINES, Source, SpanKind, StyledText, Suggestions,
-    TextStyle, colors, command_suggestions,
+    OverlayContext, ParseError, SELECTOR_LEVEL, SUGGESTION_LINES, Source, SpanKind, StyledText,
+    Suggestions, TextStyle, colors, command_suggestions,
 };
 use melon_settings::options::ChatToggle;
 use miraculix::cast::Cast;
@@ -73,6 +73,27 @@ impl SuggestionList {
 pub(super) struct Pending {
     /// Each with the character it starts at.
     matches: Vec<(usize, Match)>,
+    /// Whether the answer opens the list.
+    show: bool,
+    /// Only the server completes here, so its order stays (`Suggestions.merge` of one).
+    alone: bool,
+    /// The usage to show then: with something to suggest, and with nothing.
+    usage: [Vec<StyledText>; 2],
+}
+
+impl Pending {
+    /// The usage when `nothing` completes the command, or when something does.
+    fn into_usage(self, nothing: bool) -> Vec<StyledText> {
+        let [some, none] = self.usage;
+        if nothing { none } else { some }
+    }
+}
+
+/// `COMMANDS_NOT_ALLOWED_TEXT` and `MESSAGES_NOT_ALLOWED_TEXT`.
+fn not_allowed(lang: &Lang, key: &'static str) -> StyledText {
+    let mut line = StyledText::default();
+    line.push(lang.get(key), &TextStyle::colored(colors::RED));
+    line
 }
 
 /// `Suggestions.merge`: every match widened to start where the first starts.
@@ -121,29 +142,45 @@ fn parse_error(lang: &Lang, value: &str, message: &str, position: usize) -> Styl
     StyledText::plain(&line)
 }
 
-/// `CommandSuggestions.getLastWordIndex`: the byte after the last run of whitespace.
+/// `CommandSuggestions.getLastWordIndex`: the byte after the last run of `\s`.
 fn last_word_index(text: &str) -> usize {
     text.char_indices()
-        .rfind(|(_, c)| c.is_whitespace())
+        .rfind(|(_, c)| matches!(c, ' ' | '\t'..='\r'))
         .map_or(0, |(i, c)| i + c.len_utf8())
 }
 
 impl ChatInput {
-    /// `updateCommandInfo` without the completions; with `keep` (`keepSuggestions`,
-    /// while a suggestion is applied) the list stays and no usage is shown.
+    /// `updateCommandInfo` without the completions and the usage that waits for them;
+    /// with `keep` (`keepSuggestions`, while a suggestion is applied) the list stays.
     pub(super) fn update_command_info(&mut self, completer: &Completer, keep: bool) {
         if !keep {
             self.input.set_suggestion(None);
             self.suggestions = None;
         }
         self.usage.clear();
+        self.usage_start = None;
         let value = self.value();
-        if !value.starts_with('/') {
+        let Some(command) = value.strip_prefix('/') else {
             self.colors = None;
+            // A blank line forgets a command, but not a message.
+            self.typed.message &= !self.typed.command;
+            self.typed.command = false;
+            if !value.trim().is_empty() {
+                self.typed.message = true;
+                if !self.abilities.can_send_messages() {
+                    self.usage.push(not_allowed(
+                        completer.lang,
+                        "chat_screen.messages_not_allowed",
+                    ));
+                }
+            }
             return;
-        }
+        };
         let tree = completer.tree;
-        let parse = tree.complete(&value[1..]);
+        self.typed.command = true;
+        // `hasMessageArguments`.
+        self.typed.message = !tree.signable_arguments(command).is_empty();
+        let parse = tree.complete(command);
         let char_at = |byte: usize| value[..=byte].chars().count();
         let mut colors = vec![colors::GRAY; value.chars().count()];
         let mut next = 0;
@@ -162,55 +199,71 @@ impl ChatInput {
             }
         }
         self.colors = Some((value.clone(), colors));
-        if keep {
-            return;
-        }
+    }
 
-        // A cursor before the `/` asks for nothing, as vanilla's `cursor >= 1` check.
-        let before = self.input.before_cursor();
-        let Some(before) = before.strip_prefix('/') else {
-            return;
+    /// `CommandSuggestions.hasAllowedInput`.
+    pub(super) const fn has_allowed_input(&self) -> bool {
+        (!self.typed.message || self.abilities.can_send_messages())
+            && (!self.typed.command || self.abilities.can_send_commands())
+    }
+
+    /// `updateUsageInfo` for the command typed, once it is known whether anything
+    /// completes it: the parse errors, or what may stand there, then what the chat
+    /// abilities forbid.
+    fn usage_lines(&self, completer: &Completer, nothing_to_suggest: bool) -> Vec<StyledText> {
+        let (tree, lang) = (completer.tree, completer.lang);
+        let (value, before) = (self.value(), self.input.before_cursor());
+        let (Some(command), Some(before)) = (value.strip_prefix('/'), before.strip_prefix('/'))
+        else {
+            return Vec::new();
         };
-        let at = tree.complete(before);
-        self.usage_start = char_at(at.start);
+        let parse = tree.complete(command);
         let at_end = self.input.cursor() == self.input.len();
-        // `updateUsageInfo`: at the end, with nothing to suggest, the parse errors.
-        let word = &before[at.start..];
-        let nothing_to_suggest = at.literals.is_empty()
-            && at.arguments.iter().all(|argument| {
-                command_suggestions::suggest(argument, word, &completer.source).is_some_and(
-                    |found| {
-                        found
-                            .iter()
-                            .all(|s| word.get(s.offset..) == Some(s.text.as_str()))
-                    },
-                )
-            });
-        if at_end && at.unparsed && nothing_to_suggest {
-            let lang = completer.lang;
-            if parse.errors.is_empty() {
-                let position = 1 + parse.spans.last().map_or(0, |s| s.range.start);
-                let message = lang.get("command.unknown.argument");
-                self.usage
-                    .push(parse_error(lang, &value, message, position));
+        let error_line = |error: &ParseError| {
+            let args: Vec<&str> = error.args.iter().map(String::as_str).collect();
+            let message = lang.format(error.key, &args);
+            // `getExceptionMessage`: without a context, only the message.
+            error.cursor.map_or_else(
+                || StyledText::plain(&message),
+                |cursor| parse_error(lang, &value, &message, 1 + cursor),
+            )
+        };
+        let mut lines: Vec<StyledText> = if at_end && nothing_to_suggest {
+            parse.errors.iter().map(error_line).collect()
+        } else {
+            Vec::new()
+        };
+        if lines.is_empty() {
+            let gray = TextStyle::colored(colors::GRAY);
+            for line in tree.smart_usage(tree.complete(before).parent) {
+                let mut text = StyledText::default();
+                text.push(&line, &gray);
+                lines.push(text);
             }
-            for error in &parse.errors {
-                let args: Vec<&str> = error.args.iter().map(String::as_str).collect();
-                let message = lang.format(error.key, &args);
-                // `getExceptionMessage`: without a context, only the message.
-                self.usage.push(match error.cursor {
-                    Some(cursor) => parse_error(lang, &value, &message, 1 + cursor),
-                    None => StyledText::plain(&message),
+            if lines.is_empty()
+                && at_end
+                && let Some(unread) = tree.unread_from(command, &parse)
+            {
+                // `Commands.getParseException`.
+                lines.push(if let [error] = parse.errors.as_slice() {
+                    error_line(error)
+                } else {
+                    let key = if unread == 0 {
+                        "command.unknown.command"
+                    } else {
+                        "command.unknown.argument"
+                    };
+                    parse_error(lang, &value, lang.get(key), 1 + unread)
                 });
             }
-            return;
         }
-        let gray = TextStyle::colored(colors::GRAY);
-        for line in tree.smart_usage(at.parent) {
-            let mut text = StyledText::default();
-            text.push(&line, &gray);
-            self.usage.push(text);
+        if !self.abilities.can_send_commands() {
+            lines.push(not_allowed(lang, "chat_screen.commands_not_allowed"));
         }
+        if self.typed.message && !self.abilities.can_send_messages() {
+            lines.push(not_allowed(lang, "chat_screen.messages_not_allowed"));
+        }
+        lines
     }
 
     /// `ChatScreen.onEdited`: completions are asked for again.
@@ -237,13 +290,16 @@ impl ChatInput {
         self.transaction += 1;
         self.pending = None;
         let text = self.input.before_cursor();
-        if !text.starts_with('/') || !(settings.toggles.on(ChatToggle::AutoSuggestions) || forced) {
+        // A cursor before the `/` asks for nothing, as vanilla's `cursor >= 1` check.
+        if !text.starts_with('/') {
             return OverlayAction::None;
         }
+        let show = settings.toggles.on(ChatToggle::AutoSuggestions) || forced;
         let completion = completer.tree.complete(&text[1..]);
         let word_start = 1 + completion.start;
         let word = &text[word_start..];
         let start = text[..word_start].chars().count();
+        self.usage_start = Some(start);
         // `SuggestionsBuilder.suggest` drops what is typed already.
         let mut found: Vec<(usize, Match)> = completion
             .literals
@@ -270,22 +326,41 @@ impl ChatInput {
             }
         }
         if ask_server {
-            self.pending = Some(Pending { matches: found });
+            let alone = completer.tree.has_one_child(completion.parent);
+            self.pending = Some(Pending {
+                matches: found,
+                show,
+                alone,
+                usage: [false, true].map(|nothing| self.usage_lines(completer, nothing)),
+            });
             return OverlayAction::RequestSuggestions {
                 transaction: self.transaction,
                 text,
             };
         }
+        self.usage = self.usage_lines(completer, found.is_empty());
         let end = text.chars().count();
-        if let Some((start, matches)) = merge(&text, found) {
-            self.open_list(start, end - start, matches);
+        if show
+            && self.allow_suggestions
+            && let Some((start, matches)) = merge(&text, found)
+        {
+            self.open_list(start, end - start, matches, true);
         }
         OverlayAction::None
     }
 
+    /// The usage of a command just opened with. The server isn't asked yet: what it
+    /// completes counts as completable.
+    pub(super) fn open_usage(&mut self, settings: &ChatSettings, completer: &Completer) {
+        self.request(settings, false, completer);
+        if let Some(pending) = self.pending.take() {
+            self.usage = pending.into_usage(false);
+        }
+    }
+
     /// `ClientboundCommandSuggestionsPacket` for the latest request.
     pub(super) fn receive_suggestions(&mut self, suggestions: Suggestions, lang: &Lang) {
-        if suggestions.transaction != self.transaction || !self.allow_suggestions {
+        if suggestions.transaction != self.transaction {
             return;
         }
         // The range counts UTF-16 units, as Java's strings do.
@@ -301,22 +376,30 @@ impl ChatInput {
             })
             .collect();
         // `Suggestions.merge`: the tree's own completions join them.
-        if let Some(pending) = self.pending.take() {
-            found.extend(pending.matches);
+        let (mut show, mut alone) = (true, false);
+        if let Some(mut pending) = self.pending.take() {
+            found.append(&mut pending.matches);
+            (show, alone) = (pending.show, pending.alone);
+            self.usage = pending.into_usage(found.is_empty());
         }
-        if let Some((start, matches)) = merge(&value, found) {
-            self.open_list(start, end.max(start) - start, matches);
+        if show
+            && self.allow_suggestions
+            && let Some((start, matches)) = merge(&value, found)
+        {
+            self.open_list(start, end.max(start) - start, matches, !alone);
         }
     }
 
     /// `showSuggestions` with `sortSuggestions`: the list opens on its first entry.
-    fn open_list(&mut self, start: usize, length: usize, mut matches: Vec<Match>) {
+    fn open_list(&mut self, start: usize, length: usize, mut matches: Vec<Match>, sort: bool) {
         if matches.is_empty() {
             return;
         }
-        // `Suggestions.create` sorts them ignoring case.
-        matches.sort_by_cached_key(|(m, _)| m.to_lowercase());
-        matches.dedup_by(|a, b| a.0 == b.0);
+        if sort {
+            // `Suggestions.create` sorts them ignoring case.
+            matches.sort_by_cached_key(|(m, _)| m.to_lowercase());
+            matches.dedup_by(|a, b| a.0 == b.0);
+        }
         let before = self.input.before_cursor();
         let last_word = before[last_word_index(&before)..].to_lowercase();
         let namespaced = format!("minecraft:{last_word}");
@@ -332,7 +415,7 @@ impl ChatInput {
             selected: 0,
             offset: 0,
             cycled: false,
-            last_mouse: self.mouse,
+            last_mouse: (0.0, 0.0),
         });
         self.select(0);
     }
@@ -361,6 +444,7 @@ impl ChatInput {
             before[..start].chars().count(),
             word.chars().count(),
             matches,
+            true,
         );
     }
 

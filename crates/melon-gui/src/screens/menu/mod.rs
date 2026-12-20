@@ -1,5 +1,6 @@
 //! The title screen and everything reached from it before a world.
 
+pub mod confirm_command;
 pub mod confirm_delete;
 pub mod confirm_link;
 pub mod connecting;

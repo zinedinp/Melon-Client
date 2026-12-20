@@ -176,7 +176,9 @@ impl Element for TextElement {
         let style = self.style_at(ui.font(), mouse.0, mouse.1)?;
         match style.hover.as_deref()? {
             Hover::Text(text) => Some(text::wrap(ui.font(), text, (ui.width / 2.0).max(200.0))),
-            Hover::Entity(name) => Some(vec![name.clone()]),
+            Hover::Entity(lines) => {
+                crate::hud::item_slot::advanced_tooltips().then(|| lines.clone())
+            }
             Hover::Item {
                 id,
                 count,

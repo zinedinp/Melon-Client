@@ -1,9 +1,9 @@
 //! Drawing the chat input.
 
 use super::{
-    Chat, ChatInput, ChatSettings, DrawList, Font, Hover, ItemPainter, Lang, SUGGESTION_COLOR,
-    SUGGESTION_LINES, SUGGESTION_SELECTED, StyledText, TEXT_COLOR, TextStyle, USAGE_OFFSET, argb,
-    colors, text,
+    Chat, ChatInput, ChatSettings, CursorKind, DrawList, Font, Hover, ItemPainter, Lang,
+    OverlayContext, SUGGESTION_COLOR, SUGGESTION_LINES, SUGGESTION_SELECTED, StyledText,
+    TEXT_COLOR, TextStyle, USAGE_OFFSET, argb, colors, text,
 };
 use crate::overlay::chat::sprites::{ChatTextures, LOCK_SIZE};
 use miraculix::cast::Cast;
@@ -73,6 +73,27 @@ impl ChatInput {
         }
     }
 
+    /// What the mouse is over asks for: text that does something, the input or the
+    /// completion list, the last drawn on top.
+    pub(super) fn cursor_at(&self, ctx: &OverlayContext) -> CursorKind {
+        let (font, size, mouse) = (ctx.font, ctx.size, self.mouse);
+        if self.over_suggestions(font, size) {
+            return CursorKind::Pointer;
+        }
+        if mouse.0 >= 4.0 && (size.1 - 12.0..size.1).contains(&mouse.1) {
+            return CursorKind::Text;
+        }
+        let clickable = ctx
+            .chat
+            .style_at(font, size.1, mouse.0, mouse.1)
+            .is_some_and(|style| style.click.is_some() || (ctx.shift && style.insertion.is_some()));
+        if clickable || ctx.chat.is_over_queue(font, ctx.lang, size.1, mouse) {
+            CursorKind::Pointer
+        } else {
+            CursorKind::Default
+        }
+    }
+
     /// The input's width; narrower by the lock's room while it shows (Melon only).
     fn input_width(chat: &Chat, width: f32) -> f32 {
         width - 4.0 - chat.lock().map_or(0.0, |_| LOCK_ROOM)
@@ -100,7 +121,8 @@ impl ChatInput {
     ) {
         let (width, height) = size;
         let font = painter.font;
-        let alpha = settings.background_opacity.nearest_as::<f32>();
+        // `Options.getBackgroundColor(Integer.MIN_VALUE)`.
+        let alpha = settings.world_background_opacity(128.0 / 255.0);
         let input_width = Self::input_width(chat, width);
         draw_list.push_fill(
             painter.white,
@@ -186,7 +208,9 @@ impl ChatInput {
         {
             let lines = match hover {
                 Hover::Text(text) => text::wrap(font, text, (width / 2.0).max(200.0)),
-                Hover::Entity(name) => vec![name.clone()],
+                // `GuiGraphicsExtractor.componentHoverEffect`: with F3 + H only.
+                Hover::Entity(_) if !crate::hud::item_slot::advanced_tooltips() => return,
+                Hover::Entity(lines) => lines.clone(),
                 Hover::Item {
                     id,
                     count,
@@ -212,8 +236,11 @@ impl ChatInput {
             .iter()
             .map(|line| text::width(font, line))
             .fold(0.0, f32::max);
-        let before = self.input.slice(0, self.usage_start);
-        let x = (Self::text_x() + font.text_width(&before))
+        let x = self
+            .usage_start
+            .map_or(0.0, |start| {
+                Self::text_x() + font.text_width(&self.input.slice(0, start))
+            })
             .min(Self::text_x() + (width - 4.0) - usage_width)
             .max(0.0);
         for (i, line) in self.usage.iter().enumerate() {

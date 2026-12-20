@@ -4,7 +4,7 @@ use super::{ChatInput, Completer};
 use crate::overlay::chat::abilities::ChatAbilities;
 use crate::overlay::container_input::MouseButtonKind;
 use crate::overlay::{ChatExit, Overlay, OverlayAction, OverlayContext, OverlayDraw, OverlayKind};
-use crate::screen::TextEvent;
+use crate::screen::{CursorKind, TextEvent};
 use melon_assets::i18n::Lang;
 use melon_net::play::chat::Suggestions;
 use melon_settings::input::InputBind;
@@ -15,12 +15,22 @@ impl Overlay for ChatInput {
         OverlayKind::Chat
     }
 
-    fn mouse_moved(&mut self, x: f32, y: f32, dragging: bool, _ctx: &mut OverlayContext) {
+    fn mouse_moved(&mut self, x: f32, y: f32, dragging: bool, ctx: &mut OverlayContext) {
         self.on_mouse_move(x, y);
         self.selecting &= dragging;
         if self.selecting {
             self.input.drag(x - Self::text_x());
         }
+        self.cursor = self.cursor_at(ctx);
+    }
+
+    /// The input always has the keys, Tab included.
+    fn typing(&self) -> bool {
+        true
+    }
+
+    fn cursor(&self) -> CursorKind {
+        self.cursor
     }
 
     fn mouse_button(
@@ -53,9 +63,11 @@ impl Overlay for ChatInput {
     fn opened(&mut self, ctx: &mut OverlayContext) {
         let abilities = ChatAbilities::current(ctx.chat_settings.visibility);
         ctx.chat.set_prompt(abilities.prompt(), ctx.font, ctx.lang);
+        self.abilities = abilities;
         let known = Completer::known(ctx);
         let completer = Completer::new(ctx, &known);
         self.update_command_info(&completer, false);
+        self.open_usage(ctx.chat_settings, &completer);
     }
 
     fn key(

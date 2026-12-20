@@ -6,7 +6,7 @@
 use super::WorldContext;
 use crate::game::{InWorld, ModHooks};
 use melon_gui::nav::{self, NavKey, Node};
-use melon_gui::overlay::OverlayNode;
+use melon_gui::overlay::{OverlayKind, OverlayNode};
 use melon_gui::screen::ScreenAction;
 use melon_gui::widgets::Rect;
 use melon_mods::PanelNode;
@@ -58,7 +58,12 @@ impl InWorld {
             let button = self.nav.released(bind)?;
             return Some(self.press_with(button, false, modifiers, ui));
         }
-        let typing = self.overlay.as_ref()?.typing() || self.mods.typing();
+        let overlay = self.overlay.as_ref()?;
+        // The chat keeps Tab too, for its completions.
+        if overlay.kind() == OverlayKind::Chat && !self.mods_modal() {
+            return None;
+        }
+        let typing = overlay.typing() || self.mods.typing();
         // A text field keeps its arrows, Space and Enter; Tab leaves it, and Enter
         // clicks once the keys have moved off it.
         if typing && bind.name() != "key.keyboard.tab" && !(self.nav.leads() && nav::is_press(bind))

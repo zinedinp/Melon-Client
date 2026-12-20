@@ -77,11 +77,14 @@ use crate::render::ActiveRenderer;
 use camera::CameraMode;
 use keys::Keys;
 use level_meshes::{BlockEntityMeshes, LevelMeshes};
+use melon_assets::i18n::Lang;
 use melon_core::bits::Bits;
 use melon_gui::hud::StatusFlag;
 use melon_gui::hud::debug::{DebugOverlay, RenderStats};
 use melon_gui::hud::{Hud, PlayerStatus};
 use melon_gui::overlay::chat::Chat;
+use melon_gui::screen::ScreenAction;
+use melon_gui::screens::menu::confirm_command::confirm_command_screen;
 use melon_gui::text::font::Font;
 use melon_net::join::Joined;
 use melon_render::EntityDraw;
@@ -691,9 +694,20 @@ impl InWorld {
     }
 
     /// `ClientPacketListener.sendUnattendedCommand`: a command a dialog or
-    /// a link runs, its `/` dropped (`Commands.trimOptionalPrefix`).
-    pub fn run_command(&self, command: &str) {
+    /// a link runs, its `/` dropped (`Commands.trimOptionalPrefix`). One that doesn't
+    /// parse, needs permissions or would be signed asks first.
+    pub fn run_command(&self, command: &str, lang: &Lang) -> ScreenAction {
         let command = command.strip_prefix('/').unwrap_or(command);
+        let check = self.commands.verify(command);
+        if let Some(screen) = confirm_command_screen(command, check, lang) {
+            return ScreenAction::open(screen);
+        }
+        self.joined.session.send_command(command);
+        ScreenAction::None
+    }
+
+    /// The confirmation's Run Command.
+    pub fn run_confirmed_command(&self, command: &str) {
         self.joined.session.send_command(command);
     }
 

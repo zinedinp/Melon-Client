@@ -28,6 +28,12 @@ impl RunningState {
             ScreenAction::EnterWorld(joined) => self.enter_world(*joined),
             ScreenAction::LeaveWorld => self.leave_world(None),
             ScreenAction::Respawn => self.respawn(),
+            ScreenAction::RunCommand(command) => {
+                if let Some(world) = &self.world {
+                    world.run_confirmed_command(&command);
+                }
+                self.close_top_screen();
+            }
             ScreenAction::OpenUrl(url) => self.then_back(|| open_url(&url)),
             ScreenAction::Copy(text) => self.then_back(|| copy_to_clipboard(&text)),
             ScreenAction::Clipboard(text) => copy_to_clipboard(&text),

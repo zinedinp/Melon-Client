@@ -105,7 +105,8 @@ pub enum Hover {
         count: i32,
         components: Option<serde_json::Value>,
     },
-    Entity(StyledText),
+    /// `EntityTooltipInfo.getTooltipLines`.
+    Entity(Vec<StyledText>),
 }
 
 /// `ChatFormatting`'s style codes: `§l`, `§o`, `§n`, `§m`, `§k`.
@@ -231,10 +232,19 @@ impl TextStyle {
                     count: *count,
                     components: components.clone(),
                 },
-                HoverEvent::ShowEntity { name, id, .. } => Hover::Entity(match name {
-                    Some(name) => StyledText::from_component(name, lang),
-                    None => StyledText::plain(id),
-                }),
+                HoverEvent::ShowEntity { name, id, uuid } => {
+                    let (namespace, path) = id.split_once(':').unwrap_or(("minecraft", id));
+                    let kind =
+                        Component::translatable(format!("entity.{namespace}.{path}"), Vec::new());
+                    let kind = Component::translatable("gui.entity_tooltip.type", vec![kind]);
+                    Hover::Entity(
+                        name.iter()
+                            .map(|name| StyledText::from_component(name, lang))
+                            .chain([StyledText::from_component(&kind, lang)])
+                            .chain(uuid.map(|uuid| StyledText::plain(&uuid.to_string())))
+                            .collect(),
+                    )
+                }
             }));
         }
         if let Some(insertion) = &style.insertion {

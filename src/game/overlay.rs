@@ -39,6 +39,11 @@ impl InWorld {
         self.overlay.is_some()
     }
 
+    /// The OS cursor the open overlay asks for.
+    pub fn overlay_cursor(&self) -> Option<melon_gui::screen::CursorKind> {
+        self.overlay.as_ref().map(|overlay| overlay.cursor())
+    }
+
     /// Which overlay is open, if any.
     pub(super) fn overlay_kind(&self) -> Option<OverlayKind> {
         self.overlay.as_ref().map(|overlay| overlay.kind())
@@ -326,10 +331,7 @@ impl InWorld {
                     .session
                     .send_command_suggestion(transaction, &text);
             }
-            OverlayAction::RunCommand(command) => {
-                let command = command.trim_start_matches('/');
-                self.joined.session.send_command(command);
-            }
+            OverlayAction::RunCommand(command) => return self.run_command(&command, ui.lang),
             OverlayAction::OpenUrl(url) => {
                 return if ui.config.chat.toggles.on(ChatToggle::LinksPrompt) {
                     ScreenAction::open(melon_gui::screens::menu::confirm_link::confirm_link_screen(

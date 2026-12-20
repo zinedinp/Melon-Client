@@ -15,6 +15,7 @@ const KIND_MASK: u8 = 3;
 const EXECUTABLE: u8 = 4;
 const HAS_REDIRECT: u8 = 8;
 const HAS_SUGGESTION_TYPE: u8 = 16;
+const RESTRICTED: u8 = 32;
 /// `command_argument_type` id of `message`, vanilla's only `SignedArgument`.
 const MESSAGE_PARSER: i32 = arg::MESSAGE;
 
@@ -131,8 +132,19 @@ pub struct Node {
     pub kind: NodeKind,
     /// Runs on its own (`getCommand() != null`): what follows is optional.
     pub executable: bool,
+    /// Needs permissions (`SuggestionBox.RESTRICTED_COMMAND`).
+    pub restricted: bool,
     pub children: Vec<usize>,
     pub redirect: Option<usize>,
+}
+
+/// `SuggestionBox.CommandCheckResult`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommandCheck {
+    NoIssues,
+    ParseErrors,
+    SignatureRequired,
+    PermissionsRequired,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -427,6 +439,7 @@ impl CommandTree {
             nodes.push(Node {
                 kind,
                 executable: flags & EXECUTABLE != 0,
+                restricted: flags & RESTRICTED != 0,
                 children,
                 redirect,
             });
@@ -578,6 +591,79 @@ impl CommandTree {
             })
             .into_iter()
             .collect()
+    }
+
+    /// `SuggestionBox.verifyCommand`: what stands against running `command` (no
+    /// slash) without asking the player.
+    #[must_use]
+    pub fn verify(&self, command: &str) -> CommandCheck {
+        let valid = |restricted| {
+            self.end_node(command, restricted)
+                .is_some_and(|node| self.nodes[node].executable)
+        };
+        if !valid(true) {
+            CommandCheck::ParseErrors
+        } else if !self.signable_arguments(command).is_empty() {
+            CommandCheck::SignatureRequired
+        } else if !valid(false) {
+            CommandCheck::PermissionsRequired
+        } else {
+            CommandCheck::NoIssues
+        }
+    }
+
+    /// The node the whole of `command` parses to, through `restricted` ones too or not.
+    fn end_node(&self, command: &str, restricted: bool) -> Option<usize> {
+        let words = split_words(command);
+        let usable = |&c: &usize| restricted || !self.nodes[c].restricted;
+        let mut node = self.root;
+        let mut i = 0;
+        while let Some(&(start, word)) = words.get(i) {
+            let children = self.children(node);
+            // `getRelevantNodes`: a literal that fits leaves the arguments out.
+            let literal = children.iter().copied().find(
+                |&c| matches!(&self.nodes[c].kind, NodeKind::Literal(name) if **name == *word),
+            );
+            let (next, count) = if let Some(c) = literal {
+                (Some(c).filter(usable)?, 1)
+            } else {
+                children.iter().copied().filter(usable).find_map(|c| {
+                    let NodeKind::Argument(argument) = &self.nodes[c].kind else {
+                        return None;
+                    };
+                    let count = if argument.greedy {
+                        words.len() - i
+                    } else {
+                        argument.words
+                    };
+                    let &(last, end) = words.get(i + count - 1)?;
+                    let text = &command[start..last + end.len()];
+                    (!text.is_empty() && argument.check(start, text).is_ok()).then_some((c, count))
+                })?
+            };
+            node = next;
+            i += count;
+        }
+        Some(node)
+    }
+
+    /// Where Brigadier stops reading `command` (no slash), in bytes, if something is
+    /// left: a part that fits nothing, or a space after the last part
+    /// (`ParseResults.getReader`).
+    #[must_use]
+    pub fn unread_from(&self, command: &str, parse: &Completion) -> Option<usize> {
+        if parse.unparsed {
+            return parse.spans.last().map(|span| span.range.start);
+        }
+        // `parseNodes` skips the space before a redirect even with nothing behind it.
+        (parse.start > 0 && parse.start == command.len() && !self.redirects(parse.parent))
+            .then(|| parse.start - 1)
+    }
+
+    /// Whether `node` has a single child: `Suggestions.merge` leaves its answer as it is.
+    #[must_use]
+    pub fn has_one_child(&self, node: usize) -> bool {
+        self.children(node).len() == 1
     }
 
     /// Whether `node` hands on to another's children (`redirect` without its own).
@@ -813,6 +899,40 @@ mod tests {
         );
         assert!(tree.complete("gamem").unparsed);
         assert!(!tree.complete("gamemode").unparsed);
+    }
+
+    #[test]
+    fn unattended_commands_are_verified() {
+        let mut buf = Vec::new();
+        write_var_int(&mut buf, 6).unwrap();
+        node(&mut buf, 0, &[1, 2, 4], None, None);
+        node(&mut buf, 1 | EXECUTABLE, &[], Some("seed"), None);
+        node(&mut buf, 1 | RESTRICTED, &[3], Some("give"), None);
+        node(
+            &mut buf,
+            2 | EXECUTABLE,
+            &[],
+            Some("count"),
+            Some(arg::INTEGER),
+        );
+        node(&mut buf, 1, &[5], Some("me"), None);
+        node(
+            &mut buf,
+            2 | EXECUTABLE,
+            &[],
+            Some("action"),
+            Some(arg::MESSAGE),
+        );
+        write_var_int(&mut buf, 0).unwrap();
+        let tree = CommandTree::decode(&buf).unwrap();
+        assert_eq!(tree.verify("seed"), CommandCheck::NoIssues);
+        assert_eq!(tree.verify("seed x"), CommandCheck::ParseErrors);
+        assert_eq!(tree.verify("give"), CommandCheck::ParseErrors);
+        assert_eq!(tree.verify("give 3"), CommandCheck::PermissionsRequired);
+        assert_eq!(
+            tree.verify("me waves a lot"),
+            CommandCheck::SignatureRequired
+        );
     }
 
     fn kinds(completion: &Completion) -> Vec<(std::ops::Range<usize>, SpanKind)> {

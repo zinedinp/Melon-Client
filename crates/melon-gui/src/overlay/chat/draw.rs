@@ -332,7 +332,10 @@ impl Chat {
         (x, y): (f32, f32),
     ) -> bool {
         let scale = self.scale();
-        if self.delayed.is_empty() || self.lines.is_empty() || scale <= 0.0 {
+        if self.delayed.is_empty()
+            || (self.lines.is_empty() && self.prompt.is_none())
+            || scale <= 0.0
+        {
             return false;
         }
         let chat_bottom = ((screen_height - BOTTOM_MARGIN) / scale).floor();

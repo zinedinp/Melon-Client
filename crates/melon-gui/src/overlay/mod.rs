@@ -15,7 +15,7 @@ use pumpkin_data::item_stack::ItemStack;
 
 use crate::hud::item_slot::ItemPainter;
 use crate::nav::{Direction, Node};
-use crate::screen::TextEvent;
+use crate::screen::{CursorKind, TextEvent};
 use crate::text::font::Font;
 use chat::Chat;
 use container::ContainerTextures;
@@ -331,6 +331,11 @@ pub trait Overlay {
     /// A text field of the overlay has the keys.
     fn typing(&self) -> bool {
         false
+    }
+
+    /// The OS cursor it asks for (`GuiGraphicsExtractor.requestCursor`).
+    fn cursor(&self) -> CursorKind {
+        CursorKind::Default
     }
 
     /// Where the panel is, for the list of status effects beside it.
