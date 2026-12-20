@@ -23,11 +23,6 @@ pub fn block_at(level: &Level, at: DVec3) -> &'static Block {
     Block::from_state_id(BlockStateId::new_or_air(id))
 }
 
-/// The block under `feet` that decides friction and the factors.
-pub(crate) fn block_below(level: &Level, feet: DVec3) -> &'static Block {
-    block_at(level, feet - DVec3::new(0.0, BELOW, 0.0))
-}
-
 /// `Entity.getOnPos(offset)`: with a supporting block, its column at
 /// `feet.y - offset` (the block itself for an offset of `1e-5` or less, or
 /// when it is a fence, wall or gate); without one, the cell under the feet.

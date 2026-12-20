@@ -48,7 +48,7 @@ impl<'a> Travel<'a> {
         heights: FluidHeights,
     ) -> Self {
         let (forward, strafe) = player.movement_input(input);
-        let (sin, cos) = melon_core::math::sin_cos_degrees(player.yaw() + 180.0);
+        let (sin, cos) = melon_core::math::sin_cos_degrees(player.y_rot());
         Self {
             level,
             input,
@@ -132,7 +132,7 @@ impl MoveStates {
         states.add(Box::new(super::fly::Fly));
         states.add(Box::new(super::fluid::Water));
         states.add(Box::new(super::fluid::Lava));
-        states.add(Box::new(super::super::glide::Glide));
+        states.add(Box::new(super::glide::Glide));
         states.add(Box::new(super::land::Land));
         states
     }

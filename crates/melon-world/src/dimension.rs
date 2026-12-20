@@ -125,6 +125,7 @@ pub struct Attributes {
     /// colour over the sky below the horizon.
     pub has_sky_occluder: Option<bool>,
     pub piglins_zombify: Option<bool>,
+    pub fast_lava: Option<bool>,
 }
 
 /// One dimension type.
@@ -157,6 +158,12 @@ impl DimensionType {
     #[must_use]
     pub fn piglins_zombify(&self) -> bool {
         self.attributes.piglins_zombify.unwrap_or(true)
+    }
+
+    /// `EnvironmentAttributes.FAST_LAVA`.
+    #[must_use]
+    pub fn fast_lava(&self) -> bool {
+        self.attributes.fast_lava.unwrap_or(false)
     }
 
     /// `dimension_type/overworld.json`.
@@ -211,6 +218,7 @@ impl DimensionType {
                 sky_light_factor: Some(0.0),
                 sky_light_level: Some(4.0),
                 piglins_zombify: Some(false),
+                fast_lava: Some(true),
                 ..Attributes::default()
             },
         }
@@ -345,6 +353,7 @@ impl Attributes {
             piglins_zombify: json
                 .get("minecraft:gameplay/piglins_zombify")
                 .and_then(as_bool),
+            fast_lava: json.get("minecraft:gameplay/fast_lava").and_then(as_bool),
         }
     }
 }

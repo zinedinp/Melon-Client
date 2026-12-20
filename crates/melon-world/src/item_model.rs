@@ -21,7 +21,7 @@ use miraculix::cast::Cast;
 mod key;
 mod local_time;
 
-pub use key::{ItemKey, KeyedStack, StackKey, Variant};
+pub use key::{ItemKey, KeyedStack, StackKey, Variant, next_damage_will_break};
 
 /// `grass_block`'s and other `minecraft:grass` tints away from any biome.
 const GRASS_TINT: [u8; 3] = [124, 189, 107];

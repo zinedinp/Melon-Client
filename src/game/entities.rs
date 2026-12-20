@@ -167,9 +167,22 @@ impl InWorld {
                 .then_some(*id),
             _ => None,
         };
+        // `ClientLevel.isTickingEntity` decides how a steered vehicle's teleport lands.
+        self.entities.update_driven_ticking(&self.level);
         self.entities.apply(packet, own);
         if let Some(id) = bed {
             self.entities.lay_in_bed(id, &self.level);
+        }
+        if let Some((kind, yaw)) = self.entities.take_new_mount() {
+            self.mounted(kind, yaw);
+        }
+        // `handleTeleportEntity`: a steered vehicle that jumped answers.
+        let report = self.entities.take_vehicle_report();
+        if self.entities.take_seat_jump() {
+            self.reseat_after_teleport();
+        }
+        if report {
+            self.send_move_vehicle();
         }
     }
 
@@ -214,17 +227,6 @@ impl InWorld {
                 places.iter().find(|(i, _)| *i == id).map(|&(_, at)| at)
             }
         });
-        // `Warden.tick`'s heartbeat: volume 5, `getVoicePitch`.
-        for sound in self.entities.take_own_sounds() {
-            let mut instance = melon_audio::SoundInstance::of(sound.event)
-                .on(melon_audio::source::SoundSource::Hostile)
-                .at([sound.at.x, sound.at.y, sound.at.z]);
-            instance.volume = 5.0;
-            instance.pitch = sound.pitch;
-            // `playLocalSound`: seeded from the level's random.
-            self.audio
-                .push(instance.seeded(self.randoms.level.next_long()));
-        }
         for sound in self.entities.take_pickup_sounds() {
             let mut instance = melon_audio::SoundInstance::of("entity.item.pickup")
                 .at([sound.at.x, sound.at.y, sound.at.z]);
@@ -232,6 +234,28 @@ impl InWorld {
             instance.pitch = (sound.jitter - 0.5) * 1.4 + 2.0;
             self.audio.push(instance);
         }
+    }
+
+    /// What the entities played and spawned themselves this tick:
+    /// `Warden.tick`'s heartbeat and a rocked boat's splash.
+    pub(super) fn play_own_entity_effects(&mut self) {
+        for sound in self.entities.take_own_sounds() {
+            let source = if sound.neutral {
+                melon_audio::source::SoundSource::Neutral
+            } else {
+                melon_audio::source::SoundSource::Hostile
+            };
+            let mut instance = melon_audio::SoundInstance::of(sound.event)
+                .on(source)
+                .at([sound.at.x, sound.at.y, sound.at.z]);
+            instance.volume = sound.volume;
+            instance.pitch = sound.pitch;
+            // `playLocalSound`: seeded from the level's random.
+            self.audio
+                .push(instance.seeded(self.randoms.level.next_long()));
+        }
+        let particles = self.entities.take_own_particles();
+        self.particles.engine.request_all(particles);
     }
 
     /// `LivingEntityRenderState.deathTime` of the local player.

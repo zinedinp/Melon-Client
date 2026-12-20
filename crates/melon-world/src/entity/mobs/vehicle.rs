@@ -291,11 +291,18 @@ impl Shake {
     }
 }
 
-/// `AbstractBoatRenderer.submit`.
-pub(crate) fn boat_root(position: Vec3, yaw: f32, shake: Shake) -> Mat4 {
+/// `AbstractBoatRenderer.submit`; `bubble` is the rock's angle out of the
+/// water (`getBubbleAngle`), 0 under it.
+pub(crate) fn boat_root(position: Vec3, yaw: f32, shake: Shake, bubble: f32) -> Mat4 {
+    let tilt = if bubble.abs() < 1.0e-5 {
+        Mat4::IDENTITY
+    } else {
+        crate::entity::movement::boat_wobble::tilt(bubble)
+    };
     Mat4::from_translation(position + Vec3::new(0.0, 0.375, 0.0))
         * Mat4::rot_y_deg(180.0 - yaw)
         * Mat4::rot_x_deg(shake.degrees())
+        * tilt
         * Mat4::from_scale(Vec3::new(-1.0, -1.0, 1.0))
         * Mat4::rot_y_deg(90.0)
 }
@@ -467,7 +474,7 @@ mod tests {
 
     #[test]
     fn a_boat_sits_three_eighths_up_and_a_cart_too() {
-        let boat = boat_root(Vec3::new(1.0, 64.0, 2.0), 0.0, Shake::default());
+        let boat = boat_root(Vec3::new(1.0, 64.0, 2.0), 0.0, Shake::default(), 0.0);
         let at = boat.transform_point3(Vec3::ZERO);
         assert!((at - Vec3::new(1.0, 64.375, 2.0)).length() < 1e-5);
         let cart = minecart_root(Vec3::new(1.0, 64.0, 2.0), 90.0, 0.0, Shake::default());

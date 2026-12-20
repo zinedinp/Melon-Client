@@ -125,6 +125,7 @@ impl ClientEntity {
     /// `handleMoveEntity`.
     pub(super) fn relative_move(&mut self, m: &MoveEntity) {
         let target = self.target();
+        self.on_ground = m.on_ground;
         let path = self
             .decode_move(m)
             .unwrap_or(PositionPath::Linear(target.pos));
@@ -132,14 +133,13 @@ impl ClientEntity {
         self.interpolate_to(&path, yaw, pitch);
     }
 
-    /// `VecDeltaCodec` only.
+    /// `VecDeltaCodec` only, for what the client moves.
     pub(super) fn track_codec_move(&mut self, m: &MoveEntity) {
         self.decode_move(m);
     }
 
     /// `VecDelta.decode`: the path in the world, the codec's base now at its end.
     fn decode_move(&mut self, m: &MoveEntity) -> Option<PositionPath<DVec3>> {
-        self.on_ground = m.on_ground;
         let base = &mut self.base;
         m.delta.as_ref().map(|delta| {
             delta.map(|step| {
@@ -149,38 +149,10 @@ impl ClientEntity {
         })
     }
 
-    /// Absolute or relative sync of the codec (and velocity).
+    /// `handleEntityPositionSync` for what the client moves: the codec's
+    /// base only.
     pub(super) fn track_codec_position(&mut self, p: &SetPosition) {
-        let r = |flag: i32, current: f64, new: f64| {
-            if p.relative & flag != 0 {
-                current + new
-            } else {
-                new
-            }
-        };
-        let base = self.base;
-        self.base = end_position(&p.pos.map(|[x, y, z]| {
-            DVec3::new(
-                r(relative::X, base.x, x),
-                r(relative::Y, base.y, y),
-                r(relative::Z, base.z, z),
-            )
-        }));
-        self.on_ground = p.on_ground;
-        if let Some(v) = p.velocity {
-            let d = |flag: i32, current: f64, new: f64| {
-                if p.relative & flag != 0 {
-                    current + new
-                } else {
-                    new
-                }
-            };
-            self.velocity = DVec3::new(
-                d(relative::DELTA_X, self.velocity.x, v[0]),
-                d(relative::DELTA_Y, self.velocity.y, v[1]),
-                d(relative::DELTA_Z, self.velocity.z, v[2]),
-            );
-        }
+        self.base = end_position(&p.pos.map(DVec3::from_array));
     }
 
     /// `handleEntityPositionSync` and `handleTeleportEntity`.

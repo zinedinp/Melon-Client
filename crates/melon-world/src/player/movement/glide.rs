@@ -1,17 +1,15 @@
-//! Elytra gliding (`travelFallFlying`) and the riptide spin.
+//! Elytra gliding (`travelFallFlying`).
 
-use super::mode::glide;
-use super::movement::{MoveState, Travel, priority};
-use super::{MoveMode, PlayerState};
+use super::state::{MoveState, Travel, priority};
 use crate::game_mode::Ability;
 use crate::level::Level;
-use crate::physics::Aabb;
-use crate::player::PlayerFlag;
+use crate::player::mode::glide;
+use crate::player::{MoveMode, PlayerFlag, PlayerState};
 use glam::DVec3;
 use melon_core::math::angle;
 
 /// `LivingEntity.updateFallFlyingMovement`.
-pub(super) fn fall_flying_step(movement: DVec3, look: DVec3, lean: f32, gravity: f64) -> DVec3 {
+fn fall_flying_step(movement: DVec3, look: DVec3, lean: f32, gravity: f64) -> DVec3 {
     let look_horizontal = (look.x * look.x + look.z * look.z).sqrt();
     let move_horizontal = (movement.x * movement.x + movement.z * movement.z).sqrt();
     let lift = f64::from(lean).cos().powi(2);
@@ -56,9 +54,14 @@ impl MoveState for Glide {
         priority::GLIDE
     }
 
+    /// `LocalPlayer.aiStep`: only the start is the client's; the end comes
+    /// with the server's flag.
     fn update(&mut self, player: &mut PlayerState, env: &Travel) {
-        player.end_glide_if_grounded();
-        if env.input.jump && !env.was_jumping && !player.flags.on(PlayerFlag::OnClimbable) {
+        if env.input.jump
+            && !player.flags.on(PlayerFlag::ToggledFlight)
+            && !env.was_jumping
+            && !player.flags.on(PlayerFlag::OnClimbable)
+        {
             player.try_start_fall_flying(env.fluid().is_some());
         }
     }
@@ -76,7 +79,7 @@ impl MoveState for Glide {
 }
 
 impl PlayerState {
-    /// Whether a glider is worn in its own slot (`LivingEntity.canGlideUsing`).
+    /// Whether a slot holds a glider it can be used in (`LivingEntity.canGlideUsing` over `EquipmentSlot.VALUES`).
     pub fn set_glider_worn(&mut self, worn: bool) {
         self.flags.set(PlayerFlag::GliderWorn, worn);
     }
@@ -97,10 +100,12 @@ impl PlayerState {
         self.flags.take(PlayerFlag::GlideStartPending)
     }
 
-    /// `LivingEntity.canGlide`: in the air, not flying, with a glider on.
+    /// `Player.canGlide`: in the air, not flying, riding or levitating, with a glider on.
     fn can_glide(&self) -> bool {
-        !self.flags.on(PlayerFlag::OnGround)
-            && !self.abilities.flags.on(Ability::Flying)
+        !self.abilities.flags.on(Ability::Flying)
+            && !self.flags.on(PlayerFlag::OnGround)
+            && !self.flags.on(PlayerFlag::Riding)
+            && self.levitation.is_none()
             && self.flags.on(PlayerFlag::GliderWorn)
     }
 
@@ -114,9 +119,17 @@ impl PlayerState {
         true
     }
 
-    /// `LivingEntity.travelFallFlying`.
-    fn travel_fall_flying(&mut self, level: &Level, sneaking: bool) {
-        let look = super::forward_vector_for(self.yaw_degrees, self.pitch_degrees);
+    /// `LivingEntity.updateFallFlying` on the client: only `checkFallDistanceAccumulation`.
+    pub(super) fn update_fall_flying(&mut self) {
+        if self.flags.on(PlayerFlag::Gliding) && self.velocity.y > -0.5 && self.fall_distance > 1.0
+        {
+            self.fall_distance = 1.0;
+        }
+    }
+
+    /// `LivingEntity.travelFallFlying` off a ladder.
+    pub(super) fn travel_fall_flying(&mut self, level: &Level, sneaking: bool) {
+        let look = self.look_angles().view_vector();
         let lean = self.pitch_degrees * angle::DEG_TO_RAD;
         self.velocity = fall_flying_step(
             self.velocity,
@@ -126,70 +139,15 @@ impl PlayerState {
         );
         self.move_colliding(level, sneaking);
     }
-
-    /// The air of a gliding player ends when they land or lose the glider.
-    fn end_glide_if_grounded(&mut self) {
-        if self.flags.on(PlayerFlag::Gliding) && !self.can_glide() {
-            self.flags.set(PlayerFlag::Gliding, false);
-        }
-    }
-
-    /// `startAutoSpinAttack` for the riptide throw, from the release.
-    pub fn start_riptide(&mut self, level: &Level, enchantment: u32) {
-        let strength = super::mode::impulse::riptide_strength(enchantment);
-        let look = super::forward_vector_for(self.yaw_degrees, self.pitch_degrees);
-        let len = look.length();
-        let push = look * (strength / len);
-        self.velocity += DVec3::new(push.x.into(), push.y.into(), push.z.into());
-        self.spin_ticks = super::mode::impulse::RIPTIDE_SPIN_TICKS;
-        if self.flags.on(PlayerFlag::OnGround) {
-            let up = DVec3::new(0.0, f64::from(1.199_999_9_f32), 0.0);
-            let moved = crate::physics::collide(
-                level,
-                &self.colliders,
-                self.bounding_box(),
-                up,
-                self.attributes.step_height(),
-                true,
-            );
-            self.feet += moved;
-            self.flags.set(PlayerFlag::OnGround, false);
-        }
-    }
-
-    /// `LivingEntity.isAutoSpinAttack`.
-    #[cfg(test)]
-    pub(crate) fn spin_attacking(&self) -> bool {
-        self.spin_ticks > 0
-    }
-
-    /// The server's word on living flag 4 going off (the spin it ended).
-    pub fn end_spin_attack(&mut self) {
-        self.spin_ticks = 0;
-    }
-
-    /// The box the last tick swept while spinning, to be tested for what it hit.
-    pub fn take_spin_sweep(&mut self) -> Option<Aabb> {
-        self.spin_sweep.take()
-    }
-
-    /// `checkAutoSpinAttack` once the game knows whether a living entity was hit.
-    pub fn resolve_spin_attack(&mut self, hit_living: bool) {
-        if hit_living {
-            self.spin_ticks = 0;
-            self.velocity *= -0.2;
-        } else if self.flags.on(PlayerFlag::HorizontalCollision) {
-            self.spin_ticks = 0;
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::player::forward_vector_for;
 
     fn look(yaw: f32, pitch: f32) -> DVec3 {
-        let v = crate::player::forward_vector_for(yaw, pitch);
+        let v = forward_vector_for(yaw, pitch);
         DVec3::new(v.x.into(), v.y.into(), v.z.into())
     }
 
@@ -230,29 +188,15 @@ mod tests {
     }
 
     #[test]
-    fn a_glide_needs_air_and_a_glider() {
+    fn a_glide_needs_air_a_glider_and_no_levitation() {
         let mut p = PlayerState::new(DVec3::new(0.0, 80.0, 0.0));
         assert!(!p.try_start_fall_flying(false), "no glider");
         p.set_glider_worn(true);
         assert!(!p.try_start_fall_flying(true), "in a liquid");
+        p.levitation = Some(1);
+        assert!(!p.try_start_fall_flying(false), "levitating");
+        p.levitation = None;
         assert!(p.try_start_fall_flying(false));
         assert!(p.gliding() && p.take_glide_start() && !p.take_glide_start());
-        p.flags.set(PlayerFlag::OnGround, true);
-        p.end_glide_if_grounded();
-        assert!(!p.gliding());
-    }
-
-    #[test]
-    fn a_hit_bounces_the_spin_back_and_a_wall_ends_it() {
-        let mut p = PlayerState::new(DVec3::ZERO);
-        p.spin_ticks = 10;
-        p.velocity = DVec3::new(1.0, 0.0, 0.0);
-        p.resolve_spin_attack(true);
-        assert!(!p.spin_attacking());
-        assert!((p.velocity.x + 0.2).abs() < 1e-9);
-        p.spin_ticks = 10;
-        p.flags.set(PlayerFlag::HorizontalCollision, true);
-        p.resolve_spin_attack(false);
-        assert!(!p.spin_attacking());
     }
 }

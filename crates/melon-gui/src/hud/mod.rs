@@ -123,6 +123,8 @@ melon_core::bits! {
         /// What the effects and the cold make of the bars.
         Hunger,
         Regeneration,
+        /// `PlayerRideableJumping.getJumpCooldown` is above zero.
+        JumpCooldown,
     }
 }
 

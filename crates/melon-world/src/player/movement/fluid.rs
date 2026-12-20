@@ -63,7 +63,7 @@ impl PlayerState {
         if !self.flags.on(PlayerFlag::Swimming) {
             return;
         }
-        let look = super::super::forward_vector_for(self.yaw_degrees, self.pitch_degrees).y;
+        let look = self.look_angles().view_vector().y;
         let multiplier = if look < -0.2 { 0.085 } else { 0.06 };
         let head = self.feet + DVec3::new(0.0, 1.0 - 0.1, 0.0);
         let above = physics::fluid_at(

@@ -85,7 +85,7 @@ impl Camera {
         (aspect, option_fov): (f32, f32),
     ) -> Self {
         let eye = player.camera_eye();
-        let look = player.look_angles();
+        let look = player.view_angles();
         let look = match mode {
             CameraMode::ThirdPersonFront => look.mirrored(),
             _ => look,

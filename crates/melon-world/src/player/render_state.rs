@@ -26,7 +26,7 @@ impl PlayerState {
         self.age_ticks += 20.0 * dt;
 
         let remaining = 0.5f32.powf(20.0 * dt);
-        self.yaw_bob = self.yaw_degrees + wrap_degrees(self.yaw_bob - self.yaw_degrees) * remaining;
+        self.yaw_bob = self.yaw() + wrap_degrees(self.yaw_bob - self.yaw()) * remaining;
         self.pitch_bob = self.pitch_degrees + (self.pitch_bob - self.pitch_degrees) * remaining;
     }
 
@@ -36,7 +36,7 @@ impl PlayerState {
         let height = self.box_height().nearest_as::<f32>();
         crate::entity::leash::player_hold(
             self.pos.as_vec3(),
-            self.yaw_degrees + 180.0,
+            self.y_rot,
             main_arm == Arm::Right,
             self.flags.on(PlayerFlag::Crouching),
             height,
@@ -48,7 +48,7 @@ impl PlayerState {
     pub fn rod_hand(&self, right: bool) -> Vec3 {
         crate::entity::fishing::hand_third_person(
             self.eye().as_vec3(),
-            self.yaw_degrees + 180.0,
+            self.y_rot,
             right,
             self.flags.on(PlayerFlag::Crouching),
             1.0,
@@ -101,17 +101,21 @@ impl PlayerState {
         spectator: bool,
         shown: ShownParts,
     ) -> AvatarRenderState {
+        // `LivingEntityRenderer.extractRenderState`'s body for a passenger.
+        let yaw = self.view_angles().y_rot - 180.0;
         let (body_yaw, head_turn) =
             match self.ride_body.filter(|_| self.flags.on(PlayerFlag::Riding)) {
-                Some((before, now)) => {
+                Some(super::RideBody::Living(before, now)) => {
                     let mount = crate::entity::living::rot_lerp(self.partial, before, now);
-                    let turn =
-                        melon_core::math::wrap_degrees(self.yaw_degrees - mount).clamp(-85.0, 85.0);
-                    let body =
-                        self.yaw_degrees - turn + if turn.abs() > 50.0 { turn * 0.2 } else { 0.0 };
-                    (body, self.yaw_degrees - body)
+                    let turn = melon_core::math::wrap_degrees(yaw - mount).clamp(-85.0, 85.0);
+                    let body = yaw - turn + if turn.abs() > 50.0 { turn * 0.2 } else { 0.0 };
+                    (body, yaw - body)
                 }
-                None => (self.yaw_degrees, 0.0),
+                Some(super::RideBody::Set(before, now)) => {
+                    let body = crate::entity::living::rot_lerp(self.partial, before, now);
+                    (body, yaw - body)
+                }
+                None => (self.yaw(), 0.0),
             };
         AvatarRenderState {
             humanoid: HumanoidRenderState {
@@ -148,8 +152,7 @@ impl PlayerState {
                     + (self.swim_amount - self.swim_amount_old) * self.partial,
                 turn: SwimTurn::Avatar {
                     in_water: self.flags.on(PlayerFlag::InWater),
-                    visually_swimming: self.flags.on(PlayerFlag::SwimPose)
-                        && self.flags.on(PlayerFlag::InWater),
+                    visually_swimming: self.lying_flat() && self.flags.on(PlayerFlag::InWater),
                 },
             },
         }
@@ -171,9 +174,9 @@ impl PlayerState {
     #[must_use]
     pub fn hand_space(&self, eye: Vec3) -> Mat4 {
         // The camera's own rotation, so the hand doesn't drift off it.
-        let rotation = euler::rotation_matrix(self.look_angles().camera_rotation());
+        let rotation = euler::rotation_matrix(self.view_angles().camera_rotation());
         let cam_to_world = Mat4::from_translation(eye) * Mat4::from_mat3(rotation);
-        let yaw_lag = wrap_degrees(self.yaw_degrees - self.yaw_bob);
+        let yaw_lag = wrap_degrees(self.yaw() - self.yaw_bob);
         let pitch_lag = self.pitch_degrees - self.pitch_bob;
         let sway = Mat4::rot_x_deg(pitch_lag * 0.1) * Mat4::rot_y_deg(yaw_lag * 0.1);
         cam_to_world * sway

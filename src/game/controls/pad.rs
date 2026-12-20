@@ -111,6 +111,7 @@ impl InWorld {
         let pitch = ly * invert * PadSettings::turn_speed(pad.look_y) * PITCH_SHARE * dt;
         if yaw != 0.0 || pitch != 0.0 {
             self.player.look(yaw, pitch);
+            self.clamp_look_to_boat();
         }
 
         if self

@@ -743,6 +743,7 @@ impl InWorld {
         let scale = melon_settings::input::look_scale(sensitivity);
         let dy = if invert_y { -dy } else { dy };
         self.player.look(dx * scale, dy * scale);
+        self.clamp_look_to_boat();
         self.tutorial_look(dx * scale, dy * scale);
     }
 
@@ -937,10 +938,6 @@ fn load_debug(game_dir: &Path) -> (DebugOverlay, debug::view::DebugView) {
 }
 
 /// Melon's yaw faces north (-Z) at 0, vanilla's faces south (+Z).
-fn minecraft_yaw(melon_yaw: f32) -> f32 {
-    (melon_yaw + 180.0).rem_euclid(360.0)
-}
-
 fn melon_yaw(minecraft_yaw: f32) -> f32 {
     (minecraft_yaw - 180.0).rem_euclid(360.0)
 }

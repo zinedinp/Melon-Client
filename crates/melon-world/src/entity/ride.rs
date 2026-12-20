@@ -19,10 +19,14 @@ pub enum Steering {
     Paddles,
     /// A saddled `AbstractHorse`.
     Horse,
+    /// A saddled `Camel`: a horse that dashes.
+    Camel,
     /// A saddled pig or strider with its stick.
     Stick,
-    /// A happy ghast or a nautilus under a saddle.
-    Swimmer { climbs: bool },
+    /// A `HappyGhast` in its harness.
+    Flier,
+    /// A saddled `AbstractNautilus`.
+    Swimmer,
 }
 
 melon_core::bits! {
@@ -100,11 +104,8 @@ impl Steering {
         match self {
             Self::Carried | Self::Stick => Controls::NONE,
             Self::Paddles => Controls::movement(),
-            Self::Horse => Controls {
+            Self::Horse | Self::Camel | Self::Flier | Self::Swimmer => Controls {
                 keys: Controls::movement().keys.with(Control::Jump, true),
-            },
-            Self::Swimmer { climbs } => Controls {
-                keys: Controls::movement().keys.with(Control::Jump, climbs),
             },
         }
     }
@@ -112,7 +113,7 @@ impl Steering {
     /// Jumping is a charge (`PlayerRideableJumping`).
     #[must_use]
     pub fn charges_jump(self) -> bool {
-        self == Self::Horse
+        matches!(self, Self::Horse | Self::Camel | Self::Swimmer)
     }
 }
 
@@ -169,8 +170,9 @@ impl JumpCharge {
 pub struct Gear<'a> {
     /// Something in the saddle slot.
     pub saddled: bool,
-    /// Something in the body slot (a happy ghast's harness).
-    pub harnessed: bool,
+    /// A happy ghast's harness in the body slot, and no `STAYS_STILL`
+    /// (`isOnStillTimeout`) holding it.
+    pub harness_steers: bool,
     /// The rider's hands.
     pub main_hand: &'a ItemStack,
     pub off_hand: &'a ItemStack,
@@ -202,9 +204,13 @@ pub fn steering(kind: EntityKind, ty: &EntityType, gear: Gear) -> Steering {
     }
     match kind {
         k if k.is_equine() && gear.saddled => Steering::Horse,
+        EntityKind::Camel | EntityKind::CamelHusk if gear.saddled => Steering::Camel,
         EntityKind::Pig if gear.saddled && gear.holds(&Item::CARROT_ON_A_STICK) => Steering::Stick,
-        EntityKind::HappyGhast if gear.harnessed => Steering::Swimmer { climbs: true },
-        EntityKind::Nautilus if gear.saddled => Steering::Swimmer { climbs: false },
+        EntityKind::Strider if gear.saddled && gear.holds(&Item::WARPED_FUNGUS_ON_A_STICK) => {
+            Steering::Stick
+        }
+        EntityKind::HappyGhast if gear.harness_steers => Steering::Flier,
+        EntityKind::Nautilus | EntityKind::ZombieNautilus if gear.saddled => Steering::Swimmer,
         _ => Steering::Carried,
     }
 }
@@ -304,7 +310,7 @@ mod tests {
     fn gear(saddled: bool, hand: &ItemStack) -> Gear<'_> {
         Gear {
             saddled,
-            harnessed: false,
+            harness_steers: false,
             main_hand: hand,
             off_hand: ItemStack::EMPTY,
             rider_is_player: true,
@@ -343,6 +349,27 @@ mod tests {
     }
 
     #[test]
+    fn a_strider_and_a_camel_are_steered_too() {
+        let fungus = ItemStack::new(1, &Item::WARPED_FUNGUS_ON_A_STICK);
+        assert_eq!(
+            steering(
+                EntityKind::Strider,
+                &EntityType::STRIDER,
+                gear(true, &fungus)
+            ),
+            Steering::Stick
+        );
+        assert_eq!(
+            steering(
+                EntityKind::Camel,
+                &EntityType::CAMEL,
+                gear(true, ItemStack::EMPTY)
+            ),
+            Steering::Camel
+        );
+    }
+
+    #[test]
     fn a_boat_takes_a_player_in_front_and_nobody_else() {
         let ty = &EntityType::OAK_BOAT;
         assert_eq!(
@@ -371,18 +398,8 @@ mod tests {
         assert!(!boat.jump && !boat.sprint);
         assert!(Steering::Horse.controls().filter(walk).jump);
         assert!(!Steering::Stick.controls().moves());
-        assert!(
-            !Steering::Swimmer { climbs: false }
-                .controls()
-                .keys
-                .on(Control::Jump)
-        );
-        assert!(
-            Steering::Swimmer { climbs: true }
-                .controls()
-                .keys
-                .on(Control::Jump)
-        );
+        assert!(Steering::Flier.controls().keys.on(Control::Jump));
+        assert!(Steering::Swimmer.charges_jump() && !Steering::Flier.charges_jump());
     }
 
     #[test]

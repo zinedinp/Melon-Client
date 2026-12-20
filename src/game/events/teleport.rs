@@ -2,8 +2,10 @@
 
 use glam::DVec3;
 
-use crate::game::{InWorld, melon_yaw, minecraft_yaw};
+use crate::game::InWorld;
+use melon_core::math::angle;
 use melon_net::Teleport;
+use melon_net::play::game::LookAt;
 use miraculix::cast::Cast;
 use std::fmt::Write as _;
 
@@ -15,7 +17,7 @@ impl InWorld {
         self.positioned_in_new_level();
         if self.entities.own_vehicle().is_none() {
             let feet = self.player.feet();
-            let old_yaw = minecraft_yaw(self.player.yaw());
+            let old_yaw = self.player.y_rot();
             let old_pitch = self.player.pitch();
             let new_yaw = if t.relative & Teleport::YAW != 0 {
                 old_yaw + t.yaw
@@ -53,20 +55,71 @@ impl InWorld {
                     t.resolve(Teleport::Z, self.player.prev_feet().z, z),
                 ),
             );
-            self.player.settle_after_teleport(&self.level);
-            self.player.set_rotation(melon_yaw(new_yaw), new_pitch);
+            self.player.set_look(new_yaw, new_pitch);
         }
         if !t.acked {
             let feet = self.player.feet();
             self.joined.session.send_accept_teleport(
                 t.id,
                 (feet.x, feet.y, feet.z),
-                minecraft_yaw(self.player.yaw()),
+                self.player.y_rot(),
                 self.player.pitch(),
             );
         }
         self.sent.input_dirty = true;
         self.abort_destroy();
+    }
+
+    /// `ClientPacketListener.handleRotatePlayer`: the look set, relative per
+    /// axis, and answered with the new look.
+    pub(in crate::game) fn rotate_player(&mut self, yaw: (f32, bool), pitch: (f32, bool)) {
+        let (old_yaw, old_pitch) = (self.player.y_rot(), self.player.pitch());
+        let new_yaw = if yaw.1 { old_yaw + yaw.0 } else { yaw.0 };
+        let new_pitch = if pitch.1 {
+            old_pitch + pitch.0
+        } else {
+            pitch.0
+        }
+        .clamp(-90.0, 90.0);
+        self.player.set_look(new_yaw, new_pitch);
+        self.joined
+            .session
+            .send_rotation(self.player.y_rot(), self.player.pitch(), false, false);
+    }
+
+    /// `ClientPacketListener.handleLookAt` into `Entity.lookAt`.
+    pub(in crate::game) fn look_at(&mut self, look: &LookAt) {
+        let target = look
+            .entity
+            .and_then(|(id, eyes)| {
+                if id == self.entities.own_id() {
+                    return Some(if eyes {
+                        self.player.tick_eye()
+                    } else {
+                        self.player.feet()
+                    });
+                }
+                let entity = self.entities.get(id)?;
+                Some(if eyes {
+                    entity.eye_exact(1.0)
+                } else {
+                    entity.pos(1.0)
+                })
+            })
+            .unwrap_or_else(|| DVec3::from_array(look.target));
+        let from = if look.from_eyes {
+            self.player.tick_eye()
+        } else {
+            self.player.feet()
+        };
+        let d = target - from;
+        let horizontal = (d.x * d.x + d.z * d.z).sqrt();
+        let to_degrees = |radians: f64| radians * 180.0 / f64::from(angle::PI);
+        let pitch =
+            angle::wrap_degrees((-to_degrees(angle::atan2(d.y, horizontal))).nearest_as::<f32>());
+        let yaw =
+            angle::wrap_degrees(to_degrees(angle::atan2(d.z, d.x)).nearest_as::<f32>() - 90.0);
+        self.player.set_look(yaw, pitch);
     }
 
     /// The probe's notes of teleport `t` from `feet`; and of the blocks
@@ -130,12 +183,21 @@ impl InWorld {
     }
 }
 
+/// `Mth.sin` and `Mth.cos` of `(float) Math.toRadians(degrees)`.
+fn sin_cos_of_degrees(degrees: f32) -> (f64, f64) {
+    let radians = f64::from(degrees).to_radians().nearest_as::<f32>();
+    (
+        f64::from(angle::sin(radians)),
+        f64::from(angle::cos(radians)),
+    )
+}
+
 /// `Vec3.xRot(pitch).yRot(yaw)`, the angles in degrees: a motion turned
 /// with the look.
 fn rotate_motion(v: DVec3, yaw: f32, pitch: f32) -> DVec3 {
-    let (sin, cos) = f64::from(pitch).to_radians().sin_cos();
+    let (sin, cos) = sin_cos_of_degrees(pitch);
     let v = DVec3::new(v.x, v.y * cos + v.z * sin, v.z * cos - v.y * sin);
-    let (sin, cos) = f64::from(yaw).to_radians().sin_cos();
+    let (sin, cos) = sin_cos_of_degrees(yaw);
     DVec3::new(v.x * cos + v.z * sin, v.y, v.z * cos - v.x * sin)
 }
 

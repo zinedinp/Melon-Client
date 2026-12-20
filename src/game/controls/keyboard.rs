@@ -1,7 +1,6 @@
 //! Keys in a world: movement, hotbar, F3 combos, the game mode switcher.
 
 use super::WorldContext;
-use crate::game::minecraft_yaw;
 use crate::game::{GAMEMASTER_LEVEL, InWorld};
 use melon_core::cycle::Cycle;
 use melon_core::math::wrap_degrees;
@@ -230,7 +229,7 @@ impl InWorld {
             feet.x,
             feet.y,
             feet.z,
-            wrap_degrees(minecraft_yaw(self.player.yaw())),
+            wrap_degrees(self.player.y_rot()),
             wrap_degrees(self.player.pitch()),
         ))
     }

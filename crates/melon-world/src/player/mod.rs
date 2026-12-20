@@ -5,18 +5,16 @@ use crate::game_mode::Ability;
 use crate::physics::Aabb;
 use glam::DVec3;
 use melon_core::bits::Bits;
-use miraculix::cast::Cast;
 
 mod attributes;
 mod block_effects;
 mod climb;
 pub mod first_person;
-mod glide;
 pub mod hands;
 pub mod mining;
 mod mode;
 mod movement;
-pub use movement::{MoveState, Travel, priority as move_priority};
+pub use movement::{MoveState, Pose, Travel, priority as move_priority};
 mod suffocate;
 pub use mode::MoveMode;
 mod render_state;
@@ -74,6 +72,40 @@ const FLY_TOGGLE_WINDOW_TICKS: u32 = 7;
 /// `Player.travel`: what is left of the vertical speed each tick in flight.
 const FLYING_VERTICAL_DRAG: f64 = 0.6;
 
+/// The effects the physics reads besides speed.
+#[derive(Clone, Copy, Default)]
+pub struct PhysicsEffects {
+    pub slow_falling: bool,
+    /// `JUMP_BOOST`'s amplifier + 1, 0 without.
+    pub jump_boost: u32,
+    pub dolphins_grace: bool,
+    /// `BLINDNESS`: no sprinting.
+    pub blindness: bool,
+    /// `LEVITATION`'s amplifier.
+    pub levitation: Option<i32>,
+}
+
+/// The body yaw a vehicle gives its rider, last tick's and this tick's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum RideBody {
+    /// A living vehicle (`LivingEntityRenderer`): the body follows it, at
+    /// most 85° off the look.
+    Living(f32, f32),
+    /// A boat (`AbstractBoat.clampRotation`): the body is the boat's yaw.
+    Set(f32, f32),
+}
+
+impl RideBody {
+    /// Both yaws through `f`.
+    #[must_use]
+    pub fn map(self, f: impl Fn(f32) -> f32) -> Self {
+        match self {
+            Self::Living(a, b) => Self::Living(f(a), f(b)),
+            Self::Set(a, b) => Self::Set(f(a), f(b)),
+        }
+    }
+}
+
 /// Movement keys for one tick, gathered by the caller from window events.
 #[derive(Default, Clone, Copy)]
 pub struct MoveInput {
@@ -104,8 +136,6 @@ melon_core::bits! {
         Crouching,
         /// `Entity.isSwimming()`: sprinting in water with the head under it.
         Swimming,
-        /// `Pose.SWIMMING`.
-        SwimPose,
         /// `Entity.isInWater` and `wasEyeInWater`, as of the tick.
         InWater,
         EyeInWater,
@@ -117,6 +147,18 @@ melon_core::bits! {
         Spectator,
         /// Last tick's jump key, for the double-tap's rising edge.
         HadJump,
+        /// Last tick's sneak key (`aiStep`'s `wasShiftKeyDown`).
+        HadSneak,
+        /// `aiStep`'s `justToggledCreativeFlight`, for this tick.
+        ToggledFlight,
+        /// `Player.isMobilityRestricted`: `BLINDNESS`.
+        Blind,
+        /// `EnvironmentAttributes.FAST_LAVA`: lava's current pushes harder.
+        FastLava,
+        /// `Entity.isInLava`, as of the tick.
+        InLava,
+        /// `WEAVING`: cobwebs slow less.
+        Weaving,
         /// `Entity.isFallFlying`: gliding on an elytra.
         Gliding,
         /// A glider is worn in its slot (`canGlideUsing`).
@@ -143,9 +185,12 @@ pub struct PlayerState {
     /// Feet position as drawn this frame, between `prev_feet` and `feet`
     /// (`Mth.lerp` in doubles, as `Camera.alignWithEntity`).
     pos: DVec3,
-    /// Melon's yaw: 0 looks north, unlike vanilla's south.
-    yaw_degrees: f32,
+    /// `Entity.yRot`: vanilla's yaw, never wrapped, as it turns and as packets carry it.
+    y_rot: f32,
     pitch_degrees: f32,
+    /// `Entity.yRotO` and `xRotO`: the look a tick ago, which a passenger's
+    /// view eases from (`getViewYRot`).
+    rot_o: (f32, f32),
     /// The [`PlayerFlag`]s that are on.
     flags: Bits<PlayerFlag>,
     /// This tick's input as a horizontal world direction.
@@ -155,7 +200,13 @@ pub struct PlayerState {
     attributes: PlayerAttributes,
     /// `Entity.stuckSpeedMultiplier`: set by cobwebs and the like, spent by the next move.
     stuck: DVec3,
+    /// `Entity.movementThisTick`, for the blocks passed through.
+    movements: crate::inside_blocks::Movements,
     jump_boost: u32,
+    /// `LEVITATION`'s amplifier.
+    levitation: Option<i32>,
+    /// `Entity.getPose`, set at the end of each tick.
+    pose: Pose,
     /// `Entity.fallDistance`, reset while climbing.
     fall_distance: f64,
     /// The fall distance of the last move that ended on the ground
@@ -198,7 +249,7 @@ pub struct PlayerState {
     item_use: Option<hands::ItemUse>,
     /// What Speed and Slowness make of `MOVEMENT_SPEED`
     speed_effects: f32,
-    ride_body: Option<(f32, f32)>,
+    ride_body: Option<RideBody>,
     /// `LivingEntity.getSleepingPos`: the head of the bed it sleeps in.
     bed: Option<[i32; 3]>,
     /// The ways of moving, by priority, and the one the last tick used.
@@ -231,8 +282,9 @@ impl PlayerState {
             colliders: Vec::new(),
             velocity: DVec3::ZERO,
             pos: feet,
-            yaw_degrees: 0.0,
+            y_rot: -180.0,
             pitch_degrees: 0.0,
+            rot_o: (-180.0, 0.0),
             flags: Bits::NONE,
 
             intent: DVec3::ZERO,
@@ -240,7 +292,10 @@ impl PlayerState {
             attributes: PlayerAttributes::default(),
 
             stuck: DVec3::ZERO,
+            movements: crate::inside_blocks::Movements::default(),
             jump_boost: 0,
+            levitation: None,
+            pose: Pose::Standing,
             fall_distance: 0.0,
             landed_fall: None,
             camera_eye: EYE_HEIGHT,
@@ -296,7 +351,7 @@ impl PlayerState {
         };
         if keep_entity_data {
             new.velocity = self.velocity;
-            new.yaw_degrees = self.yaw_degrees;
+            new.y_rot = self.y_rot;
             new.pitch_degrees = self.pitch_degrees;
             new.flags
                 .set(PlayerFlag::Sprinting, self.flags.on(PlayerFlag::Sprinting));
@@ -323,55 +378,29 @@ impl PlayerState {
         self.feet + DVec3::new(0.0, f64::from(self.eye_height()), 0.0)
     }
 
-    /// The pose's eye height (`EntityDimensions.eyeHeight`).
-    fn eye_height(&self) -> f32 {
+    /// The pose the box has: sleeping from the moment the bed is known.
+    fn sized_pose(&self) -> Pose {
         if self.bed.is_some() {
-            return SLEEPING_SIZE;
+            Pose::Sleeping
+        } else {
+            self.pose
         }
-        self.base_eye_height() * self.scale().nearest_as::<f32>()
     }
 
-    fn base_eye_height(&self) -> f32 {
-        if self.flags.on(PlayerFlag::SwimPose)
-            || self.flags.on(PlayerFlag::Gliding)
-            || self.spin_ticks > 0
-        {
-            SWIM_EYE_HEIGHT
-        } else if self.flags.on(PlayerFlag::Crouching) {
-            CROUCH_EYE_HEIGHT
-        } else {
-            EYE_HEIGHT
-        }
+    /// The pose's eye height (`EntityDimensions.eyeHeight`).
+    fn eye_height(&self) -> f32 {
+        self.pose_dimensions(self.sized_pose()).2
     }
 
     /// The pose's box height.
     #[must_use]
     pub fn box_height(&self) -> f64 {
-        if self.bed.is_some() {
-            return f64::from(SLEEPING_SIZE);
-        }
-        self.base_box_height() * self.scale()
+        self.pose_dimensions(self.sized_pose()).1
     }
 
-    /// The box width (`0.6` scaled).
+    /// The pose's box width.
     pub(crate) fn box_width(&self) -> f64 {
-        if self.bed.is_some() {
-            return f64::from(SLEEPING_SIZE);
-        }
-        WIDTH * self.scale()
-    }
-
-    fn base_box_height(&self) -> f64 {
-        if self.flags.on(PlayerFlag::SwimPose)
-            || self.flags.on(PlayerFlag::Gliding)
-            || self.spin_ticks > 0
-        {
-            SWIM_HEIGHT
-        } else if self.flags.on(PlayerFlag::Crouching) {
-            CROUCH_HEIGHT
-        } else {
-            HEIGHT
-        }
+        self.pose_dimensions(self.sized_pose()).0
     }
 
     /// `Entity.isSwimming`: the swim stroke, sprinting through water.
@@ -383,7 +412,7 @@ impl PlayerState {
     /// `Entity.isVisuallySwimming`: lying flat, swimming or crawling.
     #[cfg(test)]
     pub(crate) fn visually_swimming(&self) -> bool {
-        self.flags.on(PlayerFlag::SwimPose)
+        self.lying_flat()
     }
 
     /// Whether the eyes are in water (`isEyeInFluid(WATER)`).
@@ -407,13 +436,19 @@ impl PlayerState {
     /// Where it looks, in vanilla's convention.
     #[must_use]
     pub fn look_angles(&self) -> melon_core::math::euler::Look {
-        melon_core::math::euler::Look::from_melon(self.yaw_degrees, self.pitch_degrees)
+        melon_core::math::euler::Look::new(self.y_rot, self.pitch_degrees)
     }
 
-    /// Melon's yaw in degrees: 0 looks north (vanilla's 0 looks south).
+    /// Melon's yaw in degrees, `0..360`: 0 looks north (vanilla's 0 looks south).
     #[must_use]
     pub fn yaw(&self) -> f32 {
-        self.yaw_degrees
+        (self.y_rot - 180.0).rem_euclid(360.0)
+    }
+
+    /// `Entity.getYRot`: vanilla's yaw, unwrapped.
+    #[must_use]
+    pub fn y_rot(&self) -> f32 {
+        self.y_rot
     }
 
     #[must_use]
@@ -421,10 +456,19 @@ impl PlayerState {
         self.pitch_degrees
     }
 
-    /// Turns the player to `yaw` (Melon's convention, wrapped to `0..360`)
+    /// Turns the player to `yaw` in Melon's convention.
     pub fn set_rotation(&mut self, yaw: f32, pitch: f32) {
-        self.yaw_degrees = yaw.rem_euclid(360.0);
-        self.pitch_degrees = pitch.clamp(-90.0, 90.0);
+        self.set_look(yaw + 180.0, pitch);
+    }
+
+    /// `Entity.setYRot` and `setXRot`: vanilla's angles, the pitch clamped, what isn't finite dropped.
+    pub fn set_look(&mut self, y_rot: f32, x_rot: f32) {
+        if y_rot.is_finite() {
+            self.y_rot = y_rot;
+        }
+        if x_rot.is_finite() {
+            self.pitch_degrees = (x_rot % 360.0).clamp(-90.0, 90.0);
+        }
     }
 
     #[must_use]
@@ -457,15 +501,24 @@ impl PlayerState {
     }
 
     /// The effects the physics reads besides speed.
-    pub fn set_physics_effects(
-        &mut self,
-        slow_falling: bool,
-        jump_boost: u32,
-        dolphins_grace: bool,
-    ) {
-        self.flags.set(PlayerFlag::SlowFalling, slow_falling);
-        self.jump_boost = jump_boost;
-        self.flags.set(PlayerFlag::DolphinsGrace, dolphins_grace);
+    pub fn set_physics_effects(&mut self, effects: PhysicsEffects) {
+        self.flags
+            .set(PlayerFlag::SlowFalling, effects.slow_falling);
+        self.jump_boost = effects.jump_boost;
+        self.flags
+            .set(PlayerFlag::DolphinsGrace, effects.dolphins_grace);
+        self.flags.set(PlayerFlag::Blind, effects.blindness);
+        self.levitation = effects.levitation;
+    }
+
+    /// `WEAVING`, for `WebBlock.entityInside`.
+    pub fn set_weaving(&mut self, weaving: bool) {
+        self.flags.set(PlayerFlag::Weaving, weaving);
+    }
+
+    /// The dimension's `FAST_LAVA`, for `LavaFluid.getFlowScale`.
+    pub fn set_fast_lava(&mut self, fast: bool) {
+        self.flags.set(PlayerFlag::FastLava, fast);
     }
 
     /// `LivingEntity.getEffectiveGravity`.
@@ -552,23 +605,6 @@ impl PlayerState {
         self.pos = feet;
     }
 
-    /// After a warp or setback: if a block is under the feet, stand on it.
-    pub fn settle_after_teleport(&mut self, level: &crate::level::Level) {
-        let aabb = self.bounding_box();
-        let under = crate::physics::Aabb {
-            min: DVec3::new(aabb.min.x, aabb.min.y - 1.0e-6, aabb.min.z),
-            max: DVec3::new(aabb.max.x, aabb.min.y, aabb.max.z),
-        };
-        if crate::physics::find_supporting_block(level, &under, self.feet).is_none() {
-            return;
-        }
-        self.flags.set(PlayerFlag::OnGround, true);
-        if self.velocity.y > 0.0 {
-            self.velocity.y = 0.0;
-        }
-        self.update_supporting_block(level, DVec3::ZERO);
-    }
-
     /// `Player.isColliding(pos, state)`.
     #[must_use]
     pub fn is_colliding_with_block(&self, level: &crate::level::Level, pos: [i32; 3]) -> bool {
@@ -614,10 +650,11 @@ impl PlayerState {
         }
     }
 
-    /// `LocalPlayer.rideTick`.
-    pub fn ride_tick(&mut self, seat_feet: DVec3, body: Option<(f32, f32)>) {
+    /// `LocalPlayer.rideTick`, with `baseTick`'s old look.
+    pub fn ride_tick(&mut self, seat_feet: DVec3, body: Option<RideBody>) {
         self.flags.set(PlayerFlag::Riding, true);
         self.ride_body = body;
+        self.set_old_rot();
         self.prev_feet = self.feet;
         self.walk_dist_old = self.walk_dist;
         self.feet = seat_feet;
@@ -625,12 +662,11 @@ impl PlayerState {
         self.flags.set(PlayerFlag::OnGround, false);
         self.flags.set(PlayerFlag::HorizontalCollision, false);
         self.flags.set(PlayerFlag::MinorHorizontalCollision, false);
-        self.flags.set(PlayerFlag::Sprinting, false);
         self.flags.set(PlayerFlag::Crouching, false);
         self.flags.set(PlayerFlag::Swimming, false);
-        self.flags.set(PlayerFlag::SwimPose, false);
-        self.flags.set(PlayerFlag::Gliding, false);
         self.spin_ticks = 0;
+        // Gathered for the last move on foot, they would hold the vehicle itself.
+        self.colliders.clear();
         self.bob_old = self.bob;
         self.bob = 0.0;
         self.walk.stop();
@@ -695,30 +731,46 @@ impl PlayerState {
         self.flags.on(PlayerFlag::Sprinting)
     }
 
-    /// `LocalPlayer.aiStep`'s sprint block, transcribed.
-    fn update_sprint(&mut self, input: MoveInput, can_sprint: bool, sprint_window: u32) {
+    /// `LocalPlayer.isSprintingPossible`: not blind, `able` (fed or able to
+    /// fly; a passenger's `vehicleCanSprint`), and out of shallow water
+    /// unless that is allowed.
+    fn sprinting_possible(&self, able: bool, allowed_in_shallow_water: bool) -> bool {
+        let shallow = self.flags.on(PlayerFlag::InWater) && !self.flags.on(PlayerFlag::EyeInWater);
+        !self.flags.on(PlayerFlag::Blind) && able && (allowed_in_shallow_water || !shallow)
+    }
+
+    /// `hasEnoughFoodToDoExhaustiveManoeuvres`.
+    fn fed_enough(&self, food: i32) -> bool {
+        food > SPRINT_FOOD_LEVEL || self.abilities.flags.on(Ability::MayFly)
+    }
+
+    /// `LocalPlayer.aiStep`'s sprint block, transcribed; `fed` is
+    /// `isSprintingPossible`'s middle term.
+    fn update_sprint(&mut self, input: MoveInput, fed: bool, sprint_window: u32) {
         self.sprint_trigger_ticks = self.sprint_trigger_ticks.saturating_sub(1);
 
         let forward_impulse = input.forward > 1.0e-5;
-        if input.sneak || input.forward < 0.0 {
-            self.sprint_trigger_ticks = 0;
-        }
-
         let slowed_by_item = self.item_use.is_some_and(|item_use| !item_use.can_sprint);
-        if slowed_by_item {
+        let passenger = self.flags.on(PlayerFlag::Riding);
+        if self.flags.on(PlayerFlag::HadSneak)
+            || (slowed_by_item && !passenger)
+            || input.forward < 0.0
+        {
             self.sprint_trigger_ticks = 0;
         }
 
-        let under_water =
-            self.flags.on(PlayerFlag::EyeInWater) && self.flags.on(PlayerFlag::InWater);
+        let flying = self.abilities.flags.on(Ability::Flying);
+        // `isEyeInFluid(SWIMMABLE)`.
+        let eye_in_fluid = self.flags.on(PlayerFlag::EyeInWater);
         let moving_slowly = self.flags.on(PlayerFlag::Crouching)
-            || (self.flags.on(PlayerFlag::SwimPose) && !self.flags.on(PlayerFlag::InWater));
-        if !self.flags.on(PlayerFlag::Sprinting)
+            || (self.pose == Pose::Swimming && !self.flags.on(PlayerFlag::InWater));
+        let can_start = !self.flags.on(PlayerFlag::Sprinting)
             && forward_impulse
-            && (!moving_slowly || under_water)
-            && can_sprint
+            && self.sprinting_possible(fed, flying)
             && !slowed_by_item
-        {
+            && (!self.flags.on(PlayerFlag::Gliding) || eye_in_fluid)
+            && (!moving_slowly || eye_in_fluid);
+        if can_start {
             if !self.flags.on(PlayerFlag::HadForwardImpulse) {
                 if self.sprint_trigger_ticks > 0 {
                     self.flags.set(PlayerFlag::Sprinting, true);
@@ -731,13 +783,16 @@ impl PlayerState {
             }
         }
 
-        let bumped = self.flags.on(PlayerFlag::HorizontalCollision)
-            && !self.flags.on(PlayerFlag::MinorHorizontalCollision);
         let stop = if self.flags.on(PlayerFlag::Swimming) {
-            !self.flags.on(PlayerFlag::InWater)
+            // `shouldStopSwimSprinting`.
+            !self.sprinting_possible(fed, true)
+                || !self.flags.on(PlayerFlag::InWater)
                 || (!forward_impulse && !self.flags.on(PlayerFlag::OnGround) && !input.sneak)
         } else {
-            !forward_impulse || bumped || !can_sprint
+            // `shouldStopRunSprinting`.
+            let bumped = self.flags.on(PlayerFlag::HorizontalCollision)
+                && !self.flags.on(PlayerFlag::MinorHorizontalCollision);
+            !self.sprinting_possible(fed, flying) || !forward_impulse || bumped
         };
         if self.flags.on(PlayerFlag::Sprinting) && stop {
             self.flags.set(PlayerFlag::Sprinting, false);
@@ -745,12 +800,51 @@ impl PlayerState {
 
         self.flags
             .set(PlayerFlag::HadForwardImpulse, forward_impulse);
+        self.flags.set(PlayerFlag::HadSneak, input.sneak);
     }
 
-    /// `dx`/`dy` are already scaled look deltas (`MouseHandler` × `turn`'s 0.15).
+    /// `Entity.turn`: `dx`/`dy` are already scaled look deltas (`MouseHandler`
+    /// × `turn`'s 0.15); the look a tick ago turns with it.
     pub fn look(&mut self, dx: f32, dy: f32) {
-        self.yaw_degrees = (self.yaw_degrees + dx).rem_euclid(360.0);
+        let pitch = self.pitch_degrees;
+        self.y_rot += dx;
         self.pitch_degrees = (self.pitch_degrees + dy).clamp(-90.0, 90.0);
+        self.rot_o.0 += dx;
+        self.rot_o.1 += self.pitch_degrees - pitch;
+    }
+
+    /// `AbstractBoat.clampRotation`'s turn: the yaw and the yaw a tick ago
+    /// move together by `by`.
+    pub fn shift_y_rot(&mut self, by: f32) {
+        self.y_rot += by;
+        self.rot_o.0 += by;
+    }
+
+    /// `Entity.setOldRot`: the look a tick ago is this one.
+    pub fn set_old_rot(&mut self) {
+        self.rot_o = (self.y_rot, self.pitch_degrees);
+    }
+
+    /// `Entity.setOldPosAndRot`: no easing from where it was.
+    pub fn set_old_pos_and_rot(&mut self) {
+        self.prev_feet = self.feet;
+        self.pos = self.feet;
+        self.set_old_rot();
+    }
+
+    /// `LocalPlayer.getViewYRot` and `getViewXRot`: a passenger's view eases
+    /// over the tick, a player on foot looks where the mouse is.
+    #[must_use]
+    pub fn view_angles(&self) -> melon_core::math::euler::Look {
+        if self.flags.on(PlayerFlag::Riding) {
+            let t = self.partial;
+            melon_core::math::euler::Look::new(
+                self.rot_o.0 + (self.y_rot - self.rot_o.0) * t,
+                self.rot_o.1 + (self.pitch_degrees - self.rot_o.1) * t,
+            )
+        } else {
+            self.look_angles()
+        }
     }
 
     /// The bounding box where the player is drawn this frame, for culling.
@@ -774,6 +868,7 @@ mod tests {
     use super::*;
     use crate::chunk::{Chunk, Section};
     use crate::level::Level;
+    use miraculix::cast::Cast;
 
     #[test]
     fn the_field_of_view_widens_with_speed_and_flight() {
@@ -836,24 +931,6 @@ mod tests {
         player.flags.set(PlayerFlag::OnGround, false);
         player.update_supporting_block(&level, DVec3::ZERO);
         assert_eq!(player.support.block, None);
-    }
-
-    #[test]
-    fn a_teleport_onto_the_floor_settles_and_kills_leftover_jump() {
-        let level = flat_world(false);
-        let mut player = PlayerState::new(DVec3::new(0.5, 64.0, 0.5));
-        player.velocity = DVec3::new(0.1, 0.42, 0.0);
-        player.flags.set(PlayerFlag::OnGround, false);
-        player.settle_after_teleport(&level);
-        assert!(player.flags.on(PlayerFlag::OnGround));
-        assert_eq!(player.velocity.y, 0.0);
-        assert!((player.velocity.x - 0.1).abs() < 1e-9);
-
-        let mut air = PlayerState::new(DVec3::new(0.5, 80.0, 0.5));
-        air.velocity = DVec3::new(0.0, 0.42, 0.0);
-        air.settle_after_teleport(&level);
-        assert!(!air.flags.on(PlayerFlag::OnGround));
-        assert!((air.velocity.y - 0.42).abs() < 1e-9);
     }
 
     #[test]
@@ -931,7 +1008,7 @@ mod tests {
     fn sprinting_off_a_ledge_leaves_the_ground_on_the_tick_the_box_clears_it() {
         let level = platform();
         let mut player = PlayerState::new(DVec3::new(-3.5, 65.0, 0.5));
-        player.yaw_degrees = 90.0; // east (Melon's yaw faces north at 0)
+        player.y_rot = 270.0; // east
         for _ in 0..3 {
             player.tick(MoveInput::default(), &level, 20, SPRINT_WINDOW_DEFAULT);
         }
@@ -989,6 +1066,24 @@ mod tests {
             }
             assert_eq!(went_up, bounces, "sneak {sneak}");
         }
+    }
+
+    #[test]
+    fn a_cobweb_resets_the_fall_before_the_tick_s_descent_is_added() {
+        let mut level = flat_world(false);
+        let web = pumpkin_data::Block::COBWEB.default_state.id.as_u16();
+        level.set_block([0, 70, 0], web, false);
+        let mut player = PlayerState::new(DVec3::new(0.5, 70.5, 0.5));
+        player.fall_distance = 10.0;
+        player.velocity.y = -0.5;
+        player.tick(MoveInput::default(), &level, 20, SPRINT_WINDOW_DEFAULT);
+        let fell = player.prev_feet.y - player.feet.y;
+        assert!(fell > 0.0);
+        assert!(
+            (player.fall_distance - fell).abs() < 1e-9,
+            "{}",
+            player.fall_distance
+        );
     }
 
     #[test]
@@ -1130,7 +1225,10 @@ mod tests {
         let level = lake();
         let distance = |grace: bool| {
             let mut player = PlayerState::new(DVec3::new(0.5, 58.0, 0.5));
-            player.set_physics_effects(false, 0, grace);
+            player.set_physics_effects(PhysicsEffects {
+                dolphins_grace: grace,
+                ..PhysicsEffects::default()
+            });
             for _ in 0..20 {
                 player.tick(forward(false), &level, 20, SPRINT_WINDOW_DEFAULT);
             }
@@ -1143,7 +1241,7 @@ mod tests {
     /// Standing on the floor, facing `yaw` (Melon degrees).
     fn standing(level: &Level, yaw: f32) -> PlayerState {
         let mut player = PlayerState::new(DVec3::new(0.5, 64.0, 0.5));
-        player.yaw_degrees = yaw;
+        player.y_rot = yaw + 180.0;
         for _ in 0..5 {
             player.tick(MoveInput::default(), level, 20, SPRINT_WINDOW_DEFAULT);
         }
@@ -1160,7 +1258,24 @@ mod tests {
     }
 
     #[test]
-    fn jumping_in_the_air_with_a_glider_glides_forward_and_landing_ends_it() {
+    fn a_passenger_runs_only_where_the_vehicle_lets_it_and_its_view_eases() {
+        let level = flat_world(false);
+        let mut player = PlayerState::new(DVec3::new(0.5, 70.0, 0.5));
+        let seat = DVec3::new(0.5, 70.0, 0.5);
+        player.ride_tick(seat, None);
+        player.ride_step(forward(true), &level, SPRINT_WINDOW_DEFAULT, true);
+        assert!(player.sprinting(), "a steered camel runs");
+        player.ride_tick(seat, None);
+        player.shift_y_rot(10.0);
+        player.set_look(player.y_rot() + 4.0, 0.0);
+        player.partial = 0.5;
+        assert!((player.view_angles().y_rot - (player.y_rot() - 2.0)).abs() < 1e-4);
+        player.ride_step(forward(false), &level, SPRINT_WINDOW_DEFAULT, false);
+        assert!(!player.sprinting(), "nothing else lets it");
+    }
+
+    #[test]
+    fn jumping_in_the_air_with_a_glider_glides_forward_until_the_server_ends_it() {
         let level = flat_world(false);
         let mut player = PlayerState::new(DVec3::new(0.5, 90.0, 0.5));
         player.set_glider_worn(true);
@@ -1187,7 +1302,10 @@ mod tests {
         for _ in 0..200 {
             player.tick(MoveInput::default(), &level, 20, SPRINT_WINDOW_DEFAULT);
         }
-        assert!(player.on_ground() && !player.gliding());
+        assert!(
+            player.on_ground() && player.gliding(),
+            "landing waits for the server"
+        );
     }
 
     #[test]
@@ -1334,7 +1452,10 @@ mod tests {
         let mut player = PlayerState::new(DVec3::ZERO);
         player.velocity.y = -0.5;
         assert_eq!(player.effective_gravity(), 0.08);
-        player.set_physics_effects(true, 0, false);
+        player.set_physics_effects(PhysicsEffects {
+            slow_falling: true,
+            ..PhysicsEffects::default()
+        });
         assert_eq!(player.effective_gravity(), 0.01);
         player.velocity.y = 0.3;
         assert_eq!(player.effective_gravity(), 0.08);
@@ -1482,7 +1603,7 @@ mod tests {
         assert!(player.sprinting(), "a glancing wall stopped the sprint");
         assert!(player.feet.x <= 20.0 - 0.3 + 1.0e-7);
 
-        player.yaw_degrees = 90.0;
+        player.y_rot = 270.0;
         speed_after(&mut player, &level, forward(true), 5);
         assert!(!player.sprinting(), "running into the wall kept sprinting");
     }

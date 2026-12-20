@@ -683,7 +683,7 @@ impl InWorld {
                 continue;
             }
             let sequence = self.next_sequence();
-            let yaw = super::minecraft_yaw(self.player.yaw());
+            let yaw = self.player.y_rot();
             let pitch = self.player.pitch();
             self.joined
                 .session
@@ -820,7 +820,7 @@ impl InWorld {
     fn predict_block_use(&mut self, pos: [i32; 3]) {
         let level = &self.level;
         let blocks = |[x, y, z]: [i32; 3]| level.block_state(x, y, z).unwrap_or(0);
-        let yaw = super::minecraft_yaw(self.player.yaw());
+        let yaw = self.player.y_rot();
         // The pitches roll from `level.getRandom()`.
         let random = &mut self.randoms.level;
         let Some(used) =
@@ -896,7 +896,7 @@ impl InWorld {
             hit_pos: hit.pos,
             face,
             location: hit.location,
-            yaw: super::minecraft_yaw(self.player.yaw()),
+            yaw: self.player.y_rot(),
             pitch: self.player.pitch(),
             sneaking: self.keys.flags.on(KeyFlag::Sneak),
         };

@@ -1,7 +1,7 @@
 //! The client tick.
 
 use super::position_report::Report;
-use super::{InWorld, controls, keys, minecraft_yaw};
+use super::{InWorld, controls, keys};
 use crate::game::ModHooks;
 use crate::game::keys::KeyFlag;
 use melon_gui::hud::item_slot::{self};
@@ -122,21 +122,28 @@ impl InWorld {
     }
 
     /// The effects on how the player moves: speed, slow falling, jump boost,
-    /// dolphin's grace.
+    /// dolphin's grace, blindness, levitation, weaving.
     fn apply_movement_effects(&mut self) {
         use melon_world::player::status_effects::{
-            DOLPHINS_GRACE_ID, JUMP_BOOST_ID, SLOW_FALLING_ID,
+            BLINDNESS_ID, DOLPHINS_GRACE_ID, JUMP_BOOST_ID, LEVITATION_ID, SLOW_FALLING_ID,
+            WEAVING_ID,
         };
         self.player
             .set_speed_effects(self.status_effects.speed_factor());
         let effects = &self.status_effects;
-        self.player.set_physics_effects(
-            effects.get(SLOW_FALLING_ID).is_some(),
-            effects
+        self.player.set_physics_effects(player::PhysicsEffects {
+            slow_falling: effects.get(SLOW_FALLING_ID).is_some(),
+            jump_boost: effects
                 .get(JUMP_BOOST_ID)
                 .map_or(0, |e| e.amplifier.wrapping_as::<u32>() + 1),
-            effects.get(DOLPHINS_GRACE_ID).is_some(),
-        );
+            dolphins_grace: effects.get(DOLPHINS_GRACE_ID).is_some(),
+            blindness: effects.get(BLINDNESS_ID).is_some(),
+            levitation: effects.get(LEVITATION_ID).map(|e| e.amplifier),
+        });
+        self.player
+            .set_weaving(self.status_effects.get(WEAVING_ID).is_some());
+        self.player
+            .set_fast_lava(self.level_info.dimension_type.fast_lava());
     }
 
     /// The own player's move this tick, against the blocks, the entities
@@ -160,6 +167,25 @@ impl InWorld {
         self.report_started_moves();
         self.after_airborne_tick();
         self.tick_footsteps();
+    }
+
+    /// `ClientLevel.tickEntities`: the tracked entities, then what the rockets attached to the
+    /// player push it by.
+    fn tick_entities(&mut self, runs: bool) {
+        self.entities
+            .set_piglins_zombify(self.level_info.dimension_type.piglins_zombify());
+        self.entities.tick_rate = self.level_settings.tick_rate;
+        self.entities.tick(runs);
+        if runs {
+            self.boost_by_rockets();
+        }
+    }
+
+    /// `Player.updatePlayerPose` at the end of a passenger's tick, the sneak key included.
+    fn tick_riding_pose(&mut self, input: player::MoveInput) {
+        if self.player.riding() {
+            self.player.update_player_pose(&self.level, input.sneak);
+        }
     }
 
     /// The hurt time down; the death time up while dead, and what a respawn clears.
@@ -257,22 +283,26 @@ impl InWorld {
             // `Level.tickBlockEntities` runs its tickers only then.
             self.block_entities.tick(&self.level, feet);
         }
-        self.entities
-            .set_piglins_zombify(self.level_info.dimension_type.piglins_zombify());
-        self.entities.tick_rate = self.level_settings.tick_rate;
-        self.entities.tick(runs);
+        self.tick_entities(runs);
         self.tick_pickups();
         self.push_player();
         self.entities.simulate(&self.level);
-        self.tick_ride(input);
+        let presses = if interact {
+            self.keys.presses()
+        } else {
+            keys::player_input(input)
+        };
+        self.tick_ride(input, presses, ui);
+        self.tick_riding_pose(input);
         self.tick_vitals();
         self.tick_experience_display();
         self.tick_hurt_and_death();
         self.entities.update_water(&self.level);
+        self.play_own_entity_effects();
         self.entities.update_beds(&self.level);
         self.entities.update_anger(self.clocks.game_time());
         if self.loading.is_none() {
-            self.send_input(input);
+            self.send_input(presses);
             self.send_position();
         }
         let selected = self.inventory.selected_stack();
@@ -364,14 +394,18 @@ impl InWorld {
         }
     }
 
-    /// `LocalPlayer.sendIsSprintingIfNeeded` and the input packet.
-    pub(super) fn send_input(&mut self, input: player::MoveInput) {
-        let keys = keys::player_input(input);
+    /// `LocalPlayer.sendChanges`' input packet: the keys held, forward and
+    /// back both when both are.
+    pub(super) fn send_input(&mut self, keys: melon_net::play::game::PlayerInput) {
         if keys != self.sent.input || self.sent.input_dirty {
             self.sent.input = keys;
             self.joined.session.send_player_input(keys);
         }
         self.sent.input_dirty = false;
+    }
+
+    /// `LocalPlayer.sendIsSprintingIfNeeded`.
+    fn send_sprinting(&mut self) {
         let sprinting = self.player.sprinting();
         if sprinting != self.sent.sprinting {
             self.sent.sprinting = sprinting;
@@ -453,18 +487,24 @@ impl InWorld {
                 self.keys.flags.on(KeyFlag::Sneak),
             ));
         }
+        // `LocalPlayer.sendChanges`: a passenger's look, its vehicle's move,
+        // and the sprint only behind a vehicle it steers.
         if self.player.riding() {
             self.joined.session.send_rotation(
-                minecraft_yaw(self.player.yaw()),
+                self.player.y_rot(),
                 self.player.pitch(),
-                false,
-                false,
+                self.player.on_ground(),
+                self.player.horizontal_collision(),
             );
-            self.send_move_vehicle();
+            if self.entities.driven_vehicle().is_some() {
+                self.send_move_vehicle();
+                self.send_sprinting();
+            }
             return;
         }
+        self.send_sprinting();
         let feet = self.player.feet();
-        let yaw = minecraft_yaw(self.player.yaw());
+        let yaw = self.player.y_rot();
         let pitch = self.player.pitch();
         let on_ground = self.player.on_ground();
         let wall = self.player.horizontal_collision();

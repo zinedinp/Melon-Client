@@ -5,7 +5,7 @@ use glam::DVec3;
 
 use crate::game::{InWorld, Received};
 use melon_net::play::game::{DataValue, EntityFlags, EntityPacket, FLAG_ON_FIRE, NAUSEA_ID};
-use melon_world::entity::appearance::SLEEPING_POS_INDEX;
+use melon_world::entity::appearance::{POSE_INDEX, SLEEPING_POS_INDEX};
 
 impl InWorld {
     /// `handleSetHealth`; a death or a revival is reported.
@@ -33,6 +33,9 @@ impl InWorld {
         added: Option<(i32, i32, u8)>,
     ) {
         if entity_id != self.joined.session.info.entity_id {
+            // `sendEffectToPassengers`: a steered mount moves by its effects.
+            self.entities
+                .set_vehicle_effect(entity_id, effect, added.map(|a| a.0));
             return;
         }
         if let Some((amplifier, duration, flags)) = added {
@@ -104,9 +107,14 @@ impl InWorld {
         }
     }
 
-    /// The local player's own entity data: asleep, on fire, gliding, using an item.
+    /// The local player's own entity data: asleep, its pose, on fire, gliding, using an item.
     pub(in crate::game) fn own_entity_data(&mut self, values: &[(u8, DataValue)]) {
         for (index, value) in values {
+            if *index == POSE_INDEX
+                && let Some(pose) = value.int()
+            {
+                self.player.set_server_pose(pose);
+            }
             if *index == SLEEPING_POS_INDEX
                 && let Some(bed) = value.block_pos()
             {

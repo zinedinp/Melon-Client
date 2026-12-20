@@ -95,7 +95,7 @@ fn entity_box(entities: &Entities, player: &PlayerState, own: i32, id: i32) -> O
             height: player.box_height().nearest_as::<f32>(),
             vel: player.velocity(),
             name: "player",
-            yaw: super::minecraft_yaw(player.yaw()),
+            yaw: player.y_rot(),
             pitch: player.pitch(),
         });
     }
@@ -261,7 +261,7 @@ impl InWorld {
     /// `spawnItemParticles` of eating or drinking `item`, `count` crumbs.
     pub(super) fn eating_particles(&mut self, item: u16, count: u32) {
         let eye = self.player.tick_eye();
-        let yaw = super::minecraft_yaw(self.player.yaw());
+        let yaw = self.player.y_rot();
         let pitch = self.player.pitch();
         let mut out = Vec::new();
         own::item_crumbs(

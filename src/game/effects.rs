@@ -223,7 +223,7 @@ impl InWorld {
                 let b = level_brightness(raw, self.level_info.dimension_type.ambient_light);
                 effects.underwater = Some(Underwater {
                     color: [b, b, b, 0.1],
-                    u_offset: -super::minecraft_yaw(self.player.yaw()) / 64.0,
+                    u_offset: -self.player.y_rot() / 64.0,
                     v_offset: self.player.pitch() / 64.0,
                 });
             }

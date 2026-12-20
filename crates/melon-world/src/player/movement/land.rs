@@ -65,7 +65,11 @@ impl PlayerState {
             VERTICAL_DRAG.nearest_as::<f32>(),
             air_drag,
         ));
-        self.velocity.y = (self.velocity.y - self.effective_gravity()) * vertical;
+        let falling = match self.levitation {
+            Some(amplifier) => super::levitation::levitated(self.velocity.y, amplifier),
+            None => self.velocity.y - self.effective_gravity(),
+        };
+        self.velocity.y = falling * vertical;
         let horizontal = attributes::modified_friction(HORIZONTAL_DRAG, air_drag);
         let drag = f64::from(if was_on_ground {
             friction * horizontal

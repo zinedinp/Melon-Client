@@ -62,7 +62,7 @@ impl ClientEntity {
         // `calculateEntityAnimation`: no walk while riding or dead.
         if dying || self.vehicle.is_some() {
             self.walk.stop();
-        } else {
+        } else if !self.marks.on(EntityMark::Driven) {
             let distance = if self.omnidirectional_air_mover() {
                 moved.length()
             } else {
@@ -146,14 +146,15 @@ impl ClientEntity {
                     &mut self.anim,
                     self.age.wrapping_as::<i32>(),
                     seat,
-                    self.appearance.flags.on(AppearanceFlag::CamelDashing),
+                    self.appearance.flags.on(AppearanceFlag::Dashing),
                 );
             }
             EntityKind::Boat | EntityKind::Minecart => {
                 let a = &mut self.appearance;
                 a.vehicle_hurt = (a.vehicle_hurt - 1).max(0);
                 a.vehicle_damage = (a.vehicle_damage - 1.0).max(0.0);
-                if self.kind == EntityKind::Boat {
+                // A steered boat's clocks run after its move (`drive`).
+                if self.kind == EntityKind::Boat && !self.marks.on(EntityMark::Driven) {
                     self.paddles.tick(a.paddles);
                 }
             }
@@ -504,7 +505,7 @@ impl ClientEntity {
 
     /// `updateWalkAnimation`, with the overrides of the mobs that walk
     /// their own way.
-    fn update_walk_animation(&mut self, distance: f32) {
+    pub(super) fn update_walk_animation(&mut self, distance: f32) {
         let scale = if self.appearance.flags.on(AppearanceFlag::Baby) {
             3.0
         } else {

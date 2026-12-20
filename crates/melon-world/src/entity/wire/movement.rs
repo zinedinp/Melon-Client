@@ -72,6 +72,8 @@ pub mod relative {
     pub const DELTA_X: i32 = 1 << 5;
     pub const DELTA_Y: i32 = 1 << 6;
     pub const DELTA_Z: i32 = 1 << 7;
+    /// `Relative.ROTATE_DELTA`: the kept speed turns with the new look.
+    pub const ROTATE_DELTA: i32 = 1 << 8;
 }
 
 /// The packed var-int in front of a delta: on ground, and how many steps.

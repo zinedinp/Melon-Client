@@ -417,7 +417,11 @@ pub fn fluid_height(level: &Level, block: glam::IVec3, kind: FluidKind) -> Optio
 }
 
 /// The top of the fluid in a cell as `FluidState.getHeight`.
-fn fluid_top(level: &Level, (x, y, z): (i32, i32, i32), fluid: fluid::FluidState) -> f64 {
+pub(crate) fn fluid_top(
+    level: &Level,
+    (x, y, z): (i32, i32, i32),
+    fluid: fluid::FluidState,
+) -> f64 {
     let above = block_at(level, x, y + 1, z);
     let full = fluid::fluid_of(above).is_some_and(|f| f.kind == fluid.kind);
     f64::from(y)

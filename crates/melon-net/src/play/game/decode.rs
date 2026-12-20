@@ -29,6 +29,34 @@ const GAME_EVENT_CHANGE_GAME_MODE: u8 = 3;
 const GAME_EVENT_RAIN_LEVEL_CHANGE: u8 = 7;
 const GAME_EVENT_THUNDER_LEVEL_CHANGE: u8 = 8;
 
+/// `ClientboundPlayerLookAtPacket`: turn the player to face a point or an entity.
+pub struct LookAt {
+    /// `EntityAnchorArgument.Anchor.EYES` rather than `FEET` for the player's end.
+    pub from_eyes: bool,
+    pub target: [f64; 3],
+    /// The entity looked at and whether at its eyes; `target` stands in while it isn't known.
+    pub entity: Option<(i32, bool)>,
+}
+
+/// `ClientboundPlayerLookAtPacket`'s fields.
+fn read_look_at(r: &mut Reader<'_>) -> Result<LookAt> {
+    let from_eyes = r.var_int()? == ANCHOR_EYES;
+    let target = [r.f64_be()?, r.f64_be()?, r.f64_be()?];
+    let entity = if r.bool()? {
+        Some((r.var_int()?, r.var_int()? == ANCHOR_EYES))
+    } else {
+        None
+    };
+    Ok(LookAt {
+        from_eyes,
+        target,
+        entity,
+    })
+}
+
+/// `EntityAnchorArgument.Anchor.EYES`'s ordinal (`FEET` is 0).
+const ANCHOR_EYES: i32 = 1;
+
 /// The player-state packets, decoded.
 pub enum GameEvent {
     /// `ClientboundSetHealthPacket`.
@@ -84,6 +112,15 @@ pub enum GameEvent {
         yaw: f32,
         pitch: f32,
     },
+    /// `ClientboundPlayerRotationPacket`: the look, each axis absolute or relative.
+    PlayerRotation {
+        yaw: f32,
+        relative_yaw: bool,
+        pitch: f32,
+        relative_pitch: bool,
+    },
+    /// `ClientboundPlayerLookAtPacket`.
+    LookAt(LookAt),
     /// `ClientboundGameEventPacket` `NO_RESPAWN_BLOCK_AVAILABLE`.
     NoRespawnBlock,
     /// `ClientboundGameEventPacket` `IMMEDIATE_RESPAWN`: whether dying shows the death
@@ -429,6 +466,13 @@ fn player_state(pid: i32, r: &mut Reader<'_>) -> Result<Option<GameEvent>> {
             item: r.item_stack()?,
         },
         id::CB_SET_HELD_SLOT => GameEvent::HeldSlot(r.var_int()?),
+        id::CB_PLAYER_ROTATION => GameEvent::PlayerRotation {
+            yaw: r.f32_be()?,
+            relative_yaw: r.bool()?,
+            pitch: r.f32_be()?,
+            relative_pitch: r.bool()?,
+        },
+        id::CB_PLAYER_LOOK_AT => GameEvent::LookAt(read_look_at(r)?),
         id::CB_PLAYER_ABILITIES => GameEvent::Abilities {
             flags: r.u8()?,
             flying_speed: r.f32_be()?,

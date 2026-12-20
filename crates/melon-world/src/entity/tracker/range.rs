@@ -5,7 +5,6 @@ use miraculix::cast::Cast;
 use pumpkin_data::entity::EntityType;
 
 use super::ClientEntity;
-use crate::entity::appearance::ThingFlag;
 use crate::entity::kind::EntityKind;
 
 /// Blocks of range per block of size.
@@ -36,7 +35,7 @@ impl ClientEntity {
         let range = match self.kind {
             K::Phantom | K::Trident => return true,
             K::EndCrystal if self.appearance.thing.beam_target.is_some() => return true,
-            K::FireworkRocket if self.appearance.thing.flags.on(ThingFlag::Attached) => {
+            K::FireworkRocket if self.appearance.thing.attached_to.is_some() => {
                 return false;
             }
             K::ItemDisplay | K::BlockDisplay | K::TextDisplay => {

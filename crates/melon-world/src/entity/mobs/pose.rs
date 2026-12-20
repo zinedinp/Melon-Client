@@ -453,6 +453,7 @@ pub fn root(entity: &ClientEntity, input: &PoseInput, partial: f32) -> glam::Mat
             position,
             entity.yaw_degrees(partial),
             entity.vehicle_shake(partial),
+            entity.bubble_angle(partial),
         ),
         EntityKind::Minecart => vehicle::minecart_root(
             position,

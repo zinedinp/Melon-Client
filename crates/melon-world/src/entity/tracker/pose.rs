@@ -109,17 +109,26 @@ impl ClientEntity {
         matches!(self.kind, EntityKind::Boat)
     }
 
-    /// The box that stops what walks into it (`canBeCollidedWith`).
+    /// The box that stops a player walking into it (`canBeCollidedWith`).
     pub(crate) fn collider(&self, other_feet: f64) -> Option<Aabb> {
+        self.collider_for(other_feet, EntityKind::Player)
+    }
+
+    /// `canBeCollidedWith(other)`: the box that stops `other`, its feet at `other_feet`.
+    pub(crate) fn collider_for(&self, other_feet: f64, other: EntityKind) -> Option<Aabb> {
         if self.appearance.health <= 0.0 && self.is_living() {
             return None;
         }
         let (w, h) = self.size();
         let bounds = Aabb::at_feet(self.pos, f64::from(w), f64::from(h));
         let solid = match self.kind {
-            EntityKind::Boat => true,
+            // `Shulker.canBeCollidedWith`: alive, which the check above holds.
+            EntityKind::Boat | EntityKind::Shulker => true,
             EntityKind::HappyGhast => {
-                !self.appearance.flags.on(AppearanceFlag::Baby) && other_feet >= bounds.max.y
+                !self.appearance.flags.on(AppearanceFlag::Baby)
+                    && ((other == EntityKind::Player && other_feet >= bounds.max.y)
+                        || (!self.passengers.is_empty() && other == EntityKind::HappyGhast)
+                        || self.appearance.flags.on(AppearanceFlag::GhastStaysStill))
             }
             _ => false,
         };
@@ -256,7 +265,16 @@ impl ClientEntity {
         self.pos(partial) + DVec3::Y * f64::from(self.eye_height())
     }
 
-    fn eye_height(&self) -> f32 {
+    /// A boat's bubble column rock to draw (`getBubbleAngle`), none under water.
+    #[must_use]
+    pub fn bubble_angle(&self, partial: f32) -> f32 {
+        if self.in_water {
+            return 0.0;
+        }
+        self.mount().map_or(0.0, |m| m.wobble.angle(partial))
+    }
+
+    pub(super) fn eye_height(&self) -> f32 {
         if self.appearance.sleeping() {
             SLEEPING_SIZE
         } else {

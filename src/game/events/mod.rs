@@ -282,7 +282,9 @@ impl InWorld {
             | GameEvent::RemoveMobEffect { .. }
             | GameEvent::EntityMotion { .. }
             | GameEvent::AddEntityMotion { .. }
-            | GameEvent::MoveVehicle { .. } => {}
+            | GameEvent::MoveVehicle { .. }
+            | GameEvent::PlayerRotation { .. }
+            | GameEvent::LookAt(_) => {}
         }
     }
 
@@ -380,6 +382,13 @@ impl InWorld {
                 self.add_entity_motion(entity_id, impulse);
             }
             GameEvent::MoveVehicle { pos, yaw, pitch } => self.move_vehicle(pos, yaw, pitch),
+            GameEvent::PlayerRotation {
+                yaw,
+                relative_yaw,
+                pitch,
+                relative_pitch,
+            } => self.rotate_player((yaw, relative_yaw), (pitch, relative_pitch)),
+            GameEvent::LookAt(look) => self.look_at(&look),
 
             other => return Some(other),
         }

@@ -8,18 +8,33 @@ use crate::bed;
 use crate::border::WorldBorder;
 use crate::entity::appearance::AppearanceFlag;
 use crate::entity::tracker::EntityMark;
+use melon_core::bits::Bits;
 use miraculix::cast::Cast;
 use std::collections::HashSet;
+
+melon_core::bits! {
+    /// [`Entities`]' on/off fields.
+    pub(super) enum TrackerFlag {
+        /// Some entity was renamed since [`Entities::resolve_names`].
+        NamesPending,
+        /// The dimension turns piglins into zombified ones.
+        PiglinsZombify,
+        /// A teleport jumped the steered vehicle: the server hears of it.
+        VehicleReport,
+        /// Whether the steered vehicle's chunk is loaded (`isTickingEntity`).
+        DrivenTicking,
+        /// A teleport jumped a vehicle under the local player: it sits again.
+        SeatJumped,
+    }
+}
 
 /// Every entity the server tracks for this client but the player itself.
 #[derive(Default)]
 pub struct Entities {
     /// Entity ids are small server counters: no need for `SipHash`.
     pub(super) by_id: HashMap<i32, ClientEntity, melon_core::math::ChunkHash>,
-    /// Some entity was renamed since [`Self::resolve_names`].
-    names_pending: bool,
-    /// The dimension turns piglins into zombified ones.
-    piglins_zombify: bool,
+    /// The [`TrackerFlag`]s that are on.
+    pub(super) flags: Bits<TrackerFlag>,
     /// `TickRateManager.tickrate`.
     pub tick_rate: f32,
     /// The vehicle the local player rides, and the local player's id.
@@ -27,6 +42,8 @@ pub struct Entities {
     pub(super) own_id: i32,
     /// The vehicle the local player steers, and its simulation.
     pub(super) driven: Option<super::drive::Driven>,
+    /// The vehicle the local player just got on, not yet taken.
+    new_mount: Option<i32>,
     /// Passenger lists whose vehicle has not spawned yet.
     pending_passengers: HashMap<i32, Vec<i32>, melon_core::math::ChunkHash>,
     /// Items flying into hands, and the sounds of them being taken.
@@ -34,6 +51,8 @@ pub struct Entities {
     pub(super) pickup_sounds: Vec<super::pickup::PickupSound>,
     /// Sounds entities made themselves (`Level.playLocalSound`).
     own_sounds: Vec<OwnSound>,
+    /// Particles entities made themselves (`Level.addParticle`).
+    own_particles: Vec<crate::particle::Spawn>,
     /// `TickRateManager.isEntityFrozen` as of the last tick: the entities a
     /// frozen level holds still.
     frozen: HashSet<i32>,
@@ -46,6 +65,44 @@ pub struct OwnSound {
     pub at: DVec3,
     /// Rolled from the entity's own random.
     pub pitch: f32,
+    pub volume: f32,
+    /// `SoundSource.NEUTRAL` rather than `HOSTILE`.
+    pub neutral: bool,
+}
+
+/// A boat over bubble columns, every client's: `applyEffectsFromBlocks`
+/// twice over the tick's move (`onAboveBubbleColumn`'s odd splash), then
+/// `tickBubbleColumn`'s rock.
+fn rock_boat(
+    entity: &mut super::ClientEntity,
+    level: &crate::level::Level,
+    sounds: &mut Vec<OwnSound>,
+    particles: &mut Vec<crate::particle::Spawn>,
+) {
+    use crate::entity::movement::boat_wobble;
+    use crate::particle::{Kind, Spawn};
+    let (w, h) = entity.size();
+    let tops = boat_wobble::column_tops(
+        level,
+        entity.prev_pos,
+        entity.pos,
+        (f64::from(w), f64::from(h)),
+    );
+    for _ in 0..tops * 2 {
+        if let Some(splash) = boat_wobble::splashes(&mut entity.random, entity.in_water) {
+            sounds.push(OwnSound {
+                event: "entity.generic.splash",
+                at: entity.pos,
+                pitch: splash.pitch,
+                volume: 1.0,
+                neutral: true,
+            });
+            let at = entity.pos + DVec3::new(f64::from(splash.dx), 0.7, f64::from(splash.dz));
+            particles.push(Spawn::simple(Kind::Splash, at, DVec3::ZERO));
+        }
+    }
+    let (bubble_time, age) = (entity.appearance.bubble_time, entity.age);
+    entity.mount_mut().wobble.tick(bubble_time, age);
 }
 
 /// A rider's id, its new seat and the body turn it follows.
@@ -53,7 +110,7 @@ type RiderMove = (i32, DVec3, Option<(f32, f32)>);
 
 impl Entities {
     pub fn set_piglins_zombify(&mut self, zombify: bool) {
-        self.piglins_zombify = zombify;
+        self.flags.set(TrackerFlag::PiglinsZombify, zombify);
     }
 
     /// Takes in a packet; `own_id`'s are the local player's, not ours.
@@ -85,22 +142,60 @@ impl Entities {
                     entity.track_codec_move(&m);
                 }
             }
+            // `handleTeleportEntity` carries a velocity; `handleEntityPositionSync`
+            // only moves the codec's base of what the client moves.
             EntityPacket::SetPosition(p) if self.steers_vehicle(p.id) => {
-                if let Some(entity) = self.by_id.get_mut(&p.id) {
+                if p.velocity.is_some() {
+                    self.teleport_driven(&p);
+                } else if let Some(entity) = self.by_id.get_mut(&p.id) {
                     entity.track_codec_position(&p);
+                }
+            }
+            // `handleTeleportEntity`: a jump (not a glide) of what carries
+            // the player seats it again (`positionRider`, `setOldPosAndRot`).
+            EntityPacket::SetPosition(p) if p.velocity.is_some() && self.carries_own(p.id) => {
+                if let Some(entity) = self.by_id.get_mut(&p.id) {
+                    let before = entity.pos;
+                    entity.apply(EntityPacket::SetPosition(p));
+                    if entity.pos.distance_squared(before) > super::SNAP_DISTANCE.powi(2) {
+                        self.flags.set(TrackerFlag::SeatJumped, true);
+                        self.position_riders();
+                    }
                 }
             }
             packet => {
                 if let EntityPacket::Data { values, .. } = &packet {
-                    self.names_pending |= values
+                    let renamed = values
                         .iter()
                         .any(|(i, v)| *i == appearance::CUSTOM_NAME_INDEX && v.name().is_some());
+                    if renamed {
+                        self.flags.set(TrackerFlag::NamesPending, true);
+                    }
                 }
                 if let Some(entity) = packet_id(&packet).and_then(|id| self.by_id.get_mut(&id)) {
                     entity.apply(packet);
                 }
             }
         }
+    }
+
+    /// `Entity.hasIndirectPassenger` of the local player.
+    fn carries_own(&self, id: i32) -> bool {
+        let mut at = self.own_vehicle;
+        for _ in 0..16 {
+            match at {
+                Some(vehicle) if vehicle == id => return true,
+                Some(vehicle) => at = self.by_id.get(&vehicle).and_then(|e| e.vehicle),
+                None => return false,
+            }
+        }
+        false
+    }
+
+    /// Whether a teleport jumped a vehicle under the local player since the
+    /// last call (the steered one's jump included), which seats it again.
+    pub fn take_seat_jump(&mut self) -> bool {
+        self.flags.take(TrackerFlag::SeatJumped)
     }
 
     /// Every named entity's name is looked at again by the next [`Self::resolve_names`].
@@ -110,12 +205,12 @@ impl Entities {
                 .marks
                 .set(EntityMark::NamePending, entity.custom_name.is_some());
         }
-        self.names_pending = true;
+        self.flags.set(TrackerFlag::NamesPending, true);
     }
 
     /// `ClientEntity::resolve_name` for every entity renamed since the last call.
     pub fn resolve_names(&mut self, text_of: &impl Fn(&Component) -> String) {
-        if !std::mem::take(&mut self.names_pending) {
+        if !self.flags.take(TrackerFlag::NamesPending) {
             return;
         }
         for entity in self.by_id.values_mut() {
@@ -131,13 +226,17 @@ impl Entities {
         } else {
             self.frozen_ids()
         };
-        let zombify = self.piglins_zombify;
+        let zombify = self.flags.on(TrackerFlag::PiglinsZombify);
         let frozen = &self.frozen;
         // `ClientLevel.getRelativeTickSpeed`.
         let speed = (self.tick_rate / 20.0).max(1.0);
         for entity in self.by_id.values_mut() {
             if frozen.contains(&entity.id) {
                 continue;
+            }
+            // `AbstractBoat.tick`: a boat the client does not move stands still.
+            if entity.kind == EntityKind::Boat && !entity.marks.on(EntityMark::Driven) {
+                entity.velocity = DVec3::ZERO;
             }
             if matches!(entity.kind, EntityKind::Piglin | EntityKind::PiglinBrute) {
                 entity.appearance.flags.set(
@@ -147,16 +246,48 @@ impl Entities {
             }
             entity.tick(speed);
             for (event, pitch) in entity.sounds.drain(..) {
+                // `Warden.tick`'s heartbeat: volume 5.
                 self.own_sounds.push(OwnSound {
                     event,
                     at: entity.pos,
                     pitch,
+                    volume: 5.0,
+                    neutral: false,
                 });
             }
         }
         self.position_riders();
         if runs_normally {
             self.check_crystals();
+        }
+    }
+
+    /// The particles entities made themselves since the last call.
+    pub fn take_own_particles(&mut self) -> Vec<crate::particle::Spawn> {
+        std::mem::take(&mut self.own_particles)
+    }
+
+    /// `handleUpdateMobEffect` / `handleRemoveMobEffect` for the vehicle
+    /// the local player rides (`sendEffectToPassengers`): the effects its
+    /// movement reads; `amplifier` `None` when it ends.
+    pub fn set_vehicle_effect(&mut self, id: i32, effect: i32, amplifier: Option<i32>) {
+        use pumpkin_data::effect::StatusEffect as E;
+        let Some(entity) = self.by_id.get_mut(&id) else {
+            return;
+        };
+        if !entity.is_living() {
+            return;
+        }
+        let effects = &mut entity.mount_mut().effects;
+        let is = |e: &E| i32::from(e.id) == effect;
+        if is(&E::JUMP_BOOST) {
+            effects.jump_boost = amplifier;
+        } else if is(&E::LEVITATION) {
+            effects.levitation = amplifier;
+        } else if is(&E::SLOW_FALLING) {
+            effects.slow_falling = amplifier.is_some();
+        } else if is(&E::DOLPHINS_GRACE) {
+            effects.dolphins_grace = amplifier.is_some();
         }
     }
 
@@ -331,6 +462,7 @@ impl Entities {
                     eye.y.floor().saturating_as::<i32>(),
                     eye.z.floor().saturating_as::<i32>(),
                 ) == Some(crate::fluid::FluidKind::Water);
+                rock_boat(entity, level, &mut self.own_sounds, &mut self.own_particles);
             } else if entity.kind.is_aquatic()
                 || (matches!(
                     entity.kind,
@@ -363,6 +495,9 @@ impl Entities {
         self.frozen.clear();
         self.own_vehicle = None;
         self.driven = None;
+        self.flags.set(TrackerFlag::VehicleReport, false);
+        self.flags.set(TrackerFlag::SeatJumped, false);
+        self.new_mount = None;
         self.pending_passengers.clear();
     }
 
@@ -419,6 +554,9 @@ impl Entities {
             return;
         };
         let before = std::mem::replace(&mut mount.passengers, passengers.clone());
+        if passengers.contains(&self.own_id) && !before.contains(&self.own_id) {
+            self.new_mount = Some(vehicle);
+        }
         for gone in before.into_iter().filter(|p| !passengers.contains(p)) {
             if gone == self.own_id {
                 self.own_vehicle = None;
@@ -437,14 +575,23 @@ impl Entities {
         }
     }
 
-    /// The vehicle the local player rides.
+    /// `handleSetEntityPassengersPacket`'s mount: the kind and yaw of the
+    /// vehicle the local player got on since the last call.
+    pub fn take_new_mount(&mut self) -> Option<(EntityKind, f32)> {
+        let vehicle = self.by_id.get(&self.new_mount.take()?)?;
+        Some((vehicle.kind, vehicle.yaw))
+    }
+
+    /// The boxes near `near` that stop the local player, its feet at `feet`.
+    #[cfg(test)]
     pub(crate) fn colliders_near(&self, near: &Aabb, feet: f64) -> Vec<Aabb> {
         let mut out = Vec::new();
         self.colliders_near_into(near, feet, &mut out);
         out
     }
 
-    /// `Self::colliders_near` into a buffer that is emptied first.
+    /// The boxes near `near` that stop the local player, its feet at
+    /// `feet`, into a buffer that is emptied first.
     pub fn colliders_near_into(&self, near: &Aabb, feet: f64, out: &mut Vec<Aabb>) {
         let own = self.own_vehicle;
         out.clear();
@@ -550,9 +697,11 @@ impl Entities {
         if vehicle.passengers.first() != Some(&self.own_id) {
             return Some(ride::Steering::Carried);
         }
+        let harnessed = !vehicle.equipment.get(EquipmentSlot::Body).is_empty();
+        let still = vehicle.appearance.flags.on(AppearanceFlag::GhastStaysStill);
         let gear = ride::Gear {
             saddled: vehicle.equipment.saddled,
-            harnessed: !vehicle.equipment.get(EquipmentSlot::Body).is_empty(),
+            harness_steers: harnessed && !still,
             main_hand: main,
             off_hand: off,
             rider_is_player: true,
@@ -571,8 +720,15 @@ impl Entities {
 
     /// The body turn of the local player's vehicle, last tick's and this tick's.
     #[must_use]
-    pub fn own_vehicle_body(&self) -> Option<(f32, f32)> {
-        self.by_id.get(&self.own_vehicle?)?.body_turn()
+    pub fn own_vehicle_body(&self) -> Option<crate::player::RideBody> {
+        use crate::player::RideBody;
+        let vehicle = self.by_id.get(&self.own_vehicle?)?;
+        if vehicle.kind == EntityKind::Boat {
+            // `AbstractBoat.clampRotation`: `setYBodyRot(getYRot())`.
+            return Some(RideBody::Set(vehicle.prev_yaw, vehicle.yaw));
+        }
+        let (before, now) = vehicle.body_turn()?;
+        Some(RideBody::Living(before, now))
     }
 
     /// The kind of the local player's vehicle.

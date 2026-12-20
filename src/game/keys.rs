@@ -79,6 +79,41 @@ impl Keys {
         }
     }
 
+    /// `KeyboardInput.tick`'s `keyPresses`: each movement key as held, both
+    /// of a pair when both are; on an axis no key holds, the pads' stick.
+    #[must_use]
+    pub fn presses(&self) -> PlayerInput {
+        let input = self.movement();
+        let key = |flag: KeyFlag, from_pad: bool| self.flags.on(flag) || from_pad;
+        let (forward, back) = (
+            self.flags.on(KeyFlag::Forward),
+            self.flags.on(KeyFlag::Back),
+        );
+        let (left, right) = (self.flags.on(KeyFlag::Left), self.flags.on(KeyFlag::Right));
+        let pad_forward = !(forward || back);
+        let pad_strafe = !(left || right);
+        PlayerInput::default()
+            .with(
+                InputKey::Forward,
+                key(KeyFlag::Forward, pad_forward && input.forward > 0.0),
+            )
+            .with(
+                InputKey::Backward,
+                key(KeyFlag::Back, pad_forward && input.forward < 0.0),
+            )
+            .with(
+                InputKey::Left,
+                key(KeyFlag::Left, pad_strafe && input.strafe < 0.0),
+            )
+            .with(
+                InputKey::Right,
+                key(KeyFlag::Right, pad_strafe && input.strafe > 0.0),
+            )
+            .with(InputKey::Jump, input.jump)
+            .with(InputKey::Sneak, input.sneak)
+            .with(InputKey::Sprint, input.sprint)
+    }
+
     /// `KeyMapping.set` / `click` for every action mapped to `bind`.
     pub fn apply_bind(&mut self, bind: &InputBind, pressed: bool, input: &InputSettings) {
         for action in input.binds.actions_for(bind) {
@@ -221,6 +256,16 @@ mod tests {
             "keys win"
         );
         assert!((keys.movement().strafe - 0.5).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn forward_and_back_together_are_both_pressed_and_cancel_as_movement() {
+        let mut keys = Keys::default();
+        keys.flags.set(KeyFlag::Forward, true);
+        keys.flags.set(KeyFlag::Back, true);
+        let presses = keys.presses();
+        assert!(presses.on(InputKey::Forward) && presses.on(InputKey::Backward));
+        assert!(keys.movement().forward.abs() < f32::EPSILON);
     }
 
     #[test]

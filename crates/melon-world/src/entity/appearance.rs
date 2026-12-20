@@ -12,8 +12,8 @@ use pumpkin_data::tracked_data::{
 };
 use pumpkin_data::tracked_data::{
     abstract_arrow, abstract_minecart, abstract_nautilus, arrow, cushion, end_crystal,
-    experience_orb, firework_rocket, minecart_furnace, nautilus, painting, sulfur_cube,
-    thrown_trident, wither_skull, zombie_nautilus,
+    experience_orb, firework_rocket, happy_ghast, minecart_furnace, nautilus, painting,
+    sulfur_cube, thrown_trident, wither_skull, zombie_nautilus,
 };
 
 use super::kind::EntityKind;
@@ -52,6 +52,8 @@ const TAMABLE_TAME: u8 = 4;
 pub(crate) const CUSTOM_NAME_INDEX: u8 = index(entity::DATA_CUSTOM_NAME);
 /// `LivingEntity.SLEEPING_POS_ID`'s index.
 pub const SLEEPING_POS_INDEX: u8 = index(living_entity::SLEEPING_POS_ID);
+/// `Entity.DATA_POSE`'s index.
+pub const POSE_INDEX: u8 = index(entity::DATA_POSE);
 
 const WOOL_COLOR: u8 = 0x0F;
 const WOOL_SHEARED: u8 = 0x10;
@@ -115,8 +117,8 @@ melon_core::bits! {
         Resting,
         /// `PolarBear.DATA_STANDING_ID`.
         PolarStanding,
-        /// `Camel.DASH`.
-        CamelDashing,
+        /// `Camel.DASH` / `AbstractNautilus.DASH`.
+        Dashing,
         /// `Goat.DATA_HAS_LEFT_HORN` / `DATA_HAS_RIGHT_HORN`.
         GoatLeftHorn,
         GoatRightHorn,
@@ -124,6 +126,10 @@ melon_core::bits! {
         StriderCold,
         /// `Creaking.IS_ACTIVE`.
         CreakingActive,
+        /// `Creaking.CAN_MOVE` (on until the server says otherwise).
+        CreakingCanMove,
+        /// `HappyGhast.STAYS_STILL`.
+        GhastStaysStill,
         /// `Entity.DATA_CUSTOM_NAME_VISIBLE`: the name hangs over it.
         NameVisible,
     }
@@ -201,6 +207,10 @@ pub struct Appearance {
     pub armadillo_state: i32,
     /// `Camel.LAST_POSE_CHANGE_TICK`: sitting when negative.
     pub camel_pose_tick: i64,
+    /// `AbstractBoat.DATA_ID_BUBBLE_TIME`: ticks a bubble column rocks it.
+    pub bubble_time: i32,
+    /// A pig's or strider's `DATA_BOOST_TIME`: how long the boost lasts.
+    pub boost_time: i32,
     /// `Bee.DATA_FLAGS_ID`: rolling 2, stung 4, nectar 8.
     pub bee_flags: u8,
     /// `Llama.DATA_VARIANT_ID`.
@@ -269,6 +279,7 @@ impl Default for Appearance {
                 AppearanceFlag::Pumpkin,
                 AppearanceFlag::GoatLeftHorn,
                 AppearanceFlag::GoatRightHorn,
+                AppearanceFlag::CreakingCanMove,
             ]),
             mob_flags: 0,
             living_flags: 0,
@@ -314,6 +325,8 @@ impl Default for Appearance {
             fox_variant: 0,
             armadillo_state: 0,
             camel_pose_tick: 0,
+            bubble_time: 0,
+            boost_time: 0,
 
             bee_flags: 0,
             llama_variant: 0,
@@ -645,7 +658,7 @@ impl Appearance {
             K::Camel if i == index(camel::LAST_POSE_CHANGE_TICK) => {
                 self.camel_pose_tick = value.long().unwrap_or(self.camel_pose_tick);
             }
-            K::Camel if i == index(camel::DASH) => self.read_flag(F::CamelDashing, value),
+            K::Camel if i == index(camel::DASH) => self.read_flag(F::Dashing, value),
             K::Bee if i == index(bee::DATA_FLAGS_ID) => {
                 self.bee_flags = value.byte().unwrap_or(self.bee_flags);
             }
@@ -723,6 +736,22 @@ impl Appearance {
             K::Creaking if i == index(creaking::IS_ACTIVE) => {
                 self.read_flag(F::CreakingActive, value);
             }
+            K::Creaking if i == index(creaking::CAN_MOVE) => {
+                self.read_flag(F::CreakingCanMove, value);
+            }
+            K::HappyGhast if i == index(happy_ghast::STAYS_STILL) => {
+                self.read_flag(F::GhastStaysStill, value);
+            }
+            K::Strider if i == index(strider::DATA_BOOST_TIME) => {
+                self.boost_time = value.int().unwrap_or(self.boost_time);
+            }
+            K::Pig if i == index(pig::DATA_BOOST_TIME) => {
+                self.boost_time = value.int().unwrap_or(self.boost_time);
+            }
+            K::Nautilus if i == index(nautilus::DASH) => self.read_flag(F::Dashing, value),
+            K::ZombieNautilus if i == index(zombie_nautilus::DASH) => {
+                self.read_flag(F::Dashing, value);
+            }
             K::CopperGolem if i == index(copper_golem::COPPER_GOLEM_STATE) => {
                 self.copper_state = value.int().unwrap_or(self.copper_state);
             }
@@ -748,7 +777,7 @@ impl Appearance {
             K::CamelHusk if i == index(camel_husk::LAST_POSE_CHANGE_TICK) => {
                 self.camel_pose_tick = value.long().unwrap_or(self.camel_pose_tick);
             }
-            K::CamelHusk if i == index(camel_husk::DASH) => self.read_flag(F::CamelDashing, value),
+            K::CamelHusk if i == index(camel_husk::DASH) => self.read_flag(F::Dashing, value),
             K::Bogged if i == index(bogged::DATA_SHEARED) => {
                 if value.bool() == Some(true) {
                     self.wool |= WOOL_SHEARED;
@@ -809,9 +838,7 @@ impl Appearance {
             }
             K::FireworkRocket if i == index(firework_rocket::DATA_ATTACHED_TO_TARGET) => {
                 // `OPTIONAL_UNSIGNED_INT`: 0 for none, else the id + 1.
-                self.thing
-                    .flags
-                    .set(ThingFlag::Attached, value.int().is_some_and(|id| id != 0));
+                self.thing.attached_to = value.int().filter(|&id| id != 0).map(|id| id - 1);
             }
             K::Cushion if i == index(cushion::DATA_COLOR) => {
                 self.thing.color = value
@@ -884,6 +911,9 @@ impl Appearance {
             }
             K::Minecart if i == index(minecart_furnace::DATA_ID_FUEL) => {
                 read_bit(&mut self.thing.flags, ThingFlag::Fuel, value);
+            }
+            K::Boat if i == index(boat::DATA_ID_BUBBLE_TIME) => {
+                self.bubble_time = value.int().unwrap_or(0);
             }
             K::Boat if i == index(boat::DATA_ID_PADDLE_LEFT) => {
                 self.paddles.0 = value.bool().unwrap_or(false);
@@ -1174,8 +1204,6 @@ melon_core::bits! {
         ShowBottom,
         /// `FireworkRocketEntity.DATA_SHOT_AT_ANGLE`.
         ShotAtAngle,
-        /// `FireworkRocketEntity.isAttachedToEntity`: it boosts a glider.
-        Attached,
         /// `MinecartFurnace.DATA_ID_FUEL`: its furnace is lit.
         Fuel,
     }
@@ -1206,6 +1234,8 @@ pub struct ThingLook {
     /// own) and `DATA_ID_DISPLAY_OFFSET` (`None` for the type's default).
     pub display_block: i32,
     pub display_offset: Option<i32>,
+    /// `FireworkRocketEntity.DATA_ATTACHED_TO_TARGET`: the glider it boosts.
+    pub attached_to: Option<i32>,
 }
 
 impl Default for ThingLook {
@@ -1221,6 +1251,7 @@ impl Default for ThingLook {
             direction: 2,
             display_block: 0,
             display_offset: None,
+            attached_to: None,
         }
     }
 }

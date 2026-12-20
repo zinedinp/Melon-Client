@@ -35,6 +35,7 @@ pub mod geometry;
 pub mod glint;
 pub mod head_profile;
 pub mod hotbars;
+pub mod inside_blocks;
 pub mod inventory;
 pub mod item_atlas;
 pub mod item_model;

@@ -8,7 +8,7 @@ pub mod scores;
 mod serverbound;
 pub mod sound;
 
-pub use decode::{GameEvent, PlayerInfoUpdate, decode};
+pub use decode::{GameEvent, LookAt, PlayerInfoUpdate, decode};
 
 /// `ClientboundRespawnPacket.KEEP_ATTRIBUTE_MODIFIERS`.
 pub const KEEP_ATTRIBUTE_MODIFIERS: u8 = 1;
@@ -105,6 +105,8 @@ pub mod id {
     pub(crate) const CB_SOUND: i32 = cb::SOUND.0;
     pub(crate) const CB_SOUND_ENTITY: i32 = cb::SOUND_ENTITY.0;
     pub(crate) const CB_PLAYER_ABILITIES: i32 = cb::PLAYER_ABILITIES.0;
+    pub(crate) const CB_PLAYER_ROTATION: i32 = cb::PLAYER_ROTATION.0;
+    pub(crate) const CB_PLAYER_LOOK_AT: i32 = cb::PLAYER_LOOK_AT.0;
     pub(crate) const CB_PLAYER_INFO_REMOVE: i32 = cb::PLAYER_INFO_REMOVE.0;
     pub(crate) const CB_PLAYER_INFO_UPDATE: i32 = cb::PLAYER_INFO_UPDATE.0;
     pub(crate) const CB_SET_TIME: i32 = cb::SET_TIME.0;

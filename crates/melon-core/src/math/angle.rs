@@ -25,10 +25,12 @@ pub const RAD_TO_DEG: f32 = 180.0 / PI;
 
 /// Vanilla's steps around the circle (`Mth.SIN.length`).
 const STEPS: i64 = 1 << 16;
-/// `65536 / 2π`, vanilla's literal `10430.378F`.
-const STEPS_PER_RADIAN: f32 = 10430.378;
-/// A quarter turn in steps: the cosine is the sine this far on.
-const QUARTER: f32 = 16384.0;
+/// `Mth.SIN_SCALE`, `65536 / 2π`.
+const STEPS_PER_RADIAN: f64 = 10430.378350470453;
+/// `Mth.COS_OFFSET`: the cosine is the sine a quarter turn on.
+const QUARTER: f64 = 16384.0;
+/// [`QUARTER`] as a step count.
+const QUARTER_STEPS: i64 = 16384;
 /// Steps between two entries of [`COARSE`].
 const FINE_BITS: u32 = 8;
 const COARSE_COUNT: u32 = 1 << (16 - FINE_BITS);
@@ -82,7 +84,8 @@ static COARSE: Aligned<[f64; COARSE_LEN]> = Aligned({
         };
         i += 1;
     }
-    table[COARSE_LEN / 2] = 1.224_646_799_147_353_2e-16;
+    // `Mth.SIN`'s exact entries at the quarter turns.
+    table[COARSE_LEN / 2] = 0.0;
     table
 });
 
@@ -112,40 +115,52 @@ fn step(index: i64) -> (f32, f32) {
     )
 }
 
-/// `Mth.sin`.
+/// `Mth.sin`/`Mth.cos`'s step of `|radians|`, `offset` steps on, rounded to
+/// the nearest.
 #[inline]
-#[must_use]
-pub fn sin(radians: f32) -> f32 {
-    step((radians * STEPS_PER_RADIAN).saturating_as::<i64>()).0
+fn index(magnitude: f64, offset: f64) -> i64 {
+    (magnitude * STEPS_PER_RADIAN + offset + 0.5).saturating_as::<i64>()
 }
 
-/// `Mth.cos`: vanilla's own index, a quarter turn on before rounding.
+/// `Mth.sin`: odd, so a negative angle looks up its mirror.
 #[inline]
 #[must_use]
-pub fn cos(radians: f32) -> f32 {
-    step((radians * STEPS_PER_RADIAN + QUARTER).saturating_as::<i64>()).0
+pub fn sin(radians: impl Into<f64>) -> f32 {
+    let x = radians.into();
+    let sin = step(index(x.abs(), 0.0)).0;
+    if x >= 0.0 { sin } else { -sin }
+}
+
+/// `Mth.cos`: even, so a negative angle looks up its mirror.
+#[inline]
+#[must_use]
+pub fn cos(radians: impl Into<f64>) -> f32 {
+    step(index(radians.into().abs(), QUARTER)).0
 }
 
 /// [`sin`] and [`cos`] together.
 #[inline]
 #[must_use]
-pub fn sin_cos(radians: f32) -> (f32, f32) {
-    let scaled = radians * STEPS_PER_RADIAN;
-    let sin_index = scaled.saturating_as::<i64>();
-    let cos_index = (scaled + QUARTER).saturating_as::<i64>();
+pub fn sin_cos(radians: impl Into<f64>) -> (f32, f32) {
+    let x = radians.into();
+    let sin_index = index(x.abs(), 0.0);
+    let cos_index = index(x.abs(), QUARTER);
     let (sin, cos) = step(sin_index);
-    if cos_index == sin_index + QUARTER.saturating_as::<i64>() {
-        (sin, cos)
+    let cos = if cos_index == sin_index + QUARTER_STEPS {
+        cos
     } else {
-        (sin, step(cos_index).0)
-    }
+        step(cos_index).0
+    };
+    (if x >= 0.0 { sin } else { -sin }, cos)
 }
 
 /// Sine and cosine of one and the same table step.
 #[inline]
 #[must_use]
 pub fn unit(radians: f32) -> (f32, f32) {
-    step((radians * STEPS_PER_RADIAN).saturating_as::<i64>())
+    let x = f64::from(radians);
+    let (sin, cos) = step(index(x.abs(), 0.0));
+    (if x >= 0.0 { sin } else { -sin }, cos)
 }
 
 /// `(sin, cos)` of an angle in degrees, as vanilla's movement code takes it.
@@ -388,15 +403,95 @@ pub fn axis_angle(axis: Vec3, radians: f32) -> Quat {
     Quat::from_xyzw(v.x, v.y, v.z, c)
 }
 
+/// `Mth.FRAC_BIAS`: adding it rounds a fraction to steps of 1/256 in the low bits.
+const ATAN_FRAC_BIAS: f64 = 17_592_186_044_416.0;
+
+/// `Mth.fastInvSqrt`: one Newton step from the bit trick.
+fn fast_inv_sqrt(x: f64) -> f64 {
+    let half = 0.5 * x;
+    let guess = f64::from_bits(0x5FE6_EB50_C7B5_37AA_u64.wrapping_sub(x.to_bits() >> 1));
+    guess * (1.5 - half * guess * guess)
+}
+
+/// `Mth.atan2`: an arcsine table in steps of 1/256 and a cubic step, as vanilla aims a look.
+#[must_use]
+pub fn atan2(y: f64, x: f64) -> f64 {
+    let d2 = x * x + y * y;
+    if d2.is_nan() {
+        return f64::NAN;
+    }
+    let (neg_y, neg_x) = (y < 0.0, x < 0.0);
+    let (mut x, mut y) = (x.abs(), y.abs());
+    let steep = y > x;
+    if steep {
+        std::mem::swap(&mut x, &mut y);
+    }
+    let rinv = fast_inv_sqrt(d2);
+    x *= rinv;
+    y *= rinv;
+    let yp = ATAN_FRAC_BIAS + y;
+    // `ASIN_TAB`/`COS_TAB` at `(int) doubleToRawLongBits(yp)`, in steps of 1/256.
+    let step = f64::from(yp.to_bits().wrapping_as::<u32>()) / 256.0;
+    let phi = step.asin();
+    let c_phi = phi.cos();
+    let s_phi = yp - ATAN_FRAC_BIAS;
+    let sd = y * c_phi - x * s_phi;
+    let d = (6.0 + sd * sd) * sd * 0.166_666_666_666_666_66;
+    let mut theta = phi + d;
+    if steep {
+        theta = double::HALF_PI - theta;
+    }
+    if neg_x {
+        theta = double::PI - theta;
+    }
+    if neg_y { -theta } else { theta }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Vanilla's table: `(float) Math.sin(i * 2π / 65536)`.
+    #[test]
+    fn vanillas_atan2_stays_within_its_table_of_the_exact_one() {
+        for (y, x) in [
+            (1.0, 2.0),
+            (-3.0, 0.5),
+            (0.25, -4.0),
+            (-1.0, -1.0),
+            (0.0, 1.0),
+            (5.0, 0.0),
+        ] {
+            let (fast, exact) = (atan2(y, x), f64::atan2(y, x));
+            assert!((fast - exact).abs() < 1e-6, "{y} {x}: {fast} vs {exact}");
+        }
+    }
+
+    /// Vanilla's table: `(float) Math.sin(i / SIN_SCALE)`, exact at the quarter turns.
     fn vanilla(i: i64) -> f32 {
-        ((i.nearest_as::<f64>()) * double::PI * 2.0 / STEPS.nearest_as::<f64>())
-            .sin()
-            .nearest_as::<f32>()
+        match i {
+            0 | 32768 => 0.0,
+            16384 => 1.0,
+            49152 => -1.0,
+            _ => (i.nearest_as::<f64>() / STEPS_PER_RADIAN)
+                .sin()
+                .nearest_as::<f32>(),
+        }
+    }
+
+    /// `Mth.sin` and `Mth.cos` of 26.4, written out.
+    fn mth(x: f64) -> (f32, f32) {
+        let look = |v: f64| vanilla(v.saturating_as::<i64>() & (STEPS - 1));
+        let sin = if x >= 0.0 {
+            look(x * STEPS_PER_RADIAN + 0.5)
+        } else {
+            -look(-x * STEPS_PER_RADIAN + 0.5)
+        };
+        let cos = if x >= 0.0 {
+            look(x * STEPS_PER_RADIAN + 16384.0 + 0.5)
+        } else {
+            look(-x * STEPS_PER_RADIAN + 16384.0 + 0.5)
+        };
+        (sin, cos)
     }
 
     /// The shortened literals are fdlibm's longer ones to the bit (its hex notes).
@@ -444,17 +539,19 @@ mod tests {
     fn lookups_index_like_mth() {
         for k in -7200..=7200 {
             let x = k.nearest_as::<f32>() * 0.001_7;
-            let vanilla_sin = vanilla((x * STEPS_PER_RADIAN).saturating_as::<i64>() & (STEPS - 1));
-            let vanilla_cos =
-                vanilla((x * STEPS_PER_RADIAN + QUARTER).saturating_as::<i64>() & (STEPS - 1));
+            let (vanilla_sin, vanilla_cos) = mth(f64::from(x));
             assert_eq!(sin(x), vanilla_sin, "sin {x}");
             assert_eq!(cos(x), vanilla_cos, "cos {x}");
             assert_eq!(sin_cos(x), (vanilla_sin, vanilla_cos), "sin_cos {x}");
             assert!((sin(x) - x.sin()).abs() < 1e-4);
+            let wide = f64::from(k) * 0.123_456_789;
+            assert_eq!(sin_cos(wide), mth(wide), "sin_cos {wide}");
         }
-        assert_eq!(sin(0.0), 0.0);
-        assert_eq!(cos(0.0), 1.0);
+        assert_eq!(sin(0.0f32), 0.0);
+        assert_eq!(cos(0.0f32), 1.0);
         assert_eq!(sin(HALF_PI), 1.0);
+        assert_eq!(cos(PI), -1.0);
+        assert_eq!(sin(double::PI), 0.0);
     }
 
     #[test]

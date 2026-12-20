@@ -1,8 +1,44 @@
 use super::*;
-use crate::entity::boat_sim::BoatKey;
+use crate::border::WorldBorder;
+use crate::entity::movement::boat::{self as boat_sim, BoatKey};
+use crate::entity::movement::living::RiderInput;
 use crate::entity::wire::DataValue;
 use melon_core::bits::Bits;
 use miraculix::cast::Cast;
+
+/// Water from `y = 61` to `63` over a stone floor at 60.
+fn lake() -> Level {
+    use crate::chunk::{Chunk, Section};
+    let mut level = Level::default();
+    level.insert(Chunk::new(
+        0,
+        0,
+        (0..24).map(|_| Section::empty()).collect(),
+    ));
+    let water = pumpkin_data::Block::WATER.default_state.id.as_u16();
+    let stone = pumpkin_data::Block::STONE.default_state.id.as_u16();
+    for x in 0..16 {
+        for z in 0..16 {
+            level.set_block([x, 60, z], stone, false);
+            for y in 61..=63 {
+                level.set_block([x, y, z], water, false);
+            }
+        }
+    }
+    level
+}
+
+/// A level to drive in with no spectators and normal lava.
+fn drive_world<'a>(level: &'a Level, border: &'a WorldBorder) -> DriveWorld<'a> {
+    DriveWorld {
+        level,
+        border,
+        spectator: &|_| false,
+        fast_lava: false,
+        min_y: -64,
+        game_time: 0,
+    }
+}
 
 fn add(id: i32, kind: &EntityType, pos: [f64; 3]) -> EntityPacket {
     EntityPacket::Add(AddEntity {
@@ -730,25 +766,10 @@ fn a_boat_stops_a_player_and_a_grown_ghast_only_one_above_it() {
 
 #[test]
 fn a_steered_boat_is_moved_by_the_client_and_not_by_the_server() {
-    use crate::chunk::{Chunk, Section};
-    let mut level = Level::default();
-    level.insert(Chunk::new(
-        0,
-        0,
-        (0..24).map(|_| Section::empty()).collect(),
-    ));
-    let water = pumpkin_data::Block::WATER.default_state.id.as_u16();
-    let stone = pumpkin_data::Block::STONE.default_state.id.as_u16();
-    for x in 0..16 {
-        for z in 0..16 {
-            level.set_block([x, 60, z], stone, false);
-            for y in 61..=63 {
-                level.set_block([x, y, z], water, false);
-            }
-        }
-    }
+    let border = WorldBorder::default();
+    let level = lake();
     let mut entities = Entities::default();
-    entities.apply(add(1, &EntityType::OAK_BOAT, [8.0, 62.5, 8.0]), 99);
+    entities.apply(add(1, &EntityType::OAK_BOAT, [8.0, 63.5, 8.0]), 99);
     entities.apply(
         EntityPacket::Passengers {
             id: 1,
@@ -761,7 +782,7 @@ fn a_steered_boat_is_moved_by_the_client_and_not_by_the_server() {
     });
     for _ in 0..30 {
         entities.tick(true);
-        entities.drive(&level, Some(ahead));
+        entities.drive(&drive_world(&level, &border), Some(ahead));
     }
     let driven = entities.driven_vehicle().expect("steered");
     let pos = driven.pos;
@@ -770,7 +791,7 @@ fn a_steered_boat_is_moved_by_the_client_and_not_by_the_server() {
     entities.apply(
         EntityPacket::SetPosition(SetPosition {
             id: 1,
-            pos: PositionPath::Linear([8.0, 62.5, 8.0]),
+            pos: PositionPath::Linear([8.0, 63.5, 8.0]),
             yaw: 0.0,
             pitch: 0.0,
             relative: 0,
@@ -781,17 +802,38 @@ fn a_steered_boat_is_moved_by_the_client_and_not_by_the_server() {
         99,
     );
     assert_eq!(entities.driven_vehicle().unwrap().pos, pos);
-    assert!(entities.snap_driven(DVec3::new(8.0, 62.5, 8.0), 0.0, 0.0));
+    assert!(entities.snap_driven(DVec3::new(8.0, 63.5, 8.0), 0.0, 0.0));
     assert_eq!(
         entities.driven_vehicle().unwrap().pos,
-        DVec3::new(8.0, 62.5, 8.0),
+        DVec3::new(8.0, 63.5, 8.0),
         "the server's correction holds"
     );
+    entities.update_driven_ticking(&level);
+    entities.apply(
+        EntityPacket::SetPosition(SetPosition {
+            id: 1,
+            pos: PositionPath::Linear([10.0, 63.5, 8.0]),
+            yaw: 0.0,
+            pitch: 0.0,
+            relative: 0,
+            velocity: Some([0.0; 3]),
+            head_yaw: None,
+            on_ground: false,
+        }),
+        99,
+    );
+    assert_eq!(
+        entities.driven_vehicle().unwrap().pos,
+        DVec3::new(10.0, 63.5, 8.0),
+        "a teleport is reported at the end of its glide"
+    );
+    assert!(!entities.take_vehicle_report(), "a near teleport glides");
     for _ in 0..30 {
         entities.tick(true);
-        entities.drive(&level, Some(ahead));
+        entities.drive(&drive_world(&level, &border), Some(ahead));
     }
-    entities.drive(&level, None);
+    assert!(entities.driven_vehicle().unwrap().pos.x > 9.9);
+    entities.drive(&drive_world(&level, &border), None);
     assert!(entities.driven_vehicle().is_none());
     assert!(
         !entities.snap_driven(DVec3::ZERO, 0.0, 0.0),
@@ -818,17 +860,46 @@ fn a_steered_boat_is_moved_by_the_client_and_not_by_the_server() {
     for _ in 0..3 {
         entities.tick(true);
     }
+    // The codec's base is the server's last word, not where the client left it.
     let after = entities.get(1).unwrap().tick_pos();
     assert!(
-        (after.z - at.z - 1.0).abs() < 2.0 / 4096.0,
+        (after - DVec3::new(8.0, 63.5, 9.0)).length() < 2.0 / 4096.0,
         "{after} from {at}"
     );
-    assert!((after.x - at.x).abs() < 1e-6);
+}
+
+#[test]
+fn a_steered_boat_bumps_into_a_mob_but_not_its_own_rider() {
+    let border = WorldBorder::default();
+    let level = lake();
+    let mut entities = Entities::default();
+    entities.apply(add(1, &EntityType::OAK_BOAT, [8.0, 63.5, 3.0]), 99);
+    entities.apply(add(2, &EntityType::COW, [8.0, 63.5, 8.0]), 99);
+    entities.apply(add(3, &EntityType::PIG, [8.0, 63.5, 3.0]), 99);
+    entities.apply(
+        EntityPacket::Passengers {
+            id: 1,
+            passengers: vec![99, 3],
+        },
+        99,
+    );
+    let ahead = DriveInput::Boat(boat_sim::BoatInput {
+        keys: Bits::of(&[BoatKey::Up]),
+    });
+    for _ in 0..60 {
+        entities.tick(true);
+        entities.drive(&drive_world(&level, &border), Some(ahead));
+    }
+    let boat = entities.driven_vehicle().expect("steered").pos;
+    let cow_front = 8.0 - f64::from(EntityType::COW.dimension[0]) / 2.0;
+    assert!(boat.z > 4.0, "the pig on board does not hold it: {boat}");
+    assert!(boat.z + 1.375 / 2.0 <= cow_front + 1.0e-6, "{boat}");
 }
 
 #[test]
 fn a_steered_horse_walks_on_the_client() {
     use crate::chunk::{Chunk, Section};
+    let border = WorldBorder::default();
     let mut level = Level::default();
     level.insert(Chunk::new(
         0,
@@ -860,21 +931,22 @@ fn a_steered_horse_walks_on_the_client() {
         },
         99,
     );
-    let ahead = DriveInput::Horse(horse_sim::HorseInput::from_keys(1.0, 0.0, 0.0, 0.0));
+    let ahead = DriveInput::Mob(RiderInput::from_keys(1.0, 0.0, (0.0, 0.0)));
     let paddles = DriveInput::Boat(boat_sim::BoatInput::default());
-    entities.drive(&level, Some(paddles));
+    entities.drive(&drive_world(&level, &border), Some(paddles));
     assert!(
         entities.driven_vehicle().is_none(),
         "a horse takes no paddles"
     );
     for _ in 0..20 {
         entities.tick(true);
-        entities.drive(&level, Some(ahead));
+        entities.drive(&drive_world(&level, &border), Some(ahead));
     }
     let driven = entities.driven_vehicle().expect("steered");
     let pos = driven.pos;
     assert!(pos.z > 8.0 + 1.5, "{pos}");
     assert_eq!((driven.yaw, driven.paddles), (0.0, None));
+    entities.update_driven_ticking(&level);
     entities.apply(
         EntityPacket::SetPosition(SetPosition {
             id: 1,
@@ -889,7 +961,7 @@ fn a_steered_horse_walks_on_the_client() {
         99,
     );
     assert_eq!(entities.driven_vehicle().unwrap().pos, pos);
-    entities.drive(&level, None);
+    entities.drive(&drive_world(&level, &border), None);
     assert!(entities.driven_vehicle().is_none());
 }
 

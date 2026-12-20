@@ -1,18 +1,23 @@
 //! The movement tick (`LocalPlayer.aiStep` into `LivingEntity.travel`):
 //! the shared frame and physics. Each way of moving is a [`MoveState`].
 
+mod firework;
 mod fluid;
 mod fly;
+mod glide;
 mod land;
+mod levitation;
+mod pose;
+mod riptide;
 mod state;
 
+pub use pose::Pose;
 pub(crate) use state::MoveStates;
 pub use state::{MoveState, Travel, priority};
 
-use super::CROUCH_HEIGHT;
 use super::{
-    FLUID_JUMP, HEIGHT, INPUT_DAMPING, JUMP_DELAY_TICKS, MoveInput, PlayerState, SPRINT_FOOD_LEVEL,
-    SPRINT_JUMP_BOOST, VERTICAL_DRAG,
+    FLUID_JUMP, INPUT_DAMPING, JUMP_DELAY_TICKS, MoveInput, PlayerState, SPRINT_JUMP_BOOST,
+    VERTICAL_DRAG,
 };
 use crate::fluid::FluidKind;
 use crate::game_mode::Ability;
@@ -45,7 +50,7 @@ impl PlayerState {
         self.update_bob();
         let before = self.bounding_box();
         self.travel(input, level, food, sprint_window);
-        self.apply_block_effects(level);
+        self.apply_block_effects(level, input.sneak);
         if self.spin_ticks > 0 {
             self.spin_ticks -= 1;
             self.spin_sweep = Some(Aabb {
@@ -59,6 +64,7 @@ impl PlayerState {
             .nearest_as::<f32>();
         self.walk_dist += horizontal * 0.6;
         self.walk.tick(horizontal, false);
+        self.update_player_pose(level, input.sneak);
     }
 
     /// `AbstractClientPlayer.updateBob`: the view bobs with the speed on
@@ -122,13 +128,10 @@ impl PlayerState {
         let was_jumping = self.flags.on(PlayerFlag::HadJump);
         self.flags.set(PlayerFlag::HadJump, input.jump);
         let heights = self.update_fluid_interaction(level);
-        let can_stand = self.can_stand_up(level);
-        let fits_crouched = physics::no_collision(
-            level,
-            &Aabb::at_feet(self.feet, self.box_width(), CROUCH_HEIGHT * self.scale())
-                .deflate(1.0e-7),
-        );
-        self.update_water_state(level, heights.in_water(), can_stand, fits_crouched);
+        self.flags.set(PlayerFlag::InLava, heights.in_lava());
+        let can_stand = self.fits_in_pose(level, Pose::Standing);
+        let fits_crouched = self.fits_in_pose(level, Pose::Crouching);
+        self.update_water_state(level, heights.in_water());
         self.flags
             .set(PlayerFlag::OnClimbable, self.compute_on_climbable(level));
         self.flags.set(
@@ -137,12 +140,10 @@ impl PlayerState {
                 && !self.abilities.flags.on(Ability::Flying)
                 && !self.flags.on(PlayerFlag::Spectator)
                 && !self.flags.on(PlayerFlag::Swimming)
-                && !self.flags.on(PlayerFlag::Gliding)
-                && self.spin_ticks == 0
                 && fits_crouched
                 && (input.sneak || !can_stand),
         );
-        self.update_sprint(input, food > SPRINT_FOOD_LEVEL, sprint_window);
+        self.update_sprint(input, self.fed_enough(food), sprint_window);
 
         let env = Travel::new(self, level, input, was_jumping, heights);
         let mut states = std::mem::take(&mut self.move_states);
@@ -167,6 +168,8 @@ impl PlayerState {
             }
             self.move_mode = state.mode(self);
             server_move = state.server_id();
+            self.update_fall_flying();
+            self.reset_fall_while_floating();
             state.travel(self, &env);
         }
         if server_move.is_some() && server_move != self.server_move {
@@ -174,6 +177,23 @@ impl PlayerState {
         }
         self.server_move = server_move;
         self.move_states = states;
+    }
+
+    /// A passenger's `baseTick` fluid state and `aiStep` sprint: it keeps
+    /// running only on a vehicle that `canSprint` and that it moves.
+    pub fn ride_step(
+        &mut self,
+        input: MoveInput,
+        level: &Level,
+        sprint_window: u32,
+        vehicle_can_sprint: bool,
+    ) {
+        let heights = self.update_fluid_interaction(level);
+        self.flags.set(PlayerFlag::InLava, heights.in_lava());
+        self.update_water_state(level, heights.in_water());
+        // `updateSwimming`: a passenger never swims.
+        self.flags.set(PlayerFlag::Swimming, false);
+        self.update_sprint(input, vehicle_can_sprint, sprint_window);
     }
 
     /// `aiStep`'s keys for up and down: sink, jump or swim up, and the
@@ -190,15 +210,8 @@ impl PlayerState {
         self.swim_stroke(env);
     }
 
-    /// `Entity.baseTick`'s water and `updateSwimming`, then the pose
-    /// (`updatePlayerPose`'s swimming and crawling).
-    fn update_water_state(
-        &mut self,
-        level: &Level,
-        in_water: bool,
-        can_stand: bool,
-        fits_crouched: bool,
-    ) {
+    /// `Entity.baseTick`'s water and `updateSwimming`, and `updateSwimAmount` by the last pose.
+    fn update_water_state(&mut self, level: &Level, in_water: bool) {
         self.flags.set(PlayerFlag::InWater, in_water);
         self.flags.set(
             PlayerFlag::EyeInWater,
@@ -223,20 +236,8 @@ impl PlayerState {
                     under_water && feet_in_water
                 },
         );
-        let crawling = !self.flags.on(PlayerFlag::Swimming)
-            && !self.abilities.flags.on(Ability::Flying)
-            && !self.flags.on(PlayerFlag::Spectator)
-            && !can_stand
-            && !fits_crouched;
-        self.flags.set(
-            PlayerFlag::SwimPose,
-            self.bed.is_none() && (self.flags.on(PlayerFlag::Swimming) || crawling),
-        );
         self.swim_amount_old = self.swim_amount;
-        self.swim_amount = crate::entity::living::Swim::step(
-            self.swim_amount,
-            self.flags.on(PlayerFlag::SwimPose),
-        );
+        self.swim_amount = crate::entity::living::Swim::step(self.swim_amount, self.lying_flat());
     }
 
     /// `LocalPlayer.modifyInput`: the key vector, normalised, damped, slowed
@@ -352,6 +353,11 @@ impl PlayerState {
         );
         let moved_sq = moved.length_squared();
         if moved_sq > 1.0e-7 || delta.length_squared() - moved_sq < 1.0e-7 {
+            self.movements.push(crate::inside_blocks::Movement {
+                from: self.feet,
+                to: self.feet + moved,
+                asked: Some(delta),
+            });
             self.feet += moved;
         }
 
@@ -369,22 +375,6 @@ impl PlayerState {
             delta.y < 0.0 && !crate::same(moved.y, delta.y),
         );
         self.update_supporting_block(level, moved);
-        if self.flags.on(PlayerFlag::OnGround) {
-            let last = if !self.flags.on(PlayerFlag::InWater) && moved.y < 0.0 {
-                -moved.y
-            } else {
-                0.0
-            };
-            let fallen = self.fall_distance + last;
-            if fallen > 0.0 {
-                self.landed_fall = Some(fallen);
-            }
-        }
-        if self.flags.on(PlayerFlag::OnGround) || self.flags.on(PlayerFlag::InWater) {
-            self.fall_distance = 0.0;
-        } else if moved.y < 0.0 {
-            self.fall_distance -= moved.y;
-        }
         let vertical_hit = !crate::same(moved.y, delta.y);
         if vertical_hit || collided_x || collided_z {
             let landed_on = (vertical_hit && self.flags.on(PlayerFlag::OnGround)).then(|| {
@@ -440,14 +430,6 @@ impl PlayerState {
                     (0.0, 0.0),
                     step - self.fall_distance,
                 ))
-    }
-
-    /// Whether the standing box fits where the player crouches.
-    pub(super) fn can_stand_up(&self, level: &Level) -> bool {
-        physics::no_collision(
-            level,
-            &Aabb::at_feet(self.feet, self.box_width(), HEIGHT * self.scale()).deflate(1.0e-7),
-        )
     }
 
     /// `Entity.getBlockPosBelowThatAffectsMyMovement`.

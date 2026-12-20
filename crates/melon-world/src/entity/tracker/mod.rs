@@ -9,9 +9,7 @@ use pumpkin_data::entity::EntityType;
 use pumpkin_data::item_stack::ItemStack;
 
 use super::appearance::{self, Appearance};
-use super::boat_sim;
 use super::display;
-use super::horse_sim;
 use super::interaction_box;
 use super::keyframe::AnimationState;
 use super::kind::EntityKind;
@@ -23,6 +21,9 @@ use super::mobs::{
     self, armadillo, breeze, camel, copper_golem, creaking, feline, fox, golem, horse, sniffer,
     warden,
 };
+use super::movement::bubble_column;
+use super::movement::mount::{Mount, RideAttributes};
+use super::movement::{camel as camel_ride, nautilus as nautilus_ride};
 use super::ride;
 use super::walk::WalkAnimation;
 use crate::block_placement::Dir;
@@ -51,7 +52,7 @@ mod range;
 mod tests;
 mod tick;
 
-pub use drive::{DriveInput, DrivenVehicle};
+pub use drive::{DriveInput, DriveWorld, DrivenVehicle};
 pub use entities::Entities;
 use interpolation::{Interpolation, Placement};
 
@@ -144,6 +145,8 @@ melon_core::bits! {
         NamePending,
         /// `isPickable`, from the type once rather than at every pick.
         Pickable,
+        /// The local player steers it: the client moves it.
+        Driven,
     }
 }
 
@@ -299,6 +302,9 @@ pub struct ClientEntity {
     pub mannequin: Option<Box<Mannequin>>,
     /// `EnderDragon.nearestCrystal`: the end crystal healing it, by id.
     pub nearest_crystal: Option<i32>,
+    /// What vanilla keeps on a rideable entity between rides; made when
+    /// first needed.
+    mount: Option<Box<Mount>>,
 }
 
 /// `Mannequin`'s synced look.
@@ -332,8 +338,7 @@ impl ClientEntity {
         let ty = EntityType::from_raw(u16::try_from(add.kind).ok()?)?;
         let kind = EntityKind::of(ty);
         note_spawn(add, ty, kind);
-        let pos = DVec3::from_array(add.pos);
-        let attrs = type_attrs(ty);
+        let (pos, attrs) = (DVec3::from_array(add.pos), type_attrs(ty));
         Some(Self {
             id: add.id,
             uuid: add.uuid,
@@ -428,6 +433,7 @@ impl ClientEntity {
             fuse_ticks: -1,
             mannequin: (kind == EntityKind::Mannequin).then(Default::default),
             nearest_crystal: None,
+            mount: None,
         })
     }
 
@@ -536,6 +542,7 @@ impl ClientEntity {
         }
         let thing = self.appearance.thing;
         self.appearance.apply(self.kind, index, value);
+        self.ride_data_synced(index);
         let now = self.appearance.thing;
         // `AbstractArrow.onSyncedDataUpdated`: it shakes as it sticks.
         if now.flags.on(ThingFlag::InGround)
@@ -574,6 +581,13 @@ impl ClientEntity {
         if self.kind == EntityKind::EvokerFangs && event == mobs::projectile::EVENT_FANGS_ATTACK {
             self.fangs_life = Some(mobs::projectile::FANGS_LIFE_TICKS);
         }
+        // `AbstractBoat.handleBubbleColumnEffect`: only where the client moves it.
+        if self.kind == EntityKind::Boat && self.marks.on(EntityMark::Driven) {
+            let down = event == bubble_column::EVENT_DRAG_DOWN;
+            if down || event == bubble_column::EVENT_PUSH_UP {
+                self.velocity = bubble_column::surface_effect(self.velocity, down);
+            }
+        }
         if self.kind == EntityKind::Rabbit && event == mobs::rabbit::EVENT_JUMP {
             self.rabbit.jump();
         }
@@ -609,7 +623,84 @@ impl ClientEntity {
                 self.name_tag_distance = value;
             } else if attribute == crate::entity::wire::ATTRIBUTE_BELOW_NAME_DISTANCE {
                 self.below_name_distance = value;
+            } else {
+                self.apply_ride_attribute(attribute, value);
             }
+        }
+    }
+}
+
+impl ClientEntity {
+    /// Its [`Mount`], made with its type's attributes the first time.
+    pub(crate) fn mount_mut(&mut self) -> &mut Mount {
+        let ty = self.ty;
+        self.mount.get_or_insert_with(|| {
+            use crate::entity::wire as w;
+            let defaults = RideAttributes::default();
+            Box::new(Mount {
+                attributes: RideAttributes {
+                    flying_speed: type_attr(ty, w::ATTRIBUTE_FLYING_SPEED, defaults.flying_speed),
+                    gravity: f64::from(type_attr(
+                        ty,
+                        w::ATTRIBUTE_GRAVITY,
+                        defaults.gravity.nearest_as::<f32>(),
+                    )),
+                    ..defaults
+                },
+                ..Mount::default()
+            })
+        })
+    }
+
+    /// Its [`Mount`], if it has one yet.
+    #[must_use]
+    pub fn mount(&self) -> Option<&Mount> {
+        self.mount.as_deref()
+    }
+
+    /// The attributes only riding reads.
+    fn apply_ride_attribute(&mut self, attribute: i32, value: f32) {
+        use crate::entity::wire as w;
+        let set: fn(&mut RideAttributes, f32) = match attribute {
+            a if a == w::ATTRIBUTE_FLYING_SPEED => |r, v| r.flying_speed = v,
+            a if a == w::ATTRIBUTE_GRAVITY => |r, v| r.gravity = f64::from(v),
+            a if a == w::ATTRIBUTE_MOVEMENT_EFFICIENCY => |r, v| r.movement_efficiency = v,
+            a if a == w::ATTRIBUTE_WATER_MOVEMENT_EFFICIENCY => {
+                |r, v| r.water_movement_efficiency = v
+            }
+            a if a == w::ATTRIBUTE_FRICTION_MODIFIER => |r, v| r.friction_modifier = v,
+            a if a == w::ATTRIBUTE_AIR_DRAG_MODIFIER => |r, v| r.air_drag_modifier = v,
+            _ => return,
+        };
+        set(&mut self.mount_mut().attributes, value);
+    }
+
+    /// `onSyncedDataUpdated` of what riding keeps: a boost's start, a dash's cooldown.
+    fn ride_data_synced(&mut self, index: u8) {
+        use pumpkin_data::tracked_data as t;
+        let first_tick = self.age == 0;
+        match self.kind {
+            EntityKind::Pig if index == t::pig::DATA_BOOST_TIME.id.0 => {
+                let total = self.appearance.boost_time;
+                self.mount_mut().steering.on_synced(total);
+            }
+            EntityKind::Strider if index == t::strider::DATA_BOOST_TIME.id.0 => {
+                let total = self.appearance.boost_time;
+                self.mount_mut().steering.on_synced(total);
+            }
+            EntityKind::Camel if !first_tick && index == t::camel::DASH.id.0 => {
+                self.mount_mut().dash_synced(camel_ride::DASH_COOLDOWN);
+            }
+            EntityKind::CamelHusk if !first_tick && index == t::camel_husk::DASH.id.0 => {
+                self.mount_mut().dash_synced(camel_ride::DASH_COOLDOWN);
+            }
+            EntityKind::Nautilus if !first_tick && index == t::nautilus::DASH.id.0 => {
+                self.mount_mut().dash_synced(nautilus_ride::DASH_COOLDOWN);
+            }
+            EntityKind::ZombieNautilus if !first_tick && index == t::zombie_nautilus::DASH.id.0 => {
+                self.mount_mut().dash_synced(nautilus_ride::DASH_COOLDOWN);
+            }
+            _ => {}
         }
     }
 }
@@ -675,6 +766,7 @@ fn spawn_marks(ty: &EntityType) -> Bits<EntityMark> {
         .with(EntityMark::WasOnGround, false)
         .with(EntityMark::NamePending, false)
         .with(EntityMark::Pickable, pickable(ty))
+        .with(EntityMark::Driven, false)
 }
 
 /// `Entity.isPickable`.

@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use pumpkin_data::data_component::DataComponent;
-use pumpkin_data::data_component_impl::{DamageImpl, MaxDamageImpl};
+use pumpkin_data::data_component_impl::{DamageImpl, MaxDamageImpl, UnbreakableImpl};
 use pumpkin_data::item_stack::ItemStack;
 
 use super::{COUNT_CUTS, Count, count_cuts, definition_id, potion_color};
@@ -401,16 +401,19 @@ fn component_bit(id: DataComponent) -> u128 {
     1u128 << id.to_id()
 }
 
-/// `ItemStack.nextDamageWillBreak`: one more hit and the stack is gone.
-fn next_damage_will_break(stack: &ItemStack) -> bool {
-    stack
-        .get_data_component::<MaxDamageImpl>()
-        .is_some_and(|max| {
-            let damage = stack
-                .get_data_component::<DamageImpl>()
-                .map_or(0, |d| d.damage);
-            damage >= max.max_damage - 1
-        })
+/// `ItemStack.nextDamageWillBreak`: one more hit and a damageable stack is gone.
+#[must_use]
+pub fn next_damage_will_break(stack: &ItemStack) -> bool {
+    if stack.get_data_component::<UnbreakableImpl>().is_some() {
+        return false;
+    }
+    let (Some(max), Some(damage)) = (
+        stack.get_data_component::<MaxDamageImpl>(),
+        stack.get_data_component::<DamageImpl>(),
+    ) else {
+        return false;
+    };
+    damage.damage.clamp(0, max.max_damage.max(0)) >= max.max_damage - 1
 }
 
 #[cfg(test)]

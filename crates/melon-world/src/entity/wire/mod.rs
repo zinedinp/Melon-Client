@@ -136,6 +136,17 @@ pub const ATTRIBUTE_NAME_TAG_DISTANCE: i32 =
 pub const ATTRIBUTE_BELOW_NAME_DISTANCE: i32 =
     pumpkin_data::attributes::Attributes::BELOW_NAME_DISTANCE.id as i32;
 pub const ATTRIBUTE_SCALE: i32 = pumpkin_data::attributes::Attributes::SCALE.id as i32;
+pub const ATTRIBUTE_FLYING_SPEED: i32 =
+    pumpkin_data::attributes::Attributes::FLYING_SPEED.id as i32;
+pub const ATTRIBUTE_GRAVITY: i32 = pumpkin_data::attributes::Attributes::GRAVITY.id as i32;
+pub const ATTRIBUTE_MOVEMENT_EFFICIENCY: i32 =
+    pumpkin_data::attributes::Attributes::MOVEMENT_EFFICIENCY.id as i32;
+pub const ATTRIBUTE_WATER_MOVEMENT_EFFICIENCY: i32 =
+    pumpkin_data::attributes::Attributes::WATER_MOVEMENT_EFFICIENCY.id as i32;
+pub const ATTRIBUTE_FRICTION_MODIFIER: i32 =
+    pumpkin_data::attributes::Attributes::FRICTION_MODIFIER.id as i32;
+pub const ATTRIBUTE_AIR_DRAG_MODIFIER: i32 =
+    pumpkin_data::attributes::Attributes::AIR_DRAG_MODIFIER.id as i32;
 
 /// `AttributeInstance.calculateValue`.
 pub(crate) fn attribute_value(base: f64, modifiers: &[(i8, f64)]) -> f64 {

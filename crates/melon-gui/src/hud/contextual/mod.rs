@@ -5,7 +5,7 @@ pub mod experience;
 pub mod jump;
 pub mod locator;
 
-use super::PlayerStatus;
+use super::{PlayerStatus, StatusFlag};
 use crate::hud::item_slot::ItemPainter;
 use crate::sprite::GuiSprite;
 use melon_assets::assets::Assets;
@@ -112,7 +112,10 @@ pub fn draw(
         Some(Bar::Jump) => jump::draw(
             draw_list,
             &sprites.jump,
-            status.jump_bar.unwrap_or(0.0),
+            (
+                status.jump_bar.unwrap_or(0.0),
+                status.flags.on(StatusFlag::JumpCooldown),
+            ),
             place,
         ),
         Some(Bar::Locator) => locator::draw_background(draw_list, &sprites.locator, place),
