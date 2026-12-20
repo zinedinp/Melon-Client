@@ -5,6 +5,7 @@ use melon_gui::hud::StatusFlag;
 use melon_gui::hud::bars::air::MAX_AIR;
 use melon_gui::hud::bars::hearts::HeartKind;
 use melon_net::play::game::DataValue;
+use melon_world::inventory::ContainerKind;
 use melon_world::player::status_effects::{HUNGER_ID, POISON_ID, REGENERATION_ID, WITHER_ID};
 use miraculix::cast::Cast;
 use pumpkin_data::tracked_data::{avatar, entity, player};
@@ -150,11 +151,32 @@ impl InWorld {
         self.status.saturation = fresh.saturation;
         self.status.experience_progress = fresh.experience_progress;
         self.status.experience_level = fresh.experience_level;
+        self.status.experience_display = fresh.experience_display;
         self.status_effects.clear();
         self.mining_effects = melon_world::player::mining::MiningEffects::default();
         self.effects.set_nausea_ticks(0);
         self.refresh_attribute_bars();
         self.tick_vitals();
+    }
+
+    /// `LocalPlayer.setExperienceValues`.
+    pub(super) fn set_experience(&mut self, progress: f32, level: i32) {
+        if progress.to_bits() != self.status.experience_progress.to_bits() {
+            self.status.experience_display.changed();
+        }
+        self.status.experience_progress = progress;
+        self.status.experience_level = level;
+    }
+
+    /// `AnvilScreen` and `EnchantmentScreen.containerTick` keep the experience bar up.
+    pub(super) fn tick_experience_display(&mut self) {
+        self.status.experience_display.tick();
+        let spends_levels = self.menus.open_container.as_ref().is_some_and(|menu| {
+            matches!(menu.kind, ContainerKind::Anvil | ContainerKind::Enchantment)
+        });
+        if spends_levels {
+            self.status.experience_display.hold();
+        }
     }
 
     /// The bars' numbers out of the local player's synced data.

@@ -248,12 +248,20 @@ impl ClientEntity {
 
     /// `getEyePosition`: where its light is sampled.
     pub fn eye(&self, partial: f32) -> Vec3 {
-        let height = if self.appearance.sleeping() {
+        self.pos(partial).as_vec3() + Vec3::Y * self.eye_height()
+    }
+
+    /// `getEyePosition` in doubles, which hold it far out.
+    pub fn eye_exact(&self, partial: f32) -> DVec3 {
+        self.pos(partial) + DVec3::Y * f64::from(self.eye_height())
+    }
+
+    fn eye_height(&self) -> f32 {
+        if self.appearance.sleeping() {
             SLEEPING_SIZE
         } else {
             self.ty.eye_height * self.scale()
-        };
-        self.pos(partial).as_vec3() + Vec3::Y * height
+        }
     }
 
     /// `Entity.getViewVector`.

@@ -34,6 +34,7 @@ impl InWorld {
                 size.0,
             );
         }
+        let dots = self.locator_dots();
         let player = melon_gui::hud::HudPlayer {
             inventory: &self.inventory,
             status: &self.status,
@@ -49,6 +50,7 @@ impl InWorld {
                     .debug
                     .entries()
                     .is_enabled(melon_gui::hud::debug_entries::Entry::ThreeDimensionalCrosshair),
+            dots: dots.as_deref(),
         };
         self.hud.draw(draw_list, &assets.hud, painter, player, size);
         if self.game_mode.current.is_spectator() {

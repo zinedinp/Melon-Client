@@ -7,6 +7,7 @@ use super::camera::Camera;
 use melon_assets::i18n::Lang;
 use melon_base::gfx::quad::DrawList;
 use melon_core::math::argb;
+use melon_core::math::euler::Orientation;
 use melon_gui::hud::item_slot::ItemPainter;
 use melon_gui::text::{self, StyledText};
 use melon_protocol::component::Component;
@@ -75,6 +76,32 @@ impl NameView {
             return None;
         }
         Some(([size.0 / 2.0 * (1.0 + x), size.1 / 2.0 * (1.0 - y)], depth))
+    }
+
+    /// `TrackedWaypoint.Camera`: its position and yaw.
+    pub(super) fn place(&self) -> (DVec3, f32) {
+        (self.position, self.look.y_rot)
+    }
+
+    /// `GameRenderer.projectPointToScreen`'s `y`: -1 the bottom of the screen, 1 the top. Without
+    /// the view's bob, and mirrored behind the camera, as vanilla's.
+    pub(super) fn screen_height(&self, point: DVec3) -> f32 {
+        let v = Orientation::new(self.look)
+            .view
+            .transform_point3((point - self.position).as_vec3());
+        v.y / (-v.z * self.tan_half_fov)
+    }
+
+    /// `GameRenderer.projectHorizonToScreen`, in the units of [`Self::screen_height`].
+    pub(super) fn horizon_height(&self) -> f32 {
+        let pitch = self.look.x_rot;
+        if pitch <= -90.0 {
+            f32::NEG_INFINITY
+        } else if pitch >= 90.0 {
+            f32::INFINITY
+        } else {
+            pitch.to_radians().tan() / self.tan_half_fov
+        }
     }
 
     /// GUI pixels one pixel of tag text covers at `depth`.

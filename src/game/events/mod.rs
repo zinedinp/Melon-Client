@@ -200,6 +200,7 @@ impl InWorld {
             GameEvent::PlayersRemoved(removed) => self.remove_player_info(removed),
             GameEvent::Scores(packet) => self.apply_scores(packet),
             GameEvent::Boss(event) => self.hud.bosses.apply(event, lang),
+            GameEvent::Waypoint(update) => self.waypoints.apply(update),
 
             // The level.
             GameEvent::Entity(packet) => {
@@ -341,10 +342,7 @@ impl InWorld {
             } => self.set_health(health, food, saturation, received),
             GameEvent::Experience {
                 progress, level, ..
-            } => {
-                self.status.experience_progress = progress;
-                self.status.experience_level = level;
-            }
+            } => self.set_experience(progress, level),
             GameEvent::GameMode(mode) => self.set_game_mode(mode),
             GameEvent::Abilities {
                 flags,

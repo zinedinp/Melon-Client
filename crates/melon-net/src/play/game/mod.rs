@@ -42,6 +42,7 @@ pub mod id {
     pub(crate) const CB_SET_CURSOR_ITEM: i32 = cb::SET_CURSOR_ITEM.0;
     pub(crate) const CB_SET_ENTITY_MOTION: i32 = cb::SET_ENTITY_MOTION.0;
     pub(crate) const CB_SET_EXPERIENCE: i32 = cb::SET_EXPERIENCE.0;
+    pub(crate) const CB_WAYPOINT: i32 = cb::WAYPOINT.0;
     pub(crate) const CB_SET_HEALTH: i32 = cb::SET_HEALTH.0;
     pub(crate) const CB_SET_HELD_SLOT: i32 = cb::SET_HELD_SLOT.0;
     pub(crate) const CB_SET_PLAYER_INVENTORY: i32 = cb::SET_PLAYER_INVENTORY.0;

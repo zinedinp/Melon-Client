@@ -2,6 +2,7 @@
 
 pub mod bars;
 pub mod boss;
+pub mod contextual;
 pub mod debug;
 pub mod debug_entries;
 pub mod debug_layout;
@@ -22,7 +23,6 @@ use crate::text::{self, StyledText, TextPaint, colors};
 use melon_assets::assets::Assets;
 use melon_base::gfx::quad::{BlendMode, DrawList};
 use melon_core::bits::Bits;
-use melon_core::math::argb;
 pub use melon_core::util::random::JavaRandom;
 use melon_render::Resources;
 use melon_settings::options::AttackIndicator;
@@ -52,10 +52,7 @@ pub struct HudTextures {
     attack_hotbar_background: GuiSprite,
     attack_hotbar_progress: GuiSprite,
     bars: bars::BarSprites,
-    experience_background: GuiSprite,
-    experience_progress: GuiSprite,
-    jump_background: GuiSprite,
-    jump_progress: GuiSprite,
+    contextual: contextual::Sprites,
     pub effects: effects::EffectTextures,
     bundle: crate::widgets::bundle::BundleSprites,
 }
@@ -111,10 +108,7 @@ impl HudTextures {
             attack_hotbar_background: load("hotbar_attack_indicator_background")?,
             attack_hotbar_progress: load("hotbar_attack_indicator_progress")?,
             bars: bars::BarSprites::load(&mut load)?,
-            experience_background: load("experience_bar_background")?,
-            experience_progress: load("experience_bar_progress")?,
-            jump_background: load("jump_bar_background")?,
-            jump_progress: load("jump_bar_progress")?,
+            contextual: contextual::Sprites::load(renderer, assets)?,
             effects: effects::EffectTextures::load(renderer, assets)?,
             bundle,
         })
@@ -140,6 +134,7 @@ pub struct PlayerStatus {
     pub saturation: f32,
     pub experience_progress: f32,
     pub experience_level: i32,
+    pub experience_display: contextual::experience::Display,
     pub game_mode: GameMode,
     /// The [`StatusFlag`]s that are on.
     pub flags: Bits<StatusFlag>,
@@ -164,6 +159,7 @@ impl Default for PlayerStatus {
             saturation: 5.0,
             experience_progress: 0.0,
             experience_level: 0,
+            experience_display: contextual::experience::Display::default(),
             game_mode: GameMode::Survival,
             flags: Bits::NONE,
             jump_bar: None,
@@ -385,6 +381,7 @@ impl Hud {
             status,
             attack,
             first_person,
+            dots,
         } = player;
         let (width, height) = size;
         if first_person && !status.game_mode.is_spectator() {
@@ -393,18 +390,8 @@ impl Hud {
                 push_crosshair_cooldown(draw_list, textures, attack, width, height);
             }
         }
-        if status.game_mode.is_spectator() {
-            return;
-        }
         let center = (width / 2.0).floor();
-        push_hotbar(
-            draw_list, textures, painter, inventory, attack, center, height,
-        );
         if status.can_hurt() {
-            match status.jump_bar {
-                Some(charge) => push_jump_bar(draw_list, textures, charge, center, height),
-                None => push_experience(draw_list, textures, painter, status, center, height),
-            }
             bars::draw(
                 draw_list,
                 &textures.bars,
@@ -415,6 +402,13 @@ impl Hud {
                 height,
             );
         }
+        contextual::draw(draw_list, &textures.contextual, painter, status, dots, size);
+        if status.game_mode.is_spectator() {
+            return;
+        }
+        push_hotbar(
+            draw_list, textures, painter, inventory, attack, center, height,
+        );
         self.push_selected_name(draw_list, painter, status, size);
     }
 
@@ -517,6 +511,8 @@ pub struct HudPlayer<'a> {
     pub attack: AttackCooldown,
     /// The crosshair shows only in first person.
     pub first_person: bool,
+    /// The locator bar's, the farthest first; `None` when the server tracks no waypoints.
+    pub dots: Option<&'a [contextual::locator::Dot<'a>]>,
 }
 
 /// What the attack cooldown shows: `Player.getAttackStrengthScale(0)`
@@ -563,68 +559,6 @@ fn push_crosshair_cooldown(
         [x, y, progress, 4.0],
     );
     draw_list.set_blend(BlendMode::Alpha);
-}
-
-/// `JumpableVehicleBar.extractBackground`.
-fn push_jump_bar(
-    draw_list: &mut DrawList,
-    textures: &HudTextures,
-    charge: f32,
-    center: f32,
-    height: f32,
-) {
-    let left = center - 91.0;
-    let top = height - 24.0 - 5.0;
-    textures
-        .jump_background
-        .draw(draw_list, left, top, 182.0, 5.0);
-    let progress = (charge * 181.0).floor() + if charge > 0.0 { 1.0 } else { 0.0 };
-    if progress > 0.0 {
-        textures.jump_progress.draw_region(
-            draw_list,
-            [182.0, 5.0],
-            [0.0, 0.0],
-            [left, top, progress.min(182.0), 5.0],
-        );
-    }
-}
-
-/// `ExperienceBar.extractBackground` and `extractRenderState`.
-fn push_experience(
-    draw_list: &mut DrawList,
-    textures: &HudTextures,
-    painter: ItemPainter,
-    status: &PlayerStatus,
-    center: f32,
-    height: f32,
-) {
-    let left = center - 91.0;
-    let top = height - 24.0 - 5.0;
-    textures
-        .experience_background
-        .draw(draw_list, left, top, 182.0, 5.0);
-    let progress = (status.experience_progress.clamp(0.0, 1.0) * 183.0)
-        .floor()
-        .min(182.0);
-    if progress > 0.0 {
-        textures.experience_progress.draw_region(
-            draw_list,
-            [182.0, 5.0],
-            [0.0, 0.0],
-            [left, top, progress, 5.0],
-        );
-    }
-    if status.experience_level > 0 {
-        let (font, pages) = (painter.font, painter.font_textures);
-        let text = status.experience_level.to_string();
-        let x = ((center * 2.0 - font.text_width(&text)) / 2.0).floor();
-        let y = height - 24.0 - 9.0 - 2.0;
-        let black = argb(0xFF00_0000);
-        for (dx, dy) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
-            font.push_text_flat(draw_list, pages, &text, x + dx, y + dy, black);
-        }
-        font.push_text_flat(draw_list, pages, &text, x, y, argb(0xFF80_FF20));
-    }
 }
 
 /// `Hud.extractCrosshair`: `blitSprite(RenderPipelines.CROSSHAIR, ...)` in the middle.

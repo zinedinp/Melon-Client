@@ -266,6 +266,7 @@ impl InWorld {
         self.entities.simulate(&self.level);
         self.tick_ride(input);
         self.tick_vitals();
+        self.tick_experience_display();
         self.tick_hurt_and_death();
         self.entities.update_water(&self.level);
         self.entities.update_beds(&self.level);

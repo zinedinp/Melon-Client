@@ -35,6 +35,7 @@ mod level_info;
 pub mod level_meshes;
 mod light_effects;
 mod loading;
+mod locator;
 mod mods;
 pub use mods::ModHooks;
 mod look;
@@ -299,6 +300,8 @@ pub struct InWorld {
     interaction: interaction::Interaction,
     /// Where the camera was this frame, for the name tags the HUD layer draws.
     name_view: Option<nametags::NameView>,
+    /// `ClientPacketListener.waypointManager`.
+    waypoints: melon_world::waypoint::Waypoints,
     /// `Hud.isHidden`: F1 hid the HUD and the hand.
     hud_hidden: bool,
     /// The sounds made this frame, the footsteps and the ears.
@@ -538,6 +541,7 @@ impl InWorld {
             level_settings: melon_world::level_settings::LevelSettings::default(),
             predictions: prediction::Predictions::default(),
             name_view: None,
+            waypoints: melon_world::waypoint::Waypoints::default(),
             hud_hidden: false,
             server_channels: Vec::new(),
             hit_result: None,

@@ -42,6 +42,51 @@ pub const fn argb(color: u32) -> [f32; 4] {
     ]
 }
 
+/// `ARGB.setBrightness`: `color` with its HSB brightness replaced, in vanilla's float steps.
+#[must_use]
+pub fn set_brightness(color: u32, brightness: f32) -> u32 {
+    let [blue, green, red, alpha] = color.to_le_bytes();
+    let max = red.max(green).max(blue);
+    let min = red.min(green).min(blue);
+    // `Math.round(float)`.
+    let channel = |value: f32| {
+        (f64::from(value * 255.0) + 0.5)
+            .floor()
+            .saturating_as::<u8>()
+    };
+    let full = channel(brightness);
+    if max == min {
+        return u32::from_le_bytes([full, full, full, alpha]);
+    }
+    let range = f32::from(max - min);
+    let saturation = range / f32::from(max);
+    let constant = |value: u8| f32::from(max - value) / range;
+    let mut hue = if red == max {
+        constant(blue) - constant(green)
+    } else if green == max {
+        2.0 + constant(red) - constant(blue)
+    } else {
+        4.0 + constant(green) - constant(red)
+    } / 6.0;
+    if hue < 0.0 {
+        hue += 1.0;
+    }
+    let segment = (hue - hue.floor()) * 6.0;
+    let offset = segment - segment.floor();
+    let primary = channel(brightness * (1.0 - saturation));
+    let secondary = channel(brightness * (1.0 - saturation * offset));
+    let tertiary = channel(brightness * (1.0 - saturation * (1.0 - offset)));
+    let [red, green, blue] = match segment.saturating_as::<u8>() {
+        0 => [full, tertiary, primary],
+        1 => [secondary, full, primary],
+        2 => [primary, full, tertiary],
+        3 => [primary, secondary, full],
+        4 => [tertiary, primary, full],
+        _ => [full, primary, secondary],
+    };
+    u32::from_le_bytes([blue, green, red, alpha])
+}
+
 /// Blocks along each side of a section (`SectionPos.SECTION_SIZE`).
 pub const SECTION_SIZE: i32 = 16;
 
@@ -75,6 +120,18 @@ mod tests {
         assert_eq!(argb(0xFF00_00FF), [0.0, 0.0, 1.0, 1.0]);
         assert_eq!(argb(0xFFFF_0000), [1.0, 0.0, 0.0, 1.0]);
         assert_eq!(argb(0x8000_0000)[3], 128.0 / 255.0);
+    }
+
+    /// The hash is of what `ARGB.setBrightness` of the 26.4.1 jar returns for the same colours.
+    #[test]
+    fn brightness_is_vanillas_to_the_bit() {
+        let hash = (0..1 << 24)
+            .step_by(7)
+            .fold(0xCBF2_9CE4_8422_2325_u64, |hash, rgb| {
+                (hash ^ u64::from(set_brightness(0xFF00_0000 | rgb, 0.9)))
+                    .wrapping_mul(0x100_0000_01B3)
+            });
+        assert_eq!(hash, 0xDF5F_AA7B_7A6B_BDEA);
     }
 
     #[test]

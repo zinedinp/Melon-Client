@@ -12,6 +12,7 @@ use melon_world::clock::ClockUpdate;
 use melon_world::game_mode::GameMode;
 use melon_world::inventory::merchant::{Offer, Offers};
 use melon_world::level_settings::{LevelSetting, SpawnPoint};
+use melon_world::waypoint::WaypointUpdate;
 use miraculix::cast::Cast;
 
 /// `ClientboundGameEventPacket` type ids.
@@ -207,6 +208,8 @@ pub enum GameEvent {
         /// Ambient (1), visible (2), icon (4), blend (8).
         flags: u8,
     },
+    /// `ClientboundTrackedWaypointPacket`.
+    Waypoint(WaypointUpdate),
     /// `ClientboundRemoveMobEffectPacket`.
     RemoveMobEffect {
         entity_id: i32,
@@ -500,6 +503,7 @@ fn level_state(pid: i32, r: &mut Reader<'_>) -> Result<Option<GameEvent>> {
         id::CB_TICKING_STEP => GameEvent::Level(LevelSetting::TickingStep(r.var_int()?)),
         id::CB_BOSS_EVENT => GameEvent::Boss(super::boss::decode(r)?),
         id::CB_SET_TIME => time(r)?,
+        id::CB_WAYPOINT => GameEvent::Waypoint(WaypointUpdate::read(r)?),
         _ => return Ok(None),
     }))
 }
