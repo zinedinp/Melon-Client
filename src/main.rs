@@ -161,7 +161,7 @@ fn connect(address: &str, assets: &Assets) {
             session.send_command(&command);
         }
         if let Some(reason) = session.ended() {
-            println!("Connection ended: {reason}");
+            println!("Connection ended: {}", reason.plain_text());
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(50));

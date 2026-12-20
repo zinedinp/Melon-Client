@@ -27,15 +27,6 @@ impl Reader<'_> {
         }))
     }
 
-    /// A text component as plain text (keys of translated parts stay keys).
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::component`].
-    pub fn component_text(&mut self) -> Result<String> {
-        Ok(self.component()?.plain_text())
-    }
-
     /// A `Style` on its own (`Style.Serializer.TRUSTED_STREAM_CODEC`).
     ///
     /// # Errors

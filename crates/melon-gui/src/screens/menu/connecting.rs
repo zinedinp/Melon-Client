@@ -11,7 +11,9 @@ use crate::widgets::dialog::DialogScreen;
 use crate::widgets::layout::{BUTTON_H, WIDE_BUTTON_W, quarter, wide_column_left};
 use crate::widgets::{Ui, Widget};
 use melon_net::join::{self, Joined, Target};
+use melon_net::login::disconnect_reason;
 use melon_net::{ClientInfo, Identity};
+use melon_protocol::component::Component;
 
 /// `DisconnectedScreen`'s title colour (`-6250336`, `0xA0A0A0`).
 const FAILURE_TITLE_COLOR: [f32; 4] = [0.63, 0.63, 0.63, 1.0];
@@ -20,13 +22,13 @@ const FAILURE_TITLE_COLOR: [f32; 4] = [0.63, 0.63, 0.63, 1.0];
 #[must_use]
 pub fn disconnected_screen(
     title_key: &'static str,
-    reason: String,
+    reason: Component,
     button_key: &'static str,
 ) -> DialogScreen {
     DialogScreen::new()
         .line(title_key, FAILURE_TITLE_COLOR)
-        .line(reason.clone(), [1.0; 4])
-        .copyable(reason)
+        .component(reason, [1.0; 4])
+        .copyable()
         .button(button_key, WIDE_BUTTON_W, |_| ScreenAction::Back)
 }
 
@@ -129,8 +131,8 @@ impl ConnectingScreen {
         }
     }
 
-    fn failed(&self, reason: String) -> ScreenAction {
-        melon_base::warn!("Connection failed: {reason}");
+    fn failed(&self, reason: Component) -> ScreenAction {
+        melon_base::warn!("Connection failed: {}", reason.plain_text());
         ScreenAction::Replace(Box::new(disconnected_screen(
             self.failed_key,
             reason,
@@ -145,11 +147,11 @@ impl ConnectingScreen {
             Ok(Ok(joined)) => ScreenAction::EnterWorld(Box::new(joined)),
             Ok(Err(error)) => {
                 melon_assets::assets::packs::server::end();
-                self.failed(format!("{error:#}"))
+                self.failed(disconnect_reason(&error))
             }
             Err(TryRecvError::Disconnected) => {
                 melon_assets::assets::packs::server::end();
-                self.failed("the join thread stopped".to_owned())
+                self.failed("the join thread stopped".into())
             }
             Err(TryRecvError::Empty) => ScreenAction::None,
         }

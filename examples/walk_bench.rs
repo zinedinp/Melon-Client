@@ -155,7 +155,7 @@ fn gather(dir: &str) -> anyhow::Result<Sets> {
             }
         }
         if let Some(e) = session.ended() {
-            anyhow::bail!("ended: {e}");
+            anyhow::bail!("ended: {}", e.plain_text());
         }
         std::thread::sleep(Duration::from_millis(5));
         if sets.len().is_multiple_of(500) && last_new.elapsed() < Duration::from_millis(6) {

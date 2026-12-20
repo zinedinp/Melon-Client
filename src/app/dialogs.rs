@@ -10,7 +10,7 @@ use melon_gui::screen::ScreenAction;
 use melon_gui::screens::dialog::{DialogLayer, DialogRequest, DialogScreen, WaitingScreen};
 use melon_net::dialog::connection::{self, Request};
 use melon_net::dialog::{AfterAction, Dialog, DialogClick};
-use melon_protocol::component::ClickEvent;
+use melon_protocol::component::{ClickEvent, Component};
 
 use super::RunningState;
 use melon_settings::options::ChatToggle;
@@ -167,11 +167,7 @@ impl RunningState {
     /// The warning's Disconnect (`DialogConnectionAccess.disconnect`): the
     /// server is left with "Custom screen rejected".
     fn reject_custom_screen(&mut self) {
-        let reason = self
-            .env
-            .lang
-            .get("menu.custom_screen_info.disconnect")
-            .to_owned();
+        let reason = Component::translatable("menu.custom_screen_info.disconnect", Vec::new());
         if self.world.is_some() {
             self.leave_world(Some(reason));
             return;

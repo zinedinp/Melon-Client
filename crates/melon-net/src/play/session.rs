@@ -7,6 +7,7 @@ use super::stats::NetStats;
 use super::{chat, game};
 use crate::login::{self, ClientInfo, JoinInfo, write_client_information};
 use anyhow::{Context, Result};
+use melon_protocol::component::Component;
 use melon_protocol::connection::{ReadHalf, WriteHalf};
 use melon_protocol::packet::{self, Reader, write_packet};
 use melon_protocol::{id, varint};
@@ -127,12 +128,12 @@ pub struct Session {
     pub info: JoinInfo,
     /// What arrived while joining, handed out by the first [`Session::poll`].
     joining: Vec<WorldEvent>,
-    pub events: Receiver<Result<WorldEvent, String>>,
+    pub events: Receiver<Result<WorldEvent, Component>>,
     pub writer: Arc<Mutex<WriteHalf>>,
-    pub end_reason: Option<String>,
+    pub end_reason: Option<Component>,
     pub close: Option<Box<dyn FnOnce() + Send>>,
     /// Why a [`send`](Self::send) cut the stream off, for [`poll`](Self::poll) to end on.
-    send_failed: std::sync::OnceLock<String>,
+    send_failed: std::sync::OnceLock<Component>,
     stats: Arc<NetStats>,
     /// `seenInsecureChatWarning`: kept over reconfigurations, like vanilla's cookie.
     pub seen_insecure_chat_warning: bool,
@@ -172,7 +173,7 @@ impl Session {
                     let reason =
                         match read_loop(&mut reader, &mut listener, &writer, &tx, &stats, uuid) {
                             Ok(reason) => reason,
-                            Err(e) => format!("{e:#}"),
+                            Err(e) => login::disconnect_reason(&e),
                         };
                     let _ = tx.send(Err(reason));
                 }
@@ -232,7 +233,7 @@ impl Session {
                 Ok(Ok(event)) => out.push(event),
                 Ok(Err(reason)) => self.end_reason = Some(reason),
                 Err(TryRecvError::Disconnected) => {
-                    self.end_reason = Some("connection thread stopped".to_owned());
+                    self.end_reason = Some("connection thread stopped".into());
                 }
                 Err(TryRecvError::Empty) => break,
             }
@@ -245,8 +246,8 @@ impl Session {
     }
 
     /// Why the connection ended, once [`poll`](Self::poll) has seen it end.
-    pub fn ended(&self) -> Option<&str> {
-        self.end_reason.as_deref()
+    pub fn ended(&self) -> Option<&Component> {
+        self.end_reason.as_ref()
     }
 
     /// `ServerboundMovePlayerPacket.PosRot`.
@@ -767,7 +768,7 @@ impl Session {
         let _ = writer.write_packet(id, body);
         if let Some(kind) = writer.failed() {
             let failure = timed_out(std::io::Error::from(kind).into());
-            let _ = self.send_failed.set(format!("{failure:#}"));
+            let _ = self.send_failed.set(login::disconnect_reason(&failure));
             return;
         }
         self.stats.transmitted();
@@ -805,7 +806,7 @@ impl Reply {
 /// What a Play packet means for the game.
 pub enum Play {
     Event(WorldEvent),
-    Disconnected(String),
+    Disconnected(Component),
     Nothing,
 }
 
@@ -920,7 +921,7 @@ fn handle_play_packet(pid: i32, body: &[u8], listener: &mut PlayListener) -> Res
         }
         id::CB_PLAY_DISCONNECT => (
             None,
-            Play::Disconnected(Reader::new(body).component_text().unwrap_or_default()),
+            Play::Disconnected(Reader::new(body).component().unwrap_or_default()),
         ),
         pid if IGNORED.contains(&pid) => (None, Play::Nothing),
         _ => {
@@ -1099,16 +1100,16 @@ pub(super) fn read_loop(
     reader: &mut ReadHalf,
     listener: &mut PlayListener,
     writer: &login::SharedWriter,
-    events: &mpsc::Sender<Result<WorldEvent, String>>,
+    events: &mpsc::Sender<Result<WorldEvent, Component>>,
     stats: &NetStats,
     uuid: uuid::Uuid,
-) -> Result<String> {
+) -> Result<Component> {
     loop {
         let (pid, body) = reader.read_packet().map_err(timed_out)?;
         if pid == id::CB_PLAY_START_CONFIGURATION {
             let rejoined = reconfigure(reader, listener, writer, events, uuid)?;
             if events.send(Ok(rejoined)).is_err() {
-                return Ok("left the world".to_owned());
+                return Ok("left the world".into());
             }
             continue;
         }
@@ -1130,13 +1131,13 @@ pub(super) fn read_loop(
         let event = match play {
             Play::Event(event) => event,
             Play::Disconnected(reason) => {
-                return Ok(format!("disconnected by the server: {reason}"));
+                return Ok(reason);
             }
             Play::Nothing => continue,
         };
         stats.sent(matches!(event, WorldEvent::ChunkLoaded(_)));
         if events.send(Ok(event)).is_err() {
-            return Ok("left the world".to_owned());
+            return Ok("left the world".into());
         }
     }
 }
@@ -1146,7 +1147,7 @@ fn reconfigure(
     reader: &mut ReadHalf,
     listener: &mut PlayListener,
     writer: &login::SharedWriter,
-    events: &mpsc::Sender<Result<WorldEvent, String>>,
+    events: &mpsc::Sender<Result<WorldEvent, Component>>,
     uuid: uuid::Uuid,
 ) -> Result<WorldEvent> {
     {
@@ -1187,14 +1188,14 @@ fn timed_out(e: anyhow::Error) -> anyhow::Error {
         })
     });
     if timeout {
-        anyhow::anyhow!(TIMEOUT_REASON)
+        login::Disconnected(Component::translatable(TIMEOUT_REASON, Vec::new())).into()
     } else {
         e
     }
 }
 
 /// The end reason of a connection that timed out.
-pub const TIMEOUT_REASON: &str = "disconnect.timeout";
+const TIMEOUT_REASON: &str = "disconnect.timeout";
 
 /// `ClientboundPlayerPositionPacket`.
 pub(super) fn read_player_position(r: &mut Reader) -> Result<Teleport> {

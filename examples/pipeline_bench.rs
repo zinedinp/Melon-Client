@@ -483,7 +483,7 @@ fn receive_chunks(report: &mut Report, fresh: bool) -> anyhow::Result<(Vec3, Vec
             }
         }
         if let Some(e) = session.ended() {
-            bail!("connection closed: {e}");
+            bail!("connection closed: {}", e.plain_text());
         }
         if let Some(spawn) = spawn {
             let (cx, cz) = (

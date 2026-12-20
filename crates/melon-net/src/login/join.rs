@@ -2,7 +2,7 @@
 
 use super::client_info::write_client_information;
 use super::world_registries::WorldRegistries;
-use super::{ClientInfo, Identity};
+use super::{ClientInfo, Disconnected, Identity};
 use crate::play::chat::commands::CommandTree;
 use crate::play::chat::{self, command_suggestions};
 use crate::play::{Play, PlayListener};
@@ -350,8 +350,7 @@ pub(super) fn login(conn: &mut Connection, identity: &Identity, auth: Auth) -> R
         let mut r = Reader::new(&body);
         match pid {
             id::CB_LOGIN_DISCONNECT => {
-                let reason = r.string().unwrap_or_default();
-                bail!("server rejected login: {reason}");
+                return Err(Disconnected::login(&mut r).into());
             }
             id::CB_LOGIN_ENCRYPTION_REQUEST => {
                 if std::mem::replace(&mut exchanged, true) {
@@ -656,10 +655,8 @@ pub fn configure_loop(reader: &mut ReadHalf, writer: &SharedWriter) -> Result<Co
             // `ClientboundDisconnectPacket`: the server's reason, not the
             // closed socket that follows it.
             pid if pid == config::DISCONNECT.0 => {
-                bail!(
-                    "{}",
-                    Reader::new(&body).component_text().unwrap_or_default()
-                );
+                let reason = Reader::new(&body).component().unwrap_or_default();
+                return Err(Disconnected(reason).into());
             }
             // `handleRequestCookie`: Melon keeps no cookies.
             pid if pid == config::COOKIE_REQUEST.0 => {
@@ -732,7 +729,7 @@ pub fn play(
             }
             Play::Nothing => {}
             Play::Disconnected(reason) => {
-                bail!("the server disconnected us while joining: {reason}")
+                return Err(Disconnected(reason).into());
             }
         }
 
@@ -1144,7 +1141,7 @@ mod tests {
         assert_eq!(answer, None);
 
         let (error, answer) = attempt(Auth::Lan);
-        assert!(error.contains("server rejected login"), "{error}");
+        assert!(error.contains("done"), "{error}");
         assert_eq!(answer, Some(id::SB_LOGIN_ENCRYPTION_RESPONSE));
     }
 

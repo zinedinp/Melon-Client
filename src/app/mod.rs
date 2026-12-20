@@ -48,6 +48,7 @@ use melon_gui::screens::ingame::loading::LevelLoadingScreen;
 use melon_gui::screens::ingame::pause::PauseScreen;
 use melon_gui::screens::menu::connecting::disconnected_screen;
 use melon_net::join::Joined;
+use melon_protocol::component::Component;
 use melon_settings::options::Config;
 use melon_settings::options::Toggle;
 use screen_stack::ScreenStack;
@@ -338,7 +339,7 @@ impl RunningState {
             match WorldResources::load(&mut self.renderer, &self.env.assets, baked) {
                 Ok(loaded) => self.world_resources = Some(loaded),
                 Err(e) => {
-                    self.show_failure(format!("{e:#}"));
+                    self.show_failure(format!("{e:#}").into());
                     return;
                 }
             }
@@ -369,7 +370,7 @@ impl RunningState {
     }
 
     /// Leaves the world for the menus it was joined from, dropping the connection.
-    fn leave_world(&mut self, reason: Option<String>) {
+    fn leave_world(&mut self, reason: Option<Component>) {
         let Some(mut world) = self.world.take() else {
             return;
         };
@@ -399,8 +400,8 @@ impl RunningState {
         }
     }
 
-    fn show_failure(&mut self, reason: String) {
-        melon_base::warn!("Connection lost: {reason}");
+    fn show_failure(&mut self, reason: Component) {
+        melon_base::warn!("Connection lost: {}", reason.plain_text());
         if self.screens.is_empty() {
             return;
         }

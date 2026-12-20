@@ -9,4 +9,4 @@ mod session;
 pub mod stats;
 
 pub use session::{Play, PlayListener};
-pub use session::{SWAP_CHANNEL, Session, TIMEOUT_REASON, Teleport, WorldEvent};
+pub use session::{SWAP_CHANNEL, Session, Teleport, WorldEvent};

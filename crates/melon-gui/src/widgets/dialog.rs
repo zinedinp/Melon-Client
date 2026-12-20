@@ -2,10 +2,13 @@
 
 use crate::screen::{CursorKind, Screen, ScreenAction, ScreenContext, TextEvent};
 use crate::text::font::LINE_HEIGHT;
+use crate::text::{self, StyledText, wrap};
 use crate::widgets::button::Button;
 use crate::widgets::layout::{BUTTON_H, SPACING, WIDE_BUTTON_W};
 use crate::widgets::set::{KeyResult, WidgetSet};
 use crate::widgets::{Label, Ui};
+use melon_assets::i18n::Lang;
+use melon_protocol::component::Component;
 use miraculix::cast::Cast;
 
 /// The gap between the buttons of the row.
@@ -19,18 +22,33 @@ pub(crate) type Choice = Box<dyn FnMut(&ScreenContext) -> ScreenAction>;
 /// The copy button's id, apart from the row's indices.
 const COPY: usize = usize::MAX;
 
+/// A paragraph's text before it is translated.
+enum Paragraph {
+    Label(Label),
+    Component(Component),
+}
+
+impl Paragraph {
+    fn styled(&self, lang: &Lang) -> StyledText {
+        match self {
+            Self::Label(label) => StyledText::formatted(label.resolve(lang)),
+            Self::Component(component) => StyledText::from_component(component, lang),
+        }
+    }
+}
+
 pub struct DialogScreen {
-    paragraphs: Vec<(Label, [f32; 4])>,
-    /// The paragraphs wrapped for the current width and language.
-    lines: Vec<(String, [f32; 4], f32)>,
+    paragraphs: Vec<(Paragraph, [f32; 4])>,
+    /// The paragraphs wrapped for the current width and language: each line's text, its
+    /// colour where the text has none, and where it goes.
+    lines: Vec<(StyledText, [f32; 4], [f32; 2])>,
     /// The buttons, by their index in `choices`.
     widgets: WidgetSet<usize>,
     choices: Vec<Choice>,
     /// Where each later row of buttons starts, as an index into `choices`.
     row_starts: Vec<usize>,
-    /// What the button under the text copies (not in vanilla's).
-    copy: Option<String>,
-    width: f32,
+    /// The paragraph the button under the text copies (not in vanilla's).
+    copy: Option<usize>,
 }
 
 impl DialogScreen {
@@ -43,15 +61,14 @@ impl DialogScreen {
             choices: Vec::new(),
             row_starts: Vec::new(),
             copy: None,
-            width: 0.0,
         }
     }
 
-    /// Adds a button under the text that puts `text` on the clipboard: an
+    /// Adds a button under the text that puts the last paragraph on the clipboard: an
     /// error to paste into a report.
     #[must_use]
-    pub fn copyable(mut self, text: impl Into<String>) -> Self {
-        self.copy = Some(text.into());
+    pub fn copyable(mut self) -> Self {
+        self.copy = self.paragraphs.len().checked_sub(1);
         self.widgets = self.widgets.with_button(
             COPY,
             Button::sized("melon.copyError", WIDE_BUTTON_W, BUTTON_H),
@@ -61,10 +78,11 @@ impl DialogScreen {
 
     /// The copy button was clicked: the text to the clipboard, the label
     /// says so.
-    fn copy_clicked(&mut self) -> ScreenAction {
-        let Some(text) = self.copy.clone() else {
+    fn copy_clicked(&mut self, lang: &Lang) -> ScreenAction {
+        let Some((text, _)) = self.copy.and_then(|index| self.paragraphs.get(index)) else {
             return ScreenAction::None;
         };
+        let text = text.styled(lang).to_plain();
         self.widgets.button_mut(COPY).label = "melon.copied".into();
         ScreenAction::Clipboard(text)
     }
@@ -72,7 +90,14 @@ impl DialogScreen {
     /// Adds a paragraph of text.
     #[must_use]
     pub fn line(mut self, text: impl Into<Label>, color: [f32; 4]) -> Self {
-        self.paragraphs.push((text.into(), color));
+        self.paragraphs.push((Paragraph::Label(text.into()), color));
+        self
+    }
+
+    /// Adds a paragraph of text with its own colours and formats.
+    #[must_use]
+    pub fn component(mut self, text: Component, color: [f32; 4]) -> Self {
+        self.paragraphs.push((Paragraph::Component(text), color));
         self
     }
 
@@ -111,7 +136,7 @@ impl DialogScreen {
     fn choose(&mut self, index: usize, ctx: &ScreenContext) -> ScreenAction {
         ctx.click();
         if index == COPY {
-            return self.copy_clicked();
+            return self.copy_clicked(ctx.lang);
         }
         (self.choices[index])(ctx)
     }
@@ -126,12 +151,11 @@ impl Default for DialogScreen {
 impl Screen for DialogScreen {
     fn resize(&mut self, ctx: &ScreenContext) {
         let (width, height) = ctx.size();
-        self.width = width;
         let font = &ctx.assets.font;
-        let wrapped: Vec<Vec<String>> = self
+        let wrapped: Vec<Vec<StyledText>> = self
             .paragraphs
             .iter()
-            .map(|(text, _)| font.wrap(text.resolve(ctx.lang), width - WRAP_MARGIN))
+            .map(|(text, _)| wrap(font, &text.styled(ctx.lang), width - WRAP_MARGIN))
             .collect();
         let copy_h = if self.copy.is_some() {
             BUTTON_H + SPACING
@@ -149,7 +173,8 @@ impl Screen for DialogScreen {
         self.lines.clear();
         for (lines, &(_, color)) in wrapped.into_iter().zip(&self.paragraphs) {
             for line in lines {
-                self.lines.push((line, color, y));
+                let x = ((width - text::width(font, &line)) / 2.0).round();
+                self.lines.push((line, color, [x, y]));
                 y += LINE_HEIGHT;
             }
             y += SPACING;
@@ -189,9 +214,8 @@ impl Screen for DialogScreen {
 
     fn draw(&self, ui: &mut Ui, _ctx: &ScreenContext) {
         ui.menu_background();
-        let center = self.width / 2.0;
-        for (text, color, y) in &self.lines {
-            ui.centered(text, center, *y, *color);
+        for (text, [r, g, b, _], [x, y]) in &self.lines {
+            ui.styled(text, *x, *y, [*r, *g, *b]);
         }
         self.widgets.draw(ui);
     }
@@ -206,10 +230,10 @@ mod tests {
         let mut dialog = DialogScreen::new()
             .line("connect.failed", [1.0; 4])
             .line("the reason".to_owned(), [1.0; 4])
-            .copyable("the reason")
+            .copyable()
             .button("gui.back", WIDE_BUTTON_W, |_| ScreenAction::Back);
         assert!(matches!(
-            dialog.copy_clicked(),
+            dialog.copy_clicked(&Lang::empty()),
             ScreenAction::Clipboard(text) if text == "the reason"
         ));
         assert!(matches!(

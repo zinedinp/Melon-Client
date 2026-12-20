@@ -64,11 +64,6 @@ impl RunningState {
             self.apply(action, event_loop);
         }
         if let Some(reason) = self.world.as_mut().and_then(InWorld::ended) {
-            let reason = if reason == melon_net::play::TIMEOUT_REASON {
-                self.env.lang.get("disconnect.timeout").to_owned()
-            } else {
-                reason
-            };
             self.leave_world(Some(reason));
         }
         self.poll_server_packs();

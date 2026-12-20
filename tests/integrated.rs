@@ -2165,7 +2165,7 @@ fn a_changed_render_distance_reaches_the_running_server() {
         seed: "42".to_owned(),
         ..WorldSettings::default()
     };
-    let world = TestWorld::open("distances", settings, 4, "Watcher");
+    let mut world = TestWorld::open("distances", settings, 4, "Watcher");
     assert_eq!(world.session.info.view_distance, 4);
     world.server.as_ref().unwrap().set_distances(6, 5, 2.0);
     let until = std::time::Instant::now() + std::time::Duration::from_secs(30);

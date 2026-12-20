@@ -159,7 +159,7 @@ fn receive_chunks(session: &mut Session) -> anyhow::Result<Chunks> {
             }
         }
         if let Some(e) = session.ended() {
-            anyhow::bail!("ended: {e}");
+            anyhow::bail!("ended: {}", e.plain_text());
         }
         std::thread::sleep(Duration::from_millis(5));
     }

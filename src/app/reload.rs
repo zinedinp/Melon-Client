@@ -13,6 +13,7 @@ use melon_assets::i18n::Lang;
 use melon_gui::assets::GuiAssets;
 use melon_gui::screens::menu::connecting::disconnected_screen;
 use melon_gui::screens::packs::PackConfirmScreen;
+use melon_protocol::component::Component;
 use melon_render::{Platform, Renderer};
 use melon_settings::options::Config;
 use std::fmt::Write as _;
@@ -273,7 +274,7 @@ impl RunningState {
             }
             Action::Reload => self.reload_resources(),
             Action::Disconnect(key) => {
-                let reason = self.env.lang.get(key).to_owned();
+                let reason = Component::translatable(key, Vec::new());
                 if self.world.is_some() {
                     self.leave_world(Some(reason));
                 } else {
