@@ -63,7 +63,10 @@ impl InWorld {
         text: &[TextEvent],
         ui: &WorldContext,
     ) -> ScreenAction {
-        if let Some(bind) = bind {
+        let debug_combo = pressed && self.keys.flags.on(KeyFlag::F3Held);
+        if let Some(bind) = bind
+            && !debug_combo
+        {
             self.keys.apply_bind(bind, pressed, &ui.config.input);
         }
 
@@ -101,11 +104,17 @@ impl InWorld {
             }
             return ScreenAction::None;
         }
-        if self.keys.flags.on(KeyFlag::F3Held)
-            && let Some(action) = self.debug_key(key, ui)
-        {
-            self.keys.flags.set(KeyFlag::F3Used, true);
-            return action;
+        if debug_combo {
+            let action = self.debug_key(key, ui);
+            // `KeyboardHandler.keyPress`: a debug action lets go of its key's binds.
+            if let Some(bind) = bind {
+                self.keys
+                    .apply_bind(bind, action.is_none(), &ui.config.input);
+            }
+            if let Some(action) = action {
+                self.keys.flags.set(KeyFlag::F3Used, true);
+                return action;
+            }
         }
 
         if let Some(action) = self.mods_took_key(bind, text) {
