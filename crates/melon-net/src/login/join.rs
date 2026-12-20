@@ -58,6 +58,8 @@ pub struct JoinInfo {
     /// The mode before the current one, if any.
     pub previous_game_mode: Option<GameMode>,
     pub is_flat: bool,
+    /// `chunkRadius`: the server's view distance.
+    pub view_distance: i32,
     /// What the login packet says about accounts and chat.
     pub server: melon_core::bits::Bits<ServerFlag>,
     /// `minecraft:chat_type`, from the configuration phase.
@@ -758,7 +760,7 @@ pub fn read_login(r: &mut Reader) -> Result<JoinInfo> {
         .map(|_| r.string())
         .collect::<Result<Vec<_>>>()?;
     let _max_players = r.var_int()?;
-    let _view_distance = r.var_int()?;
+    let view_distance = r.var_int()?;
     let _simulated_distance = r.var_int()?;
     let _reduced_debug_info = r.bool()?;
     let show_death_screen = r.bool()?;
@@ -777,6 +779,7 @@ pub fn read_login(r: &mut Reader) -> Result<JoinInfo> {
         game_mode: spawn.game_mode,
         previous_game_mode: spawn.previous_game_mode,
         is_flat: spawn.is_flat,
+        view_distance,
         server: melon_core::bits::Bits::NONE
             .with(ServerFlag::OnlineMode, online_mode)
             .with(ServerFlag::EnforcesSecureChat, enforces_secure_chat),

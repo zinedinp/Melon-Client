@@ -22,7 +22,7 @@ use occlusion::{OcclusionMask, SectionPos};
 pub struct CullSettings {
     pub frustum: bool,
     pub occlusion: bool,
-    /// `Options.entityDistanceScaling`.
+    /// `Options.entityDistanceScaling`, which `LevelSettings::view_scale` reads.
     pub entity_distance: f32,
 }
 
@@ -36,8 +36,6 @@ impl Default for CullSettings {
     }
 }
 
-/// `Entity.shouldRenderAtSqrDistance`.
-const ENTITY_RANGE_PER_BLOCK: f32 = 64.0;
 /// `EntityRenderer.shouldRender` grows the box by this much before the frustum test.
 const ENTITY_BOX_MARGIN: f32 = 0.5;
 
@@ -239,20 +237,14 @@ impl<'a> Culler<'a> {
         mask & (occlusion.column((x, z)) | !level)
     }
 
-    /// `EntityRenderer.shouldRender`.
+    /// The frustum test of `EntityRenderer.shouldRender`.
     #[must_use]
     pub fn sees_entity(&self, min: DVec3, max: DVec3) -> bool {
         let (min, max) = self.relative(min, max);
-        let size = max - min;
-        let range = (size.x + size.y + size.z) / 3.0
-            * ENTITY_RANGE_PER_BLOCK
-            * self.settings.entity_distance;
-        let center = (min + max) * 0.5;
-        center.length_squared() < range * range
-            && self.sees_relative_box(
-                min - Vec3::splat(ENTITY_BOX_MARGIN),
-                max + Vec3::splat(ENTITY_BOX_MARGIN),
-            )
+        self.sees_relative_box(
+            min - Vec3::splat(ENTITY_BOX_MARGIN),
+            max + Vec3::splat(ENTITY_BOX_MARGIN),
+        )
     }
 
     /// `LevelExtractor.isEntityVisible`'s second half.
@@ -311,35 +303,6 @@ mod tests {
         assert!(fogged.sees_box(DVec3::new(-1.0, -1.0, -150.0), DVec3::new(1.0, 1.0, -90.0)));
         let (min, max) = ahead(-100.0);
         assert!(culler(None, CullSettings::default()).sees_box(min, max));
-    }
-
-    #[test]
-    fn entities_fade_out_with_distance_and_scale() {
-        let culler = culler(None, CullSettings::default());
-        let player = |z: f64| {
-            (
-                DVec3::new(-0.3, 0.0, z - 0.3),
-                DVec3::new(0.3, 1.8, z + 0.3),
-            )
-        };
-        let (min, max) = player(-60.0);
-        assert!(culler.sees_entity(min, max));
-        let (min, max) = player(-70.0);
-        assert!(!culler.sees_entity(min, max));
-        let far = culler_with_scale(2.0);
-        assert!(far.sees_entity(min, max));
-        let (min, max) = player(5.0);
-        assert!(!culler.sees_entity(min, max));
-    }
-
-    fn culler_with_scale(entity_distance: f32) -> Culler<'static> {
-        culler(
-            None,
-            CullSettings {
-                entity_distance,
-                ..CullSettings::default()
-            },
-        )
     }
 
     #[test]

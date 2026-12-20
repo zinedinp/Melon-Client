@@ -144,6 +144,7 @@ impl InWorld {
         &self,
         renderer: &ActiveRenderer,
         (view, culler): (&FrameView, Option<&Culler<'_>>),
+        view_scale: f32,
         seen: &[i32],
     ) -> Vec<i32> {
         let (Some(switches), Some(culler)) = (renderer.pack_switches(), culler) else {
@@ -152,14 +153,22 @@ impl InWorld {
         if !switches.on(Switch::ShadowEntities) {
             return Vec::new();
         }
-        let mut ids =
-            crate::game::entities::visible_entities(&self.entities, culler, view.partial, |pos| {
-                self.meshes.section_compiled(pos)
-            });
+        let mut ids = crate::game::entities::visible_entities(
+            &self.entities,
+            culler,
+            (view.partial, view_scale),
+            |pos| self.meshes.section_compiled(pos),
+        );
         let mut seen = seen.to_vec();
         seen.sort_unstable();
         ids.retain(|id| seen.binary_search(id).is_err());
         ids
+    }
+
+    /// `Entity.viewScale`.
+    pub(super) fn view_scale(&self, config: &Config) -> f32 {
+        self.level_settings
+            .view_scale(config.render_distance, config.cull.entity_distance)
     }
 
     /// Whether `eye` is inside a block that is drawn.
@@ -168,6 +177,37 @@ impl InWorld {
         self.level
             .block_state(p.x, p.y, p.z)
             .is_some_and(melon_world::block::state_flags::is_drawn)
+    }
+
+    /// The camera as a culler: its frustum and what fog hides, without the cave mask.
+    fn camera_culler(
+        &self,
+        renderer: &ActiveRenderer,
+        view: &FrameView,
+        aspect: f32,
+        config: &Config,
+    ) -> Culler<'static> {
+        let camera = &view.camera;
+        let mut cull = config.cull;
+        // `frustum.culling=false`: the pack draws past the frustum (waving).
+        cull.frustum &= renderer
+            .pack_switches()
+            .is_none_or(|s| s.on(Switch::FrustumCulling));
+        // A spectator inside a block sees past the caves.
+        cull.occlusion &= !(view.spectator && self.in_drawn_block(camera.position));
+        let culler = Culler::new(
+            camera.frustum_with_fov(aspect, camera.fov.max(f32::from(config.fov))),
+            None,
+            camera.position,
+            self.level.height(),
+            cull,
+        );
+        let look = &view.look;
+        if look.fog_type != FogType::Atmospheric || look.atmosphere.skybox == Skybox::None {
+            culler.with_fog(look.fog.environmental_end)
+        } else {
+            culler
+        }
     }
 
     /// Culls the level against the camera, fog and cave occlusion.
@@ -182,29 +222,10 @@ impl InWorld {
         // Awake by the time the sections are culled, after the caves and the resort.
         self.meshes.wake_cull_helpers();
         let shadow_culler = self.shadow_culler(renderer, view);
+        let view_scale = self.view_scale(config);
         let camera = &view.camera;
-        let (min_y, height) = self.level.height();
-        let mut cull = config.cull;
-        // `frustum.culling=false`: the pack draws past the frustum (waving).
-        cull.frustum &= renderer
-            .pack_switches()
-            .is_none_or(|s| s.on(Switch::FrustumCulling));
-        // A spectator inside a block sees past the caves.
-        cull.occlusion &= !(view.spectator && self.in_drawn_block(camera.position));
-        let culler = Culler::new(
-            camera.frustum_with_fov(aspect, camera.fov.max(f32::from(config.fov))),
-            None,
-            camera.position,
-            (min_y, height),
-            cull,
-        );
-        let look = &view.look;
-        let culler =
-            if look.fog_type != FogType::Atmospheric || look.atmosphere.skybox == Skybox::None {
-                culler.with_fog(look.fog.environmental_end)
-            } else {
-                culler
-            };
+        let min_y = self.level.height().0;
+        let culler = self.camera_culler(renderer, view, aspect, config);
         let section = culler.section_of(camera.position);
         let view_distance = i32::from(config.render_distance);
         let level = &self.level;
@@ -251,24 +272,30 @@ impl InWorld {
             view.level_partial,
         );
         self.profiler.mark("cull block entities");
-        let entities =
-            crate::game::entities::visible_entities(&self.entities, &culler, view.partial, |pos| {
-                self.meshes.section_compiled(pos)
-            });
+        let entities = crate::game::entities::visible_entities(
+            &self.entities,
+            &culler,
+            (view.partial, view_scale),
+            |pos| self.meshes.section_compiled(pos),
+        );
         let leads = crate::game::leads::visible_leads(
             &self.entities,
             &self.level,
             self.joined.session.info.entity_id,
             self.player.rope_hold(config.main_hand),
             &culler,
-            view.partial,
+            (view.partial, view_scale),
         );
         let placed = Placed::visible(&self.level, &self.entity_meshes.signs, &culler);
         let (min, max) = self.player.render_bounds();
         let own_visible = culler.sees_entity(min, max);
         // After the camera's culler, which holds the cave mask.
-        let shadow_entities =
-            self.shadow_entities(renderer, (view, shadow_culler.as_ref()), &entities);
+        let shadow_entities = self.shadow_entities(
+            renderer,
+            (view, shadow_culler.as_ref()),
+            view_scale,
+            &entities,
+        );
         Culled {
             chunks,
             block_entities,

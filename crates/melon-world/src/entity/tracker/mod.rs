@@ -46,6 +46,7 @@ mod movement;
 mod pickup;
 mod pose;
 mod push;
+mod range;
 #[cfg(test)]
 mod tests;
 mod tick;

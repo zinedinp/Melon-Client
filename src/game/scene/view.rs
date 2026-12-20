@@ -99,7 +99,11 @@ impl InWorld {
             forward: camera.forward().to_array(),
             up: camera.up().to_array(),
         });
-        self.name_view = Some(crate::game::nametags::NameView::of(&camera, aspect));
+        self.name_view = Some(crate::game::nametags::NameView::of(
+            &camera,
+            aspect,
+            self.view_scale(config),
+        ));
         self.effects_frame = self.screen_effects(
             assets,
             &look,

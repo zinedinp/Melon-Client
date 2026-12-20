@@ -772,18 +772,15 @@ impl InWorld {
     ) {
         use melon_world::entity::display;
         let EntityFrame {
-            camera,
             angles: view,
             partial,
             lightmap: params,
+            ..
         } = frame;
         let Some(state) = entity.display.as_deref() else {
             return;
         };
         let at = entity.pos(partial);
-        if at.distance_squared(camera).nearest_as::<f32>() >= (state.view_range * 64.0).powi(2) {
-            return;
-        }
         let origin = at.floor().as_ivec3();
         let feet = at.as_vec3();
         let tick = entity.age_in_ticks(0.0).saturating_as::<i32>();
@@ -1090,29 +1087,17 @@ pub(super) fn from_block(point: DVec3, origin: IVec3) -> Vec3 {
 pub(super) fn visible_entities(
     entities: &Entities,
     culler: &Culler,
-    partial: f32,
+    (partial, view_scale): (f32, f32),
     compiled: impl Fn(SectionPos) -> bool,
 ) -> Vec<i32> {
     entities
         .iter()
         .filter(|e| e.kind != EntityKind::Other && shows_when_invisible(e))
         .filter(|e| {
-            // `LightningBoltRenderer.affectedByCulling`: never culled; nor
-            // a crystal casting a beam (`EndCrystalRenderer.shouldRender`).
-            if e.kind == EntityKind::LightningBolt
-                || e.kind == EntityKind::EndCrystal && e.appearance.thing.beam_target.is_some()
-            {
-                return true;
-            }
-            if e.kind.is_display()
-                && e.display
-                    .as_deref()
-                    .is_none_or(|d| d.width == 0.0 || d.height == 0.0)
-            {
-                return true;
-            }
             let (min, max) = e.bounds(partial);
-            culler.sees_entity(min, max) && culler.in_compiled_section(min, max, &compiled)
+            e.in_draw_range(culler.eye(), partial, view_scale)
+                && (!e.affected_by_culling() || culler.sees_entity(min, max))
+                && culler.in_compiled_section(min, max, &compiled)
         })
         .map(|e| e.id)
         .collect()

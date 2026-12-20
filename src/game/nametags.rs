@@ -48,16 +48,19 @@ pub(super) struct NameView {
     view: Mat4,
     tan_half_fov: f32,
     aspect: f32,
+    /// `Entity.viewScale`.
+    view_scale: f32,
 }
 
 impl NameView {
-    pub(super) fn of(camera: &Camera, aspect: f32) -> Self {
+    pub(super) fn of(camera: &Camera, aspect: f32, view_scale: f32) -> Self {
         Self {
             position: camera.position,
             look: camera.look(),
             view: camera.bob * camera.view,
             tan_half_fov: (camera.fov.to_radians() / 2.0).tan(),
             aspect,
+            view_scale,
         }
     }
 
@@ -129,6 +132,9 @@ impl InWorld {
         for entity in self.entities.iter() {
             let feet = entity.pos(partial);
             let dist_sq = feet.distance_squared(view.position).nearest_as::<f32>();
+            if !entity.draws_at_sqr_distance(dist_sq, view.view_scale) {
+                continue;
+            }
             let discrete = entity.appearance.crouching();
             let name = if dist_sq < entity.name_tag_distance * entity.name_tag_distance
                 && !(entity.is_living() && discrete && dist_sq >= DISCRETE_RANGE * DISCRETE_RANGE)
@@ -254,7 +260,9 @@ impl InWorld {
         let Some(state) = entity.display.as_deref() else {
             return;
         };
-        if state.flags & FLAG_SEE_THROUGH == 0 {
+        if state.flags & FLAG_SEE_THROUGH == 0
+            || !entity.in_draw_range(view.position, partial, view.view_scale)
+        {
             return;
         }
         let tick = entity.age_in_ticks(0.0).saturating_as::<i32>();
@@ -265,11 +273,6 @@ impl InWorld {
             (view.look.y_rot, view.look.x_rot),
         );
         let anchor = entity.pos(partial) + (facing * transform.translation).as_dvec3();
-        if anchor.distance_squared(view.position).nearest_as::<f32>()
-            >= (state.view_range * 64.0).powi(2)
-        {
-            return;
-        }
         let Some((at, depth)) = view.project(anchor, size) else {
             return;
         };
@@ -578,6 +581,7 @@ mod tests {
             view: Mat4::IDENTITY,
             tan_half_fov: (35.0_f32).to_radians().tan(),
             aspect: 16.0 / 9.0,
+            view_scale: 1.0,
         }
     }
 
@@ -603,7 +607,7 @@ mod tests {
             70.0,
             256.0,
         );
-        let camera = NameView::of(&camera, 16.0 / 9.0);
+        let camera = NameView::of(&camera, 16.0 / 9.0, 1.0);
         let size = (320.0, 180.0);
         let forward = melon_core::math::euler::Orientation::new(camera.look).forwards;
         let (at, depth) = camera

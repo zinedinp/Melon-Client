@@ -1,5 +1,7 @@
 //! What the server says about the level besides its blocks and border.
 
+use miraculix::cast::Cast;
+
 /// `ClientboundSetDefaultSpawnPositionPacket`: where the world's spawn is.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SpawnPoint {
@@ -111,6 +113,24 @@ impl LevelSettings {
         self.runs_normally = fresh.runs_normally;
     }
 
+    /// `Options.getEffectiveRenderDistance`: `own`, the option, or the server's when that is less.
+    #[must_use]
+    pub fn effective_render_distance(&self, own: u8) -> i32 {
+        let own = i32::from(own);
+        match self.server_view_distance {
+            Some(server) if server > 0 => own.min(server),
+            _ => own,
+        }
+    }
+
+    /// `Entity.viewScale`, as `LevelExtractor.extractVisibleEntities` sets it from the render
+    /// distance and `Options.entityDistanceScaling`.
+    #[must_use]
+    pub fn view_scale(&self, render_distance: u8, entity_distance: f32) -> f32 {
+        let chunks = self.effective_render_distance(render_distance);
+        (chunks.nearest_as::<f32>() / 8.0).clamp(1.0, 2.5) * entity_distance
+    }
+
     pub fn apply(&mut self, setting: LevelSetting) {
         match setting {
             LevelSetting::Difficulty { difficulty, locked } => {
@@ -136,6 +156,16 @@ impl LevelSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn entities_show_further_with_the_render_distance_the_server_allows() {
+        let mut settings = LevelSettings::default();
+        assert_eq!(settings.view_scale(2, 1.0), 1.0);
+        assert_eq!(settings.view_scale(16, 1.0), 2.0);
+        assert_eq!(settings.view_scale(32, 0.5), 1.25);
+        settings.apply(LevelSetting::ChunkRadius(10));
+        assert_eq!(settings.view_scale(32, 1.0), 1.25);
+    }
 
     #[test]
     fn the_client_ticks_slower_with_the_server_never_faster() {

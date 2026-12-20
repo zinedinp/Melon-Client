@@ -169,6 +169,8 @@ pub enum GameEvent {
     /// A `Login` packet in the middle of play (a server that moves its players).
     Login {
         entity_id: i32,
+        /// `chunkRadius`: the server's view distance.
+        view_distance: i32,
         /// `showDeathScreen`.
         show_death_screen: bool,
         dimension_id: i32,

@@ -807,6 +807,12 @@ impl Appearance {
             K::FireworkRocket if i == index(firework_rocket::DATA_SHOT_AT_ANGLE) => {
                 read_bit(&mut self.thing.flags, ThingFlag::ShotAtAngle, value);
             }
+            K::FireworkRocket if i == index(firework_rocket::DATA_ATTACHED_TO_TARGET) => {
+                // `OPTIONAL_UNSIGNED_INT`: 0 for none, else the id + 1.
+                self.thing
+                    .flags
+                    .set(ThingFlag::Attached, value.int().is_some_and(|id| id != 0));
+            }
             K::Cushion if i == index(cushion::DATA_COLOR) => {
                 self.thing.color = value
                     .int()
@@ -1168,6 +1174,8 @@ melon_core::bits! {
         ShowBottom,
         /// `FireworkRocketEntity.DATA_SHOT_AT_ANGLE`.
         ShotAtAngle,
+        /// `FireworkRocketEntity.isAttachedToEntity`: it boosts a glider.
+        Attached,
         /// `MinecartFurnace.DATA_ID_FUEL`: its furnace is lit.
         Fuel,
     }

@@ -144,7 +144,7 @@ pub(super) fn visible_leads(
     own: i32,
     own_hold: Vec3,
     culler: &Culler,
-    partial: f32,
+    (partial, view_scale): (f32, f32),
 ) -> Vec<(i32, Lead)> {
     let light = |at: Vec3| {
         let at = at.floor().as_ivec3();
@@ -155,6 +155,9 @@ pub(super) fn visible_leads(
         let Some(holder) = entity.leash_holder else {
             continue;
         };
+        if !entity.in_draw_range(culler.eye(), partial, view_scale) {
+            continue;
+        }
         let end = if holder == own {
             own_hold
         } else if let Some(holder) = entities.get(holder) {

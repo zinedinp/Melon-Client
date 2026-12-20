@@ -909,6 +909,7 @@ fn handle_play_packet(pid: i32, body: &[u8], listener: &mut PlayListener) -> Res
             listener.enter(join.dimension_id);
             let event = game::GameEvent::Login {
                 entity_id: join.entity_id,
+                view_distance: join.view_distance,
                 show_death_screen: join.show_death_screen,
                 dimension_id: join.dimension_id,
                 dimension_name: join.dimension_name,

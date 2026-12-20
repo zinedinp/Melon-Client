@@ -391,9 +391,6 @@ impl InWorld {
                 continue;
             };
             let feet = entity.pos(partial).as_vec3();
-            if (feet - camera).length_squared() >= (state.view_range * 64.0).powi(2) {
-                continue;
-            }
             let origin: IVec3 = feet.floor().as_ivec3();
             let tick = entity.age_in_ticks(0.0).saturating_as::<i32>();
             let facing = display::orientation(

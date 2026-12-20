@@ -1282,3 +1282,26 @@ fn a_tamed_wolf_keeps_its_owner_until_it_is_unset() {
     entities.apply(data(8, vec![(19, DataValue::EntityRef(None))]), 1);
     assert_eq!(entities.get(8).unwrap().tame_owner(), None);
 }
+
+#[test]
+fn how_far_an_entity_shows_depends_on_its_kind() {
+    let shows = |kind: &EntityType, distance: f32, scale: f32| {
+        let mut entities = Entities::default();
+        entities.apply(add(2, kind, [0.0; 3]), 1);
+        let entity = entities.get(2).unwrap();
+        entity.draws_at_sqr_distance(distance * distance, scale)
+    };
+    // (0.9 + 1.4 + 0.9) / 3 * 64 = 68.3 blocks.
+    assert!(shows(&EntityType::COW, 68.0, 1.0));
+    assert!(!shows(&EntityType::COW, 69.0, 1.0));
+    assert!(shows(&EntityType::COW, 170.0, 2.5));
+    // Players show ten times as far as their size says.
+    assert!(shows(&EntityType::PLAYER, 600.0, 1.0));
+    assert!(shows(&EntityType::ITEM_FRAME, 1000.0, 1.0));
+    // These don't follow the scale.
+    assert!(!shows(&EntityType::FISHING_BOBBER, 65.0, 2.5));
+    assert!(!shows(&EntityType::LEASH_KNOT, 33.0, 2.5));
+    // Just thrown, it isn't in the thrower's face.
+    assert!(!shows(&EntityType::SNOWBALL, 3.0, 1.0));
+    assert!(shows(&EntityType::SNOWBALL, 4.0, 1.0));
+}

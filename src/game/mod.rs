@@ -467,6 +467,8 @@ impl InWorld {
             end_flashes,
         } = Entered::from_join(&mut joined, game_dir);
         let info = &joined.session.info;
+        let mut level_settings = melon_world::level_settings::LevelSettings::default();
+        level_settings.server_view_distance = Some(info.view_distance);
         Self {
             uuid: info.uuid,
             social: social::Social::joined(info),
@@ -542,7 +544,7 @@ impl InWorld {
                 melon_world::recipes::layers::current(),
             ),
             recipe_sets: melon_world::recipes::RecipeSets::default(),
-            level_settings: melon_world::level_settings::LevelSettings::default(),
+            level_settings,
             predictions: prediction::Predictions::default(),
             name_view: None,
             waypoints: melon_world::waypoint::Waypoints::default(),

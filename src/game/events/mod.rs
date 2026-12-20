@@ -91,6 +91,7 @@ impl InWorld {
                 }
                 WorldEvent::Game(GameEvent::Login {
                     entity_id,
+                    view_distance,
                     show_death_screen,
                     dimension_id,
                     dimension_name,
@@ -99,6 +100,7 @@ impl InWorld {
                 }) => {
                     // `handleLogin`: always a new level and a new player.
                     self.joined.session.info.entity_id = entity_id;
+                    self.level_settings.server_view_distance = Some(view_distance);
                     self.body.hide_death_screen = !show_death_screen;
                     self.level_info.dimension.clear();
                     self.respawn_in(renderer, dimension_id, dimension_name);
