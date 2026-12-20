@@ -12,7 +12,7 @@ use pumpkin_data::packet::clientbound::play as cb;
 
 pub use data::DataValue;
 pub use equipment::EquipmentSlot;
-pub use movement::{MoveEntity, SetPosition, relative};
+pub use movement::{MoveEntity, PositionPath, SetPosition, relative};
 pub use spawn::AddEntity;
 
 use crate::player::hands::{Hand, Swing};
@@ -470,7 +470,7 @@ mod tests {
         let EntityPacket::Move(m) = decoded(cb::MOVE_ENTITY_POS, &written(&packet)) else {
             panic!()
         };
-        assert_eq!(m.steps, vec![[4096, -2048, 1]]);
+        assert_eq!(m.delta, Some(PositionPath::Linear([4096, -2048, 1])));
         assert!(m.on_ground && m.rotation.is_none());
         let packet = CUpdateEntityPosRot::new(5.into(), Vector3::new(0, 0, 0), 64, 0, false);
         let EntityPacket::Move(m) = decoded(cb::MOVE_ENTITY_POS_ROT, &written(&packet)) else {
@@ -491,7 +491,12 @@ mod tests {
         let EntityPacket::Move(m) = decoded(cb::MOVE_ENTITY_POS, &body) else {
             panic!()
         };
-        assert_eq!(m.steps, vec![[100, 0, 0], [50, 0, 0]]);
+        let steps = vec![([100, 0, 0], 1), ([50, 0, 0], 2)];
+        let delta = PositionPath::Stepped {
+            steps,
+            start_immediately: true,
+        };
+        assert_eq!(m.delta, Some(delta));
 
         body.extend_from_slice(&[64, 0]);
         let EntityPacket::Move(m) = decoded(cb::MOVE_ENTITY_POS_ROT, &body) else {
@@ -519,7 +524,14 @@ mod tests {
         };
         assert_eq!(
             (p.id, p.pos, p.yaw, p.pitch, p.head_yaw, p.on_ground),
-            (9, [10.0, 70.0, 20.0], 45.0, 10.0, Some(30.0), true)
+            (
+                9,
+                PositionPath::Linear([10.0, 70.0, 20.0]),
+                45.0,
+                10.0,
+                Some(30.0),
+                true
+            )
         );
     }
 }

@@ -20,6 +20,8 @@ pub struct Entities {
     names_pending: bool,
     /// The dimension turns piglins into zombified ones.
     piglins_zombify: bool,
+    /// `TickRateManager.tickrate`.
+    pub tick_rate: f32,
     /// The vehicle the local player rides, and the local player's id.
     pub(super) own_vehicle: Option<i32>,
     pub(super) own_id: i32,
@@ -131,6 +133,8 @@ impl Entities {
         };
         let zombify = self.piglins_zombify;
         let frozen = &self.frozen;
+        // `ClientLevel.getRelativeTickSpeed`.
+        let speed = (self.tick_rate / 20.0).max(1.0);
         for entity in self.by_id.values_mut() {
             if frozen.contains(&entity.id) {
                 continue;
@@ -141,7 +145,7 @@ impl Entities {
                     entity.appearance.piglin_converting(zombify),
                 );
             }
-            entity.tick();
+            entity.tick(speed);
             for (event, pitch) in entity.sounds.drain(..) {
                 self.own_sounds.push(OwnSound {
                     event,
@@ -285,6 +289,7 @@ impl Entities {
         {
             entity.bed = bed::orientation(level, head);
             if let Some(feet) = bed::lying_feet(level, head) {
+                entity.lerp.cancel();
                 entity.pos = feet;
             }
         }
@@ -296,6 +301,7 @@ impl Entities {
             if let Some(head) = entity.appearance.sleeping_pos
                 && let Some((feet, yaw)) = bed::get_up(level, border, head, entity.yaw)
             {
+                entity.lerp.cancel();
                 entity.pos = feet;
                 entity.yaw = yaw;
                 entity.pitch = 0.0;
@@ -380,7 +386,7 @@ impl Entities {
             self.own_vehicle = Some(vehicle);
         } else if let Some(entity) = self.by_id.get_mut(&rider) {
             entity.vehicle = Some(vehicle);
-            entity.lerp = None;
+            entity.lerp.cancel();
         }
     }
 
@@ -426,7 +432,7 @@ impl Entities {
                 self.own_vehicle = Some(vehicle);
             } else if let Some(entity) = self.by_id.get_mut(&rider) {
                 entity.vehicle = Some(vehicle);
-                entity.lerp = None;
+                entity.lerp.cancel();
             }
         }
     }

@@ -1,8 +1,9 @@
 //! Where a tracked entity is.
 
 use super::{
-    AIR_DRAG, Aabb, ClientEntity, DVec3, EntityKind, EntityType, GRAVITY, LERP_STEPS, Lerp, Level,
-    MoveEntity, SNAP_DISTANCE, SetPosition, decode_delta, physics, relative,
+    AIR_DRAG, Aabb, ClientEntity, DVec3, EntityKind, EntityType, GRAVITY, LERP_STEPS, Level,
+    MoveEntity, Placement, PositionPath, SNAP_DISTANCE, SetPosition, decode_delta, physics,
+    relative,
 };
 use crate::entity::appearance::AppearanceFlag;
 use crate::entity::appearance::ThingFlag;
@@ -65,69 +66,87 @@ fn lerp_rotation(mut from: f32, to: f32) -> f32 {
     from + 0.2 * (to - from)
 }
 
+/// `PositionPath.endPosition`.
+fn end_position(path: &PositionPath<DVec3>) -> DVec3 {
+    match path {
+        PositionPath::Linear(to) => *to,
+        PositionPath::Stepped { steps, .. } => steps.last().map_or(DVec3::ZERO, |(to, _)| *to),
+    }
+}
+
 impl ClientEntity {
     /// `moveOrInterpolateTo`.
-    pub(super) fn interpolate_to(&mut self, pos: DVec3, yaw: f32, pitch: f32) {
-        if pos.distance_squared(self.pos) > SNAP_DISTANCE * SNAP_DISTANCE {
-            self.pos = pos;
-            self.prev_pos = pos;
-            self.yaw = yaw;
-            self.pitch = pitch;
-            self.lerp = None;
-            return;
-        }
-        if self.simulates() {
-            self.pos = pos;
-            self.yaw = yaw;
-            self.pitch = pitch;
-            self.lerp = None;
-            return;
-        }
-        self.lerp = Some(Lerp {
-            pos,
+    pub(super) fn interpolate_to(&mut self, path: &PositionPath<DVec3>, yaw: f32, pitch: f32) {
+        let end = Placement {
+            pos: end_position(path),
             yaw,
             pitch,
-            steps: LERP_STEPS,
-        });
+        };
+        let far = end.pos.distance_squared(self.pos) > SNAP_DISTANCE * SNAP_DISTANCE;
+        if far || self.simulates() {
+            if far {
+                self.prev_pos = end.pos;
+            }
+            self.pos = end.pos;
+            self.yaw = yaw;
+            self.pitch = pitch;
+            self.lerp.cancel();
+            return;
+        }
+        let now = self.placement();
+        let default_ticks = LERP_STEPS.nearest_as::<f32>();
+        if !self.is_living() {
+            self.lerp.glide(now, end, default_ticks);
+            return;
+        }
+        let interval = self.ty.update_interval.nearest_as::<f32>();
+        // `Player.createInterpolationHandler`.
+        let ticks = if self.kind == EntityKind::Player {
+            default_ticks
+        } else {
+            interval
+        };
+        self.lerp.follow(now, (path, end), interval, ticks);
+    }
+
+    fn placement(&self) -> Placement {
+        Placement {
+            pos: self.pos,
+            yaw: self.yaw,
+            pitch: self.pitch,
+        }
     }
 
     /// Where the interpolation ends, or the entity is.
-    pub(super) fn target(&self) -> (DVec3, f32, f32) {
-        self.lerp.map_or((self.pos, self.yaw, self.pitch), |l| {
-            (l.pos, l.yaw, l.pitch)
-        })
+    pub(super) fn target(&self) -> Placement {
+        self.lerp.target().unwrap_or_else(|| self.placement())
     }
 
     /// `handleMoveEntity`.
     pub(super) fn relative_move(&mut self, m: &MoveEntity) {
-        let (target, mut yaw, mut pitch) = self.target();
-        let mut pos = target;
-        if !m.steps.is_empty() {
-            let mut at = self.base;
-            for step in &m.steps {
-                at = decode_delta(at, *step);
-            }
-            self.base = at;
-            pos = at;
-        }
-        if let Some([y, p]) = m.rotation {
-            yaw = y;
-            pitch = p;
-        }
-        self.on_ground = m.on_ground;
-        self.interpolate_to(pos, yaw, pitch);
+        let target = self.target();
+        let path = self
+            .decode_move(m)
+            .unwrap_or(PositionPath::Linear(target.pos));
+        let [yaw, pitch] = m.rotation.unwrap_or([target.yaw, target.pitch]);
+        self.interpolate_to(&path, yaw, pitch);
     }
 
     /// `VecDeltaCodec` only.
     pub(super) fn track_codec_move(&mut self, m: &MoveEntity) {
-        if !m.steps.is_empty() {
-            let mut at = self.base;
-            for step in &m.steps {
-                at = decode_delta(at, *step);
-            }
-            self.base = at;
-        }
+        self.decode_move(m);
+    }
+
+    /// `VecDelta.decode`: the path in the world, the codec's base now at its end.
+    fn decode_move(&mut self, m: &MoveEntity) -> Option<PositionPath<DVec3>> {
         self.on_ground = m.on_ground;
+        let base = &mut self.base;
+        m.delta.as_ref().map(|delta| {
+            delta.map(|step| {
+                *base = decode_delta(*base, step);
+                *base
+            })
+        })
     }
 
     /// Absolute or relative sync of the codec (and velocity).
@@ -139,11 +158,14 @@ impl ClientEntity {
                 new
             }
         };
-        self.base = DVec3::new(
-            r(relative::X, self.base.x, p.pos[0]),
-            r(relative::Y, self.base.y, p.pos[1]),
-            r(relative::Z, self.base.z, p.pos[2]),
-        );
+        let base = self.base;
+        self.base = end_position(&p.pos.map(|[x, y, z]| {
+            DVec3::new(
+                r(relative::X, base.x, x),
+                r(relative::Y, base.y, y),
+                r(relative::Z, base.z, z),
+            )
+        }));
         self.on_ground = p.on_ground;
         if let Some(v) = p.velocity {
             let d = |flag: i32, current: f64, new: f64| {
@@ -163,7 +185,7 @@ impl ClientEntity {
 
     /// `handleEntityPositionSync` and `handleTeleportEntity`.
     pub(super) fn set_position(&mut self, p: &SetPosition) {
-        let (target, yaw, pitch) = self.target();
+        let target = self.target();
         let r = |flag: i32, current: f64, new: f64| {
             if p.relative & flag != 0 {
                 current + new
@@ -171,14 +193,17 @@ impl ClientEntity {
                 new
             }
         };
-        let pos = DVec3::new(
-            r(relative::X, target.x, p.pos[0]),
-            r(relative::Y, target.y, p.pos[1]),
-            r(relative::Z, target.z, p.pos[2]),
-        );
-        let yaw = r(relative::Y_ROT, f64::from(yaw), f64::from(p.yaw)).nearest_as::<f32>();
-        let pitch = r(relative::X_ROT, f64::from(pitch), f64::from(p.pitch)).nearest_as::<f32>();
-        self.base = pos;
+        let path = p.pos.map(|[x, y, z]| {
+            DVec3::new(
+                r(relative::X, target.pos.x, x),
+                r(relative::Y, target.pos.y, y),
+                r(relative::Z, target.pos.z, z),
+            )
+        });
+        let yaw = r(relative::Y_ROT, f64::from(target.yaw), f64::from(p.yaw)).nearest_as::<f32>();
+        let pitch =
+            r(relative::X_ROT, f64::from(target.pitch), f64::from(p.pitch)).nearest_as::<f32>();
+        self.base = end_position(&path);
         self.on_ground = p.on_ground;
         if let Some(head) = p.head_yaw {
             self.head_lerp = Some((head, LERP_STEPS));
@@ -197,7 +222,7 @@ impl ClientEntity {
                 d(relative::DELTA_Z, self.velocity.z, v[2]),
             );
         }
-        self.interpolate_to(pos, yaw, pitch);
+        self.interpolate_to(&path, yaw, pitch);
     }
 
     /// `FallingBlockEntity.tick` and `PrimedTnt.tick` as the client runs them.

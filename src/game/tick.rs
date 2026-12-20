@@ -259,6 +259,7 @@ impl InWorld {
         }
         self.entities
             .set_piglins_zombify(self.level_info.dimension_type.piglins_zombify());
+        self.entities.tick_rate = self.level_settings.tick_rate;
         self.entities.tick(runs);
         self.tick_pickups();
         self.push_player();

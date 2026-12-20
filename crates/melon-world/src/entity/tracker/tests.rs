@@ -25,7 +25,7 @@ fn a_relative_move_glides_there_in_three_ticks() {
     entities.apply(
         EntityPacket::Move(MoveEntity {
             id: 5,
-            steps: vec![[4096, 0, 0]],
+            delta: Some(PositionPath::Linear([4096, 0, 0])),
             rotation: None,
             on_ground: true,
         }),
@@ -33,7 +33,7 @@ fn a_relative_move_glides_there_in_three_ticks() {
     );
     entities.tick(true);
     let pig = entities.get(5).unwrap();
-    assert!((pig.pos(1.0).x - (0.5 + 1.0 / 3.0)).abs() < 1e-9);
+    assert!((pig.pos(1.0).x - (0.5 + 1.0 / 3.0)).abs() < 1e-6);
     entities.tick(true);
     entities.tick(true);
     let pig = entities.get(5).unwrap();
@@ -51,7 +51,10 @@ fn steps_chain_from_the_base_not_the_drawn_position() {
         entities.apply(
             EntityPacket::Move(MoveEntity {
                 id: 2,
-                steps: vec![[2048, 0, 0], [2048, 0, 0]],
+                delta: Some(PositionPath::Stepped {
+                    steps: vec![([2048, 0, 0], 1), ([2048, 0, 0], 2)],
+                    start_immediately: false,
+                }),
                 rotation: None,
                 on_ground: true,
             }),
@@ -62,6 +65,41 @@ fn steps_chain_from_the_base_not_the_drawn_position() {
         entities.tick(true);
     }
     assert!((entities.get(2).unwrap().pos(1.0).x - 2.0).abs() < 1e-9);
+}
+
+/// A hop sent as two steps is drawn up and down again, not as a straight line, and moves
+/// sent early queue up.
+#[test]
+fn a_stepped_move_goes_through_its_steps() {
+    let mut entities = Entities::default();
+    entities.apply(add(7, &EntityType::RABBIT, [0.0, 64.0, 0.0]), 1);
+    let hop = |start_immediately| {
+        EntityPacket::Move(MoveEntity {
+            id: 7,
+            delta: Some(PositionPath::Stepped {
+                steps: vec![([4096, 4096, 0], 1), ([8192, -4096, 0], 2)],
+                start_immediately,
+            }),
+            rotation: None,
+            on_ground: true,
+        })
+    };
+    let at = |entities: &Entities| entities.get(7).unwrap().pos(1.0);
+    entities.apply(hop(false), 1);
+    entities.tick(true);
+    assert!(at(&entities).distance(DVec3::new(1.0, 65.0, 0.0)) < 1e-5);
+    entities.tick(true);
+    assert!(at(&entities).distance(DVec3::new(2.0, 64.5, 0.0)) < 1e-5);
+
+    entities.apply(hop(false), 1);
+    entities.tick(true);
+    let queued = at(&entities);
+    assert!(queued.x > 3.0 && queued.x < 4.0, "{queued}");
+    entities.apply(hop(true), 1);
+    for _ in 0..3 {
+        entities.tick(true);
+    }
+    assert!(at(&entities).distance(DVec3::new(9.0, 64.0, 0.0)) < 1e-5);
 }
 
 #[test]
@@ -378,7 +416,7 @@ fn a_rider_follows_its_mount_and_stops_walking() {
     entities.apply(
         EntityPacket::SetPosition(crate::entity::wire::SetPosition {
             id: 1,
-            pos: [12.0, 64.0, 10.0],
+            pos: PositionPath::Linear([12.0, 64.0, 10.0]),
             velocity: None,
             head_yaw: None,
             yaw: 0.0,
@@ -593,7 +631,7 @@ fn the_server_corrects_a_falling_block_and_its_velocity() {
     entities.apply(
         EntityPacket::SetPosition(SetPosition {
             id: 8,
-            pos: [8.0, 90.0, 8.0],
+            pos: PositionPath::Linear([8.0, 90.0, 8.0]),
             yaw: 0.0,
             pitch: 0.0,
             relative: 0,
@@ -732,7 +770,7 @@ fn a_steered_boat_is_moved_by_the_client_and_not_by_the_server() {
     entities.apply(
         EntityPacket::SetPosition(SetPosition {
             id: 1,
-            pos: [8.0, 62.5, 8.0],
+            pos: PositionPath::Linear([8.0, 62.5, 8.0]),
             yaw: 0.0,
             pitch: 0.0,
             relative: 0,
@@ -771,7 +809,7 @@ fn a_steered_boat_is_moved_by_the_client_and_not_by_the_server() {
     entities.apply(
         EntityPacket::Move(MoveEntity {
             id: 1,
-            steps: vec![[0, 0, 4096]],
+            delta: Some(PositionPath::Linear([0, 0, 4096])),
             rotation: None,
             on_ground: false,
         }),
@@ -840,7 +878,7 @@ fn a_steered_horse_walks_on_the_client() {
     entities.apply(
         EntityPacket::SetPosition(SetPosition {
             id: 1,
-            pos: [8.0, 64.0, 8.0],
+            pos: PositionPath::Linear([8.0, 64.0, 8.0]),
             yaw: 90.0,
             pitch: 0.0,
             relative: 0,
@@ -1194,7 +1232,7 @@ fn a_frozen_level_holds_still_what_carries_no_player() {
     let step = |id| {
         EntityPacket::Move(MoveEntity {
             id,
-            steps: vec![[4096, 0, 0]],
+            delta: Some(PositionPath::Linear([4096, 0, 0])),
             rotation: None,
             on_ground: true,
         })

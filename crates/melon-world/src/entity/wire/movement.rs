@@ -6,12 +6,40 @@ use super::spawn::unpack_degrees;
 use melon_protocol::packet::Reader;
 use miraculix::cast::Cast;
 
+/// `PositionPath` and `VecDelta`: one move, or several with the ticks each takes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PositionPath<P> {
+    Linear(P),
+    /// Never without a step.
+    Stepped {
+        steps: Vec<(P, u32)>,
+        /// Drops what is left of the path before.
+        start_immediately: bool,
+    },
+}
+
+impl<P: Copy> PositionPath<P> {
+    /// The same path with each point put through `f`, in order.
+    pub(crate) fn map<Q>(&self, mut f: impl FnMut(P) -> Q) -> PositionPath<Q> {
+        match self {
+            Self::Linear(to) => PositionPath::Linear(f(*to)),
+            Self::Stepped {
+                steps,
+                start_immediately,
+            } => PositionPath::Stepped {
+                steps: steps.iter().map(|&(to, ticks)| (f(to), ticks)).collect(),
+                start_immediately: *start_immediately,
+            },
+        }
+    }
+}
+
 /// `ClientboundMoveEntityPacket.Pos`, `PosRot` and `Rot`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MoveEntity {
     pub id: i32,
-    /// `VecDelta`.
-    pub steps: Vec<[i16; 3]>,
+    /// `VecDelta`; `None` for a `Rot`.
+    pub delta: Option<PositionPath<[i16; 3]>>,
     /// Yaw and pitch, degrees.
     pub rotation: Option<[f32; 2]>,
     pub on_ground: bool,
@@ -21,7 +49,7 @@ pub struct MoveEntity {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SetPosition {
     pub id: i32,
-    pub pos: [f64; 3],
+    pub pos: PositionPath<[f64; 3]>,
     pub yaw: f32,
     pub pitch: f32,
     /// `Relative` bits of a teleport (0 for a sync).
@@ -53,29 +81,37 @@ fn properties(r: &mut Reader<'_>) -> Result<(bool, usize)> {
 }
 
 /// `VecDelta.read`.
-fn vec_delta(r: &mut Reader<'_>, steps: usize) -> Result<Vec<[i16; 3]>> {
+fn vec_delta(r: &mut Reader<'_>, steps: usize) -> Result<PositionPath<[i16; 3]>> {
     let short3 =
         |r: &mut Reader<'_>| Ok::<_, anyhow::Error>([r.i16_be()?, r.i16_be()?, r.i16_be()?]);
     if steps == 0 {
-        return Ok(vec![short3(r)?]);
+        return Ok(PositionPath::Linear(short3(r)?));
     }
-    // `Stepped.startImmediately`; the steps' ticks are not used either.
-    r.bool()?;
+    let start_immediately = r.bool()?;
     if steps > r.remaining().len() / 7 {
         bail!("VecDelta of {steps} steps");
     }
-    (0..steps)
+    let steps = (0..steps)
         .map(|_| {
-            r.var_int()?;
-            short3(r)
+            let ticks = step_ticks(r)?;
+            Ok((short3(r)?, ticks))
         })
-        .collect()
+        .collect::<Result<_>>()?;
+    Ok(PositionPath::Stepped {
+        steps,
+        start_immediately,
+    })
+}
+
+/// How long a step takes, at least a tick.
+fn step_ticks(r: &mut Reader<'_>) -> Result<u32> {
+    Ok(r.var_int()?.max(1).unsigned_abs())
 }
 
 pub(super) fn read_move_pos(r: &mut Reader<'_>, with_rotation: bool) -> Result<MoveEntity> {
     let id = r.var_int()?;
     let (on_ground, steps) = properties(r)?;
-    let steps = vec_delta(r, steps)?;
+    let delta = vec_delta(r, steps)?;
     let rotation = if with_rotation {
         let yaw = unpack_degrees(r.u8()?);
         Some([yaw, unpack_degrees(r.u8()?)])
@@ -84,7 +120,7 @@ pub(super) fn read_move_pos(r: &mut Reader<'_>, with_rotation: bool) -> Result<M
     };
     Ok(MoveEntity {
         id,
-        steps,
+        delta: Some(delta),
         rotation,
         on_ground,
     })
@@ -97,27 +133,29 @@ pub(super) fn read_move_rot(r: &mut Reader<'_>) -> Result<MoveEntity> {
     let pitch = unpack_degrees(r.u8()?);
     Ok(MoveEntity {
         id,
-        steps: Vec::new(),
+        delta: None,
         rotation: Some([yaw, pitch]),
         on_ground,
     })
 }
 
-/// `ClientboundEntityPositionSyncPacket`: a `PositionPath` (a point, or a path whose end counts).
+/// `ClientboundEntityPositionSyncPacket`: a `PositionPath`.
 pub(super) fn read_position_sync(r: &mut Reader<'_>) -> Result<SetPosition> {
     let id = r.var_int()?;
     let pos = match r.var_int()? {
-        0 => r.vec3_f64()?,
+        0 => PositionPath::Linear(r.vec3_f64()?),
         1 => {
             let count = r.list_count()?;
-            let mut end = None;
-            for _ in 0..count {
-                end = Some(r.vec3_f64()?);
-                r.var_int()?;
+            if count == 0 {
+                bail!("empty position path");
             }
-            // 26.4 `Stepped.startImmediately`; only the end is taken.
-            r.bool()?;
-            end.ok_or_else(|| anyhow::anyhow!("empty position path"))?
+            let steps = (0..count)
+                .map(|_| Ok((r.vec3_f64()?, step_ticks(r)?)))
+                .collect::<Result<_>>()?;
+            PositionPath::Stepped {
+                steps,
+                start_immediately: r.bool()?,
+            }
         }
         other => bail!("position path type {other}"),
     };
@@ -139,7 +177,7 @@ pub(super) fn read_position_sync(r: &mut Reader<'_>) -> Result<SetPosition> {
 /// `ClientboundTeleportEntityPacket`.
 pub(super) fn read_teleport(r: &mut Reader<'_>) -> Result<SetPosition> {
     let id = r.var_int()?;
-    let pos = r.vec3_f64()?;
+    let pos = PositionPath::Linear(r.vec3_f64()?);
     let delta = r.vec3_f64()?;
     let yaw = r.f32_be()?;
     let pitch = r.f32_be()?;

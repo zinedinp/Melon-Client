@@ -28,7 +28,8 @@ use super::walk::WalkAnimation;
 use crate::block_placement::Dir;
 use crate::entity::appearance::ThingFlag;
 use crate::entity::wire::{
-    AddEntity, EVENT_DEATH, EntityPacket, EquipmentSlot, MoveEntity, SetPosition, relative,
+    AddEntity, EVENT_DEATH, EntityPacket, EquipmentSlot, MoveEntity, PositionPath, SetPosition,
+    relative,
 };
 use crate::item_model::KeyedStack;
 use crate::level::Level;
@@ -40,6 +41,7 @@ use miraculix::cast::Cast;
 
 mod drive;
 mod entities;
+mod interpolation;
 mod movement;
 mod pickup;
 mod pose;
@@ -50,6 +52,7 @@ mod tick;
 
 pub use drive::{DriveInput, DrivenVehicle};
 pub use entities::Entities;
+use interpolation::{Interpolation, Placement};
 
 /// `LivingEntity`'s interpolation and head lerp.
 const LERP_STEPS: u32 = 3;
@@ -132,15 +135,6 @@ impl Equipment {
     }
 }
 
-/// Where the interpolation is headed (`InterpolationHandler`).
-#[derive(Clone, Copy, Debug)]
-struct Lerp {
-    pos: DVec3,
-    yaw: f32,
-    pitch: f32,
-    steps: u32,
-}
-
 melon_core::bits! {
     /// [`ClientEntity`]'s on/off fields.
     enum EntityMark {
@@ -173,7 +167,7 @@ pub struct ClientEntity {
     prev_head: f32,
     body: f32,
     prev_body: f32,
-    lerp: Option<Lerp>,
+    lerp: Interpolation,
     head_lerp: Option<(f32, u32)>,
     body_rotation: BodyRotation,
     pub walk: WalkAnimation,
@@ -356,7 +350,7 @@ impl ClientEntity {
             prev_head: add.head_yaw,
             body: add.head_yaw,
             prev_body: add.head_yaw,
-            lerp: None,
+            lerp: Interpolation::default(),
             head_lerp: None,
             body_rotation: BodyRotation::default(),
             walk: WalkAnimation::default(),

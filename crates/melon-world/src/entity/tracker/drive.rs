@@ -96,7 +96,7 @@ impl Entities {
             _ => return self.release(),
         }
         entity.base = entity.pos;
-        entity.lerp = None;
+        entity.lerp.cancel();
         self.position_riders();
     }
 
@@ -107,7 +107,7 @@ impl Entities {
             && let Some(entity) = self.by_id.get_mut(&driven.id)
         {
             entity.base = entity.pos;
-            entity.lerp = None;
+            entity.lerp.cancel();
         }
     }
 
@@ -159,7 +159,7 @@ impl Entities {
         if pos.distance(entity.pos) > 1.0e-5 {
             entity.pos = pos;
             entity.base = pos;
-            entity.lerp = None;
+            entity.lerp.cancel();
             entity.yaw = yaw;
             entity.pitch = pitch;
             self.position_riders();

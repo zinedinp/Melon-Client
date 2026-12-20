@@ -10,8 +10,8 @@ use crate::entity::tracker::EntityMark;
 use miraculix::cast::Cast;
 
 impl ClientEntity {
-    /// The client-side tick.
-    pub(super) fn tick(&mut self) {
+    /// The client-side tick; the server's moves play `speed` times as fast.
+    pub(super) fn tick(&mut self, speed: f32) {
         self.prev_pos = self.pos;
         self.prev_yaw = self.yaw;
         self.prev_pitch = self.pitch;
@@ -37,7 +37,7 @@ impl ClientEntity {
             0
         };
 
-        self.tick_lerp();
+        self.tick_lerp(speed);
 
         let moved = self.pos - self.prev_pos;
         let side = moved.x * moved.x + moved.z * moved.z;
@@ -275,16 +275,11 @@ impl ClientEntity {
     }
 
     /// A step of the server's position and head interpolation.
-    fn tick_lerp(&mut self) {
-        if let Some(lerp) = &mut self.lerp {
-            let t = 1.0 / lerp.steps.nearest_as::<f32>();
-            self.pos += (lerp.pos - self.pos) / f64::from(lerp.steps);
-            self.yaw = rot_lerp(t, self.yaw, lerp.yaw);
-            self.pitch += (lerp.pitch - self.pitch) * t;
-            lerp.steps -= 1;
-            if lerp.steps == 0 {
-                self.lerp = None;
-            }
+    fn tick_lerp(&mut self, speed: f32) {
+        if let Some(at) = self.lerp.advance(speed) {
+            self.pos = at.pos;
+            self.yaw = at.yaw;
+            self.pitch = at.pitch;
         }
         if let Some((target, steps)) = &mut self.head_lerp {
             self.head = rot_lerp(1.0 / (*steps).nearest_as::<f32>(), self.head, *target);
