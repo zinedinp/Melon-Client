@@ -5,6 +5,7 @@
 //! (`GetHrtfCoeffs`), done per sound as its default `hrtf-mode = full` does.
 
 use super::spatial::{Listener, ListenerPose, linear_gain};
+use super::tickable::Emitter;
 use melon_core::math::slices;
 use miraculix::cast::Cast;
 use rodio::source::{SeekError, UniformSourceIterator};
@@ -266,7 +267,7 @@ pub(crate) struct Binaural<I: Source> {
     inputs: usize,
     store: &'static HrtfStore,
     listener: Arc<Listener>,
-    emitter: [f32; 3],
+    emitter: Emitter,
     range: f32,
     sources: Vec<Ears>,
     /// The block, `[ear][frame]`.
@@ -282,7 +283,7 @@ impl<I: Source> Binaural<I> {
         input: I,
         store: &'static HrtfStore,
         listener: Arc<Listener>,
-        emitter: [f64; 3],
+        emitter: impl Into<Emitter>,
         range: f32,
     ) -> Self {
         let inputs = usize::from(input.channels().get()).clamp(1, 2);
@@ -293,7 +294,7 @@ impl<I: Source> Binaural<I> {
             inputs,
             store,
             listener,
-            emitter: emitter.map(Cast::nearest_as::<f32>),
+            emitter: emitter.into(),
             range,
             sources: Vec::with_capacity(inputs),
             heard: Box::new([[0.0; BLOCK]; 2]),
@@ -313,7 +314,7 @@ impl<I: Source> Binaural<I> {
     /// [`Self::inputs`] entries are meant.
     fn targets(&self) -> [EarFilters; 2] {
         let pose = self.listener.get();
-        let (distance, elevation, azimuth) = direction(&pose, self.emitter);
+        let (distance, elevation, azimuth) = direction(&pose, self.emitter.at(&pose));
         let gain = linear_gain(distance, self.range);
         if self.inputs == 1 {
             [self.store.filters(elevation, azimuth).scaled(gain); 2]

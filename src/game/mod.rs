@@ -65,6 +65,7 @@ pub mod subsystems;
 mod text_displays;
 pub mod thread_cpu;
 mod tick;
+mod tickable_sounds;
 mod toasts;
 mod ui;
 mod vitals;
@@ -930,7 +931,9 @@ impl InWorld {
             .server
             .as_ref()
             .is_some_and(melon_net::singleplayer::server::IntegratedServer::is_finished)
-            .then(|| melon_protocol::component::Component::from("The integrated server stopped.").into())
+            .then(|| {
+                melon_protocol::component::Component::from("The integrated server stopped.").into()
+            })
     }
 }
 

@@ -279,9 +279,11 @@ impl InWorld {
             self.block_entities.tick(&self.level, feet);
         }
         self.tick_entities(runs);
+        self.tick_tickable_sounds();
         self.tick_pickups();
         self.push_player();
         self.entities.simulate(&self.level);
+        self.tick_rockets(ui.config.main_hand);
         self.tick_gear();
         let presses = if interact {
             self.keys.presses()

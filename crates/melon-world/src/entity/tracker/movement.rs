@@ -26,6 +26,9 @@ pub(super) enum Flight {
     /// `AbstractArrow.tick`, until it sticks; the water drag is a trident's
     /// 0.99 or an arrow's 0.6.
     Arrow { water_drag: f64 },
+    /// `FireworkRocketEntity.tick`: on its own it climbs and speeds up;
+    /// attached, it rides its glider ([`Entities::tick_rockets`](super::Entities::tick_rockets)).
+    Rocket,
 }
 
 impl Flight {
@@ -45,6 +48,7 @@ impl Flight {
             "shulker_bullet" => Some(Self::Bullet),
             "arrow" | "spectral_arrow" => Some(Self::Arrow { water_drag: 0.6 }),
             "trident" => Some(Self::Arrow { water_drag: 0.99 }),
+            "firework_rocket" => Some(Self::Rocket),
             _ => None,
         }
     }
@@ -407,6 +411,7 @@ impl ClientEntity {
                 self.pos += self.velocity;
                 self.rotate_towards_movement(0.5);
             }
+            Flight::Rocket => self.fly_rocket(level),
             Flight::Arrow { water_drag } => {
                 if self.appearance.thing.flags.on(ThingFlag::InGround) {
                     return;

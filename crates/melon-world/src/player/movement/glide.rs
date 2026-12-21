@@ -92,7 +92,18 @@ impl PlayerState {
 
     /// The server's word on the shared flag.
     pub fn set_gliding(&mut self, gliding: bool) {
+        // `LocalPlayer.onSyncedDataUpdated`: the flag turning on starts the
+        // `ElytraOnPlayerSoundInstance` unless the last `aiStep` glided.
+        if gliding && !self.flags.on(PlayerFlag::Gliding) && !self.flags.on(PlayerFlag::WasGliding)
+        {
+            self.flags.set(PlayerFlag::GlideSoundPending, true);
+        }
         self.flags.set(PlayerFlag::Gliding, gliding);
+    }
+
+    /// Whether the elytra's wind sound is to start (`ElytraOnPlayerSoundInstance`).
+    pub fn take_glide_sound(&mut self) -> bool {
+        self.flags.take(PlayerFlag::GlideSoundPending)
     }
 
     /// Whether the start of a glide is still to be sent to the server.
@@ -114,7 +125,7 @@ impl PlayerState {
         if self.flags.on(PlayerFlag::Gliding) || !self.can_glide() || in_liquid {
             return false;
         }
-        self.flags.set(PlayerFlag::Gliding, true);
+        self.set_gliding(true);
         self.flags.set(PlayerFlag::GlideStartPending, true);
         true
     }
@@ -198,5 +209,6 @@ mod tests {
         p.levitation = None;
         assert!(p.try_start_fall_flying(false));
         assert!(p.gliding() && p.take_glide_start() && !p.take_glide_start());
+        assert!(p.take_glide_sound() && !p.take_glide_sound());
     }
 }

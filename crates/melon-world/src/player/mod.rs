@@ -167,6 +167,10 @@ melon_core::bits! {
         GliderWorn,
         /// The glide began and the server doesn't know yet.
         GlideStartPending,
+        /// `LocalPlayer.wasFallFlying`: gliding as of the last `aiStep`.
+        WasGliding,
+        /// The glide began since the last `aiStep`: the elytra's wind sound is to start.
+        GlideSoundPending,
         /// Set when the player started or stopped flying, for the server.
         AbilitiesChanged,
         /// Seated on a vehicle (`isPassenger`), and the turn of its body, last tick's and this

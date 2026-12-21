@@ -706,7 +706,12 @@ impl InWorld {
             };
         }
         match use_on::use_on(&click) {
-            use_on::Reply::Taken { swing } => UseOutcome::Done { swing, used: false },
+            // `startUseItem`: `itemUsed` only when the count changed, which
+            // the client's `useOn` never does, or with infinite materials.
+            use_on::Reply::Taken { swing } => UseOutcome::Done {
+                swing,
+                used: swing && self.game_mode.current.has_infinite_materials(),
+            },
             use_on::Reply::Fail => UseOutcome::Done {
                 swing: false,
                 used: false,
@@ -794,7 +799,9 @@ impl InWorld {
                 used: true,
             };
         }
-        if is_thrown(key) || at_block && is_placed_from_bucket(key) {
+        // `FireworkRocketItem.use`: a boost while gliding.
+        let boosts = key == "firework_rocket" && self.player.gliding();
+        if is_thrown(key) || boosts || at_block && is_placed_from_bucket(key) {
             // `ItemStack.use` of an instant use: `applyAfterUseComponentSideEffects`.
             if let Some(ticks) = use_cooldown_ticks(&stack) {
                 self.item_cooldowns.add_for(&stack, ticks);

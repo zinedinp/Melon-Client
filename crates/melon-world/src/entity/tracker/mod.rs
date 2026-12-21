@@ -49,6 +49,7 @@ mod pickup;
 mod pose;
 mod push;
 mod range;
+mod rocket;
 #[cfg(test)]
 mod tests;
 mod tick;
@@ -57,6 +58,7 @@ pub use drive::{DriveInput, DriveWorld, DrivenVehicle};
 pub use entities::Entities;
 pub use hook::{KineticHit, OwnBody};
 use interpolation::{Interpolation, Placement};
+pub use rocket::{RocketHolder, hand_holding_rocket};
 
 /// `LivingEntity`'s interpolation and head lerp.
 const LERP_STEPS: u32 = 3;
@@ -149,6 +151,8 @@ melon_core::bits! {
         Pickable,
         /// The local player steers it: the client moves it.
         Driven,
+        /// Its last move hit a wall (`horizontalCollision`).
+        HorizontalCollision,
     }
 }
 

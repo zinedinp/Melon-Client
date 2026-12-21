@@ -2,6 +2,7 @@
 //! `CrashReport` in `debug/disconnect-<time>-client.txt`, with the Rust error chain where
 //! vanilla prints a Java stack trace.
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -97,12 +98,13 @@ fn friendly_report(
         .unwrap_or_default();
     let mut out = format!("---- {HEADER} ----\n// {nugget}\n");
     if let Some(link) = bug_report_link {
-        out.push_str(&format!("// Server bug reporting link: {link}\n"));
+        let _ = writeln!(out, "// Server bug reporting link: {link}");
     }
-    out.push_str(&format!(
+    let _ = write!(
+        out,
         "\nTime: {}\nDescription: Packet handling error\n\n",
         now.format("%Y-%m-%d %H:%M:%S")
-    ));
+    );
     out.push_str(&exception_message(error));
     out.push_str(
         "\n\nA detailed walkthrough of the error, its code path and all known details is as follows:\n",
@@ -117,7 +119,8 @@ fn friendly_report(
         ],
     ));
     out.push_str("\n\n");
-    let cpus = std::thread::available_parallelism().map_or_else(|e| e.to_string(), |n| n.to_string());
+    let cpus =
+        std::thread::available_parallelism().map_or_else(|e| e.to_string(), |n| n.to_string());
     out.push_str(&category(
         "System Details",
         &[
@@ -138,14 +141,14 @@ fn friendly_report(
 fn exception_message(error: &anyhow::Error) -> String {
     let mut out = error.to_string();
     for cause in error.chain().skip(1) {
-        out.push_str(&format!("\nCaused by: {cause}"));
+        let _ = write!(out, "\nCaused by: {cause}");
     }
     let backtrace = error.backtrace();
     if matches!(
         backtrace.status(),
         std::backtrace::BacktraceStatus::Captured
     ) {
-        out.push_str(&format!("\n{backtrace}"));
+        let _ = write!(out, "\n{backtrace}");
     }
     out
 }
@@ -154,7 +157,7 @@ fn exception_message(error: &anyhow::Error) -> String {
 fn category(title: &str, entries: &[(&str, String)]) -> String {
     let mut out = format!("-- {title} --\nDetails:");
     for (key, value) in entries {
-        out.push_str(&format!("\n\t{key}: {value}"));
+        let _ = write!(out, "\n\t{key}: {value}");
     }
     out
 }
@@ -162,14 +165,14 @@ fn category(title: &str, entries: &[(&str, String)]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use anyhow::Context;
     use chrono::TimeZone;
 
     #[test]
     fn the_report_is_named_and_laid_out_like_vanillas() {
         let at = Local.with_ymd_and_hms(2026, 12, 21, 9, 5, 7).unwrap();
         assert_eq!(file_name(at), "disconnect-2026-12-21_09.05.07-client.txt");
-        let error = anyhow::anyhow!("tried to read 4 bytes but only 1 remain").context("entity data");
+        let error =
+            anyhow::anyhow!("tried to read 4 bytes but only 1 remain").context("entity data");
         let text = friendly_report(&error, Phase::Play, Some("https://bugs.example.com"), at);
         let mut lines = text.lines();
         assert_eq!(
@@ -181,7 +184,9 @@ mod tests {
             lines.next(),
             Some("// Server bug reporting link: https://bugs.example.com")
         );
-        assert!(text.contains("\nTime: 2026-12-21 09:05:07\nDescription: Packet handling error\n\n"));
+        assert!(
+            text.contains("\nTime: 2026-12-21 09:05:07\nDescription: Packet handling error\n\n")
+        );
         assert!(text.contains("entity data\nCaused by: tried to read 4 bytes but only 1 remain"));
         assert!(text.contains("-- Connection --\nDetails:\n\tProtocol: play\n\tFlow: CLIENTBOUND"));
         assert!(text.contains("\n\n-- System Details --\nDetails:\n\tMinecraft Version: "));

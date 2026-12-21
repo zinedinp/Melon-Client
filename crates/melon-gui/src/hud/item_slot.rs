@@ -4,9 +4,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use pumpkin_data::data_component::DataComponent;
 use pumpkin_data::data_component_impl::{
-    DamageImpl, EnchantmentsImpl, InstrumentImpl, ItemNameImpl, LoreImpl, MaxDamageImpl,
-    PaintingVariantImpl, PotionContentsImpl, ProfileImpl, Rarity, StoredEnchantmentsImpl,
+    DamageImpl, EnchantmentsImpl, FireworkExplosionImpl, FireworksImpl, InstrumentImpl,
+    ItemNameImpl, LoreImpl, MaxDamageImpl, PaintingVariantImpl, PotionContentsImpl, ProfileImpl,
+    Rarity, StoredEnchantmentsImpl,
 };
+use pumpkin_data::dye_color::DyeColor;
 use pumpkin_data::effect::MobEffectCategory;
 use pumpkin_data::item_stack::ItemStack;
 
@@ -383,15 +385,131 @@ fn potion_lines(lang: &Lang, stack: &ItemStack, lines: &mut Vec<StyledText>) {
     }
 }
 
+fn gray(text: &str) -> StyledText {
+    StyledText::colored(text, colors::GRAY)
+}
+
+/// `FireworkExplosion.Shape.getName`'s key.
+fn shape_key(explosion: &FireworkExplosionImpl) -> String {
+    format!(
+        "item.minecraft.firework_star.shape.{}",
+        explosion.shape.to_name()
+    )
+}
+
+/// `Fireworks.addToTooltip`: the flight duration, then each run of equal
+/// stars as one shape line and its details indented.
+fn fireworks_lines(lang: &Lang, fireworks: &FireworksImpl, lines: &mut Vec<StyledText>) {
+    if fireworks.flight_duration > 0 {
+        let duration = fireworks.flight_duration.to_string();
+        lines.push(gray(&lang.format(
+            "item.minecraft.firework_rocket.flight_duration",
+            &[&duration],
+        )));
+    }
+    for run in fireworks
+        .explosions
+        .chunk_by(|a: &FireworkExplosionImpl, b| a == b)
+    {
+        let Some(explosion) = run.first() else {
+            continue;
+        };
+        let key = shape_key(explosion);
+        let shape = lang.get_dynamic(&key);
+        let text = if run.len() == 1 {
+            lang.format("item.minecraft.firework_rocket.single_star", &[shape])
+        } else {
+            let count = run.len().to_string();
+            lang.format(
+                "item.minecraft.firework_rocket.multiple_stars",
+                &[&count, shape],
+            )
+        };
+        lines.push(gray(&text));
+        explosion_lines(lang, explosion, "  ", lines);
+    }
+}
+
+/// `FireworkExplosion.addAdditionalTooltip`: colors, fade colors, trail
+/// and twinkle, each after `indent`.
+fn explosion_lines(
+    lang: &Lang,
+    explosion: &FireworkExplosionImpl,
+    indent: &str,
+    lines: &mut Vec<StyledText>,
+) {
+    if !explosion.colors.is_empty() {
+        lines.push(gray(&format!(
+            "{indent}{}",
+            color_names(lang, &explosion.colors)
+        )));
+    }
+    if !explosion.fade_colors.is_empty() {
+        let fade = lang.get("item.minecraft.firework_star.fade_to");
+        let names = color_names(lang, &explosion.fade_colors);
+        lines.push(gray(&format!("{indent}{fade} {names}")));
+    }
+    for (on, key) in [
+        (explosion.has_trail, "item.minecraft.firework_star.trail"),
+        (
+            explosion.has_twinkle,
+            "item.minecraft.firework_star.flicker",
+        ),
+    ] {
+        if on {
+            lines.push(gray(&format!("{indent}{}", lang.get(key))));
+        }
+    }
+}
+
+/// `FireworkExplosion.appendColors`: each dye's name by its firework tint,
+/// else "custom".
+fn color_names(lang: &Lang, colors: &[i32]) -> String {
+    colors
+        .iter()
+        .map(|&color| {
+            let dye = u32::try_from(color)
+                .ok()
+                .and_then(|tint| DyeColor::ALL.iter().find(|d| d.firework_color() == tint));
+            dye.map_or_else(
+                || {
+                    lang.get("item.minecraft.firework_star.custom_color")
+                        .to_owned()
+                },
+                |dye| {
+                    let key = format!("item.minecraft.firework_star.{}", dye.name());
+                    lang.get_dynamic(&key).to_owned()
+                },
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// `ItemStack.getTooltipLines`; advanced (F3+H) adds the durability and the item id.
 #[must_use]
 pub fn tooltip_lines(lang: &Lang, stack: &ItemStack) -> Vec<StyledText> {
     let mut lines = vec![styled_hover_name(lang, stack)];
+    if let Some(instrument) = stack.get_data_component::<InstrumentImpl>() {
+        let id = instrument.instrument.trim_start_matches("minecraft:");
+        lines.push(StyledText::colored(
+            lang.get_dynamic(&format!("instrument.minecraft.{id}")),
+            colors::GRAY,
+        ));
+    }
+    if let Some(fireworks) = stack.get_data_component::<FireworksImpl>() {
+        fireworks_lines(lang, fireworks, &mut lines);
+    }
+    if let Some(explosion) = stack.get_data_component::<FireworkExplosionImpl>() {
+        lines.push(gray(lang.get_dynamic(&shape_key(explosion))));
+        explosion_lines(lang, explosion, "", &mut lines);
+    }
+    potion_lines(lang, stack, &mut lines);
     let mut enchantments: Vec<(&'static pumpkin_data::Enchantment, i32)> = Vec::new();
-    if let Some(e) = stack.get_data_component::<EnchantmentsImpl>() {
+    if let Some(e) = stack.get_data_component::<StoredEnchantmentsImpl>() {
         enchantments.extend(e.enchantment.iter().copied());
     }
-    if let Some(e) = stack.get_data_component::<StoredEnchantmentsImpl>() {
+    if let Some(e) = stack.get_data_component::<EnchantmentsImpl>() {
         enchantments.extend(e.enchantment.iter().copied());
     }
     for (enchantment, level) in enchantments {
@@ -400,14 +518,6 @@ pub fn tooltip_lines(lang: &Lang, stack: &ItemStack) -> Vec<StyledText> {
         lines.push(StyledText::colored(
             &text,
             if curse { colors::RED } else { colors::GRAY },
-        ));
-    }
-    potion_lines(lang, stack, &mut lines);
-    if let Some(instrument) = stack.get_data_component::<InstrumentImpl>() {
-        let id = instrument.instrument.trim_start_matches("minecraft:");
-        lines.push(StyledText::colored(
-            lang.get_dynamic(&format!("instrument.minecraft.{id}")),
-            colors::GRAY,
         ));
     }
     if let Some(lore) = stack.get_data_component::<LoreImpl>() {
@@ -714,6 +824,63 @@ mod tests {
                 " attribute.modifier.equals.0",
                 " attribute.modifier.equals.0",
             ]
+        );
+    }
+
+    #[test]
+    fn a_rocket_lists_its_flight_and_runs_of_stars() {
+        use pumpkin_data::data_component_impl::FireworkExplosionShape as Shape;
+        let lang = Lang::from_pairs(&[
+            (
+                "item.minecraft.firework_rocket.flight_duration",
+                "Flight Duration: %s",
+            ),
+            ("item.minecraft.firework_rocket.multiple_stars", "%s x %s"),
+            ("item.minecraft.firework_rocket.single_star", "%s"),
+            ("item.minecraft.firework_star.shape.star", "Star-shaped"),
+            (
+                "item.minecraft.firework_star.shape.small_ball",
+                "Small Ball",
+            ),
+            ("item.minecraft.firework_star.red", "Red"),
+            ("item.minecraft.firework_star.custom_color", "Custom"),
+            ("item.minecraft.firework_star.fade_to", "Fade to"),
+            ("item.minecraft.firework_star.trail", "Trail"),
+            ("item.minecraft.firework_star.flicker", "Twinkle"),
+        ]);
+        let red = DyeColor::Red.firework_color().cast_signed();
+        let star =
+            FireworkExplosionImpl::new(Shape::Star, vec![red, 0x12_3456], vec![red], true, false);
+        let ball =
+            FireworkExplosionImpl::new(Shape::SmallBall, Vec::new(), Vec::new(), false, true);
+        let mut rocket = ItemStack::new(1, &pumpkin_data::item::Item::FIREWORK_ROCKET);
+        rocket.set_data_component(FireworksImpl::new(
+            2,
+            vec![star.clone(), star.clone(), ball],
+        ));
+        let plain = |stack: &ItemStack| -> Vec<String> {
+            tooltip_lines(&lang, stack)
+                .iter()
+                .map(StyledText::to_plain)
+                .collect()
+        };
+        assert_eq!(
+            plain(&rocket)[1..],
+            [
+                "Flight Duration: 2",
+                "2 x Star-shaped",
+                "  Red, Custom",
+                "  Fade to Red",
+                "  Trail",
+                "Small Ball",
+                "  Twinkle",
+            ]
+        );
+        let mut firework_star = ItemStack::new(1, &pumpkin_data::item::Item::FIREWORK_STAR);
+        firework_star.set_data_component(star);
+        assert_eq!(
+            plain(&firework_star)[1..],
+            ["Star-shaped", "Red, Custom", "Fade to Red", "Trail"]
         );
     }
 }

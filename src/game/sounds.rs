@@ -63,6 +63,10 @@ pub(super) struct SoundState {
     /// Sounds whose variant is drawn from the level's random itself rather
     /// than a seed (`forAmbientMood`), for [`InWorld::play_sounds`].
     pub(super) drawn_from_level: Vec<SoundInstance<'static>>,
+    /// The sounds that follow the game while they play.
+    pub(super) ticking: super::tickable_sounds::Ticking,
+    /// Counts the `LocalPlayer`s: a sound bound to an older one finds it removed.
+    pub(super) life: u32,
 }
 
 impl SoundState {
@@ -72,12 +76,14 @@ impl SoundState {
         self.sounds.clear();
         self.delayed.clear();
         self.drawn_from_level.clear();
+        self.ticking.clear();
         self.stop_all = true;
     }
 
     /// A new `LocalPlayer`: its `moveDist` and `nextStep` start over.
     pub(super) fn respawned(&mut self) {
         self.footsteps = Footsteps::default();
+        self.life = self.life.wrapping_add(1);
     }
 
     /// Queues a sound for the app to play.
@@ -275,6 +281,7 @@ impl InWorld {
         for sound in std::mem::take(&mut self.audio.drawn_from_level) {
             audio.play_drawing(&sound, &mut self.randoms.level);
         }
+        self.audio.ticking.start(audio);
     }
 
     /// Whether the level changed since the last call, so that every sound

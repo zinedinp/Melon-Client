@@ -13,8 +13,9 @@ use crate::render::ActiveRenderer;
 use melon_net::play::game::EquipmentSlot;
 use melon_net::play::game::sound::{Explosion, LevelEvent};
 use melon_render::ParticleDraw;
-use melon_world::entity::tracker::Entities;
-use melon_world::inventory::Inventory;
+use melon_world::entity::player::Arm;
+use melon_world::entity::tracker::{Entities, RocketHolder, hand_holding_rocket};
+use melon_world::inventory::{Inventory, OFFHAND_SLOT};
 use melon_world::particle::client::{self, entity as own};
 use melon_world::particle::firework::Starter;
 use melon_world::particle::mesh::View;
@@ -23,6 +24,7 @@ use melon_world::particle::{EntityBox, Kind, ParticleEngine, Spawn, World};
 use melon_world::player::PlayerState;
 use miraculix::cast::Cast;
 use pumpkin_data::data_component_impl::FireworksImpl;
+use pumpkin_data::item_stack::ItemStack;
 
 /// A level event 2001 for a block this client broke itself within this many ticks is its own.
 const OWN_BREAK_TICKS: u64 = 20;
@@ -166,6 +168,23 @@ impl InWorld {
             return;
         }
         self.with_particles(|engine, world| entity_event::spawn(engine, world, entity, event));
+    }
+
+    /// The rockets' tick after the entities moved, the local player being
+    /// what a rocket attached to it follows (`getHandHoldingItemAngle` while gliding).
+    pub(super) fn tick_rockets(&mut self, main_arm: Arm) {
+        let hand = if self.player.gliding() {
+            let off: &ItemStack = &self.inventory.slots()[OFFHAND_SLOT];
+            let hands = [self.inventory.selected_stack(), off];
+            hand_holding_rocket(self.player.y_rot(), main_arm, hands)
+        } else {
+            DVec3::ZERO
+        };
+        self.entities.tick_rockets(RocketHolder {
+            pos: self.player.feet(),
+            velocity: self.player.velocity(),
+            hand,
+        });
     }
 
     /// `FireworkRocketEntity.handleEntityEvent(17)`: `ClientLevel.createFireworks`

@@ -6,8 +6,8 @@ use std::thread;
 
 use anyhow::Result;
 
-use crate::screens::menu::confirm_link::confirm_link_screen;
 use crate::screen::{CursorKind, Screen, ScreenAction, ScreenContext, TextEvent};
+use crate::screens::menu::confirm_link::confirm_link_screen;
 use crate::widgets::button::Button;
 use crate::widgets::dialog::DialogScreen;
 use crate::widgets::layout::{BUTTON_H, WIDE_BUTTON_W, quarter, wide_column_left};

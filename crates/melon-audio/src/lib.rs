@@ -11,6 +11,7 @@ pub mod preview;
 pub mod source;
 pub mod spatial;
 pub mod stats;
+pub mod tickable;
 
 use library::{Sound, SoundEvents};
 use melon_assets::assets::Assets;
@@ -28,6 +29,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tickable::{Emitter, Looping, Pitched};
 
 /// The button click (`SoundEvents.UI_BUTTON_CLICK`).
 const CLICK: &str = "ui.button.click";
@@ -510,27 +512,22 @@ impl AudioEngine {
         random: &mut JavaRandom,
         playing: Option<Watch>,
     ) -> bool {
-        let Some(mixer) = &self.mixer else {
+        if self.mixer.is_none() {
             return false;
-        };
+        }
         let Some(sound) = self.events.pick(&instance.event, random) else {
             return false;
         };
         let range = instance.volume.max(1.0) * sound.attenuation_distance;
-        if self.listening.load(Ordering::Relaxed)
-            && let Some(subtitle) = self.events.subtitle(&instance.event)
-            && let Ok(mut heard) = self.heard.lock()
-        {
-            heard.push(Heard {
-                subtitle: Arc::clone(subtitle),
-                at: instance.position,
-                range: if instance.position.is_some() {
-                    range
-                } else {
-                    f32::INFINITY
-                },
-            });
-        }
+        self.hear(
+            &instance.event,
+            instance.position,
+            if instance.position.is_some() {
+                range
+            } else {
+                f32::INFINITY
+            },
+        );
         // `channelAccess.createHandle`: the channel is taken before the file
         // loads; with none free the sound does not play.
         let pool = if sound.stream {
@@ -541,10 +538,44 @@ impl AudioEngine {
         let Some(slot) = self.pools.acquire(pool) else {
             return false;
         };
-        let volume = instance.volume.clamp(0.0, 1.0) * sound.volume;
-        let voice = Voice {
+        let source = self.forced_source.unwrap_or(instance.source);
+        let Some(mut voice) = self.voice(&sound, source, slot, playing) else {
+            return false;
+        };
+        voice.volume = instance.volume.clamp(0.0, 1.0) * sound.volume;
+        voice.pitch = (instance.pitch * sound.pitch).clamp(PITCH_RANGE.0, PITCH_RANGE.1);
+        voice.place = instance.position.map(|at| (Emitter::from(at), range));
+        self.launch(voice, &sound, &instance.event)
+    }
+
+    /// `notifyListeners`: keeps the subtitle of `event`, heard from `at`
+    /// up to `range` away, while the subtitles are shown.
+    fn hear(&self, event: &str, at: Option<[f64; 3]>, range: f32) {
+        if self.listening.load(Ordering::Relaxed)
+            && let Some(subtitle) = self.events.subtitle(event)
+            && let Ok(mut heard) = self.heard.lock()
+        {
+            heard.push(Heard {
+                subtitle: Arc::clone(subtitle),
+                at,
+                range,
+            });
+        }
+    }
+
+    /// A voice for `sound` on `source`, at volume 0 and pitch 1, without a
+    /// place; `None` without an output.
+    fn voice(
+        &self,
+        sound: &Sound,
+        source: SoundSource,
+        slot: Slot,
+        playing: Option<Watch>,
+    ) -> Option<Voice> {
+        let generation = stats::Generation::of(&self.generation);
+        Some(Voice {
             name: Arc::clone(&sound.name),
-            mixer: mixer.clone(),
+            mixer: self.mixer.clone()?,
             layout: self.layout,
             hrtf: self.hrtf,
             listener: Arc::clone(&self.listener),
@@ -552,26 +583,30 @@ impl AudioEngine {
             stats: Arc::clone(&self.stats),
             slot,
             playing,
-            volume,
-            pitch: (instance.pitch * sound.pitch).clamp(PITCH_RANGE.0, PITCH_RANGE.1),
-            source: self.forced_source.unwrap_or(instance.source),
-            place: instance.position.map(|at| (at, range)),
-            generation: {
-                let generation = stats::Generation::of(&self.generation);
-                let source = self.forced_source.unwrap_or(instance.source);
-                if matches!(source, SoundSource::Music | SoundSource::Ui) {
-                    generation
-                } else {
-                    generation.pausing(&self.paused)
-                }
+            volume: 0.0,
+            pitch: 1.0,
+            source,
+            place: None,
+            looping: false,
+            control: None,
+            generation: if matches!(source, SoundSource::Music | SoundSource::Ui) {
+                generation
+            } else {
+                generation.pausing(&self.paused)
             },
-        };
+        })
+    }
+
+    /// `attachStaticBuffer` once the file is decoded, or `attachBufferStream`
+    /// for a streamed one; whether it started or is being loaded.
+    fn launch(&self, voice: Voice, sound: &Sound, event: &str) -> bool {
         if !sound.stream {
             return self.queue_decode(&sound.name, Some(voice));
         }
         // Music is decoded while it plays, from the file read on a thread of
         // its own (at most eight play at once, the streaming pool).
         let root = self.cache.root.clone();
+        let sound = sound.clone();
         let spawned = std::thread::Builder::new()
             .name("sound-stream".to_owned())
             .spawn(move || {
@@ -585,7 +620,7 @@ impl AudioEngine {
                 }
             });
         if let Err(e) = spawned {
-            melon_base::warn!("no stream thread for {}: {e}", instance.event);
+            melon_base::warn!("no stream thread for {event}: {e}");
             return false;
         }
         true
@@ -611,14 +646,24 @@ struct Voice {
     pitch: f32,
     source: SoundSource,
     /// Where it is heard from, and how far it carries.
-    place: Option<([f64; 3], f32)>,
+    place: Option<(Emitter, f32)>,
+    /// `Channel.setLooping`.
+    looping: bool,
+    /// What a tickable sound follows while it plays, its volume and pitch.
+    control: Option<Arc<tickable::channel::Control>>,
     /// The [`AudioEngine::stop_all`] count it was started under.
     generation: stats::Generation,
 }
 
 impl Voice {
     fn add(self, input: Box<dyn Source<Item = Sample> + Send>) {
-        let input = input.speed(self.pitch);
+        let input: Box<dyn Source<Item = Sample> + Send> = match &self.control {
+            None => Box::new(input.speed(self.pitch)),
+            Some(control) if self.looping => {
+                Box::new(Pitched::new(Looping::new(input), Arc::clone(control)))
+            }
+            Some(control) => Box::new(Pitched::new(input, Arc::clone(control))),
+        };
         let input: Box<dyn Source<Item = Sample> + Send> = match (self.hrtf, self.place) {
             (Some(store), Some((at, range))) => Box::new(hrtf::Binaural::new(
                 input,
@@ -632,11 +677,12 @@ impl Voice {
                 Box::new(Placed::new(input, self.layout, place))
             }
         };
-        let (volume, source, gains) = (self.volume, self.source, self.gains);
+        let (volume, source, gains, control) = (self.volume, self.source, self.gains, self.control);
         let input =
             input
                 .amplify(volume * gains.get(source))
                 .periodic_access(VOLUME_POLL, move |s| {
+                    let volume = control.as_ref().map_or(volume, |c| c.volume());
                     s.set_factor(volume * gains.get(source));
                 });
         if let Some(Watch(playing)) = &self.playing {

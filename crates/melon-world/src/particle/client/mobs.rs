@@ -85,14 +85,6 @@ pub fn tick(world: &World, entity: &Ticking, rng: &mut JavaRandom, out: &mut Vec
                 out.push(Spawn::simple(Kind::Portal, at, body.vel));
             }
         }
-        "firework_rocket" => {
-            let aux = DVec3::new(
-                rng.next_gaussian() * 0.05,
-                -body.vel.y * 0.5,
-                rng.next_gaussian() * 0.05,
-            );
-            out.push(Spawn::simple(Kind::Firework, body.pos, aux));
-        }
         _ => {}
     }
     let in_lava = fluid == Some(crate::fluid::FluidKind::Lava);

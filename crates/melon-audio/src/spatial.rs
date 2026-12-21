@@ -8,6 +8,7 @@
 //! The mixer runs with the output's channels and every sound is rendered
 //! straight into them: mono, stereo, quad, 5.1 or 7.1.
 
+use crate::tickable::Emitter;
 use miraculix::cast::Cast;
 use rodio::source::SeekError;
 use rodio::{ChannelCount, SampleRate};
@@ -291,7 +292,7 @@ pub struct Placed<I> {
     /// The input's channels; past the second they are skipped.
     inputs: usize,
     layout: Layout,
-    place: Option<(Arc<Listener>, [f32; 3], f32)>,
+    place: Option<(Arc<Listener>, Emitter, f32)>,
     gains: [[f32; MAX_CHANNELS]; 2],
     frame: [f32; 2],
     /// The output channel the next sample is for.
@@ -301,10 +302,13 @@ pub struct Placed<I> {
 
 impl<I: Source> Placed<I> {
     /// `place` is the listener, the emitter and how far the sound carries.
-    pub fn new(input: I, layout: Layout, place: Option<(Arc<Listener>, [f64; 3], f32)>) -> Self {
+    pub fn new(
+        input: I,
+        layout: Layout,
+        place: Option<(Arc<Listener>, impl Into<Emitter>, f32)>,
+    ) -> Self {
         let inputs = usize::from(input.channels().get());
-        let place =
-            place.map(|(listener, at, range)| (listener, at.map(Cast::nearest_as::<f32>), range));
+        let place = place.map(|(listener, at, range)| (listener, at.into(), range));
         let mut placed = Self {
             input,
             inputs,
@@ -320,10 +324,10 @@ impl<I: Source> Placed<I> {
     }
 
     fn refresh(&mut self) {
-        let place = self
-            .place
-            .as_ref()
-            .map(|(listener, at, range)| (listener.get(), *at, *range));
+        let place = self.place.as_ref().map(|(listener, at, range)| {
+            let pose = listener.get();
+            (pose, at.at(&pose), *range)
+        });
         self.gains = self.layout.gains(self.inputs, place);
         self.frames_left = REFRESH_FRAMES;
     }

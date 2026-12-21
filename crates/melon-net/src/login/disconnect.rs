@@ -121,15 +121,16 @@ fn known_details(error: &anyhow::Error) -> Option<DisconnectionDetails> {
             return Some(generic(Component::text(io.to_string())).into());
         }
     }
-    let key = error.chain().find_map(|cause| {
-        match cause.downcast_ref::<std::io::Error>()?.kind() {
-            std::io::ErrorKind::UnexpectedEof => Some("disconnect.endOfStream"),
-            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => {
-                Some("disconnect.timeout")
-            }
-            _ => None,
-        }
-    })?;
+    let key =
+        error.chain().find_map(
+            |cause| match cause.downcast_ref::<std::io::Error>()?.kind() {
+                std::io::ErrorKind::UnexpectedEof => Some("disconnect.endOfStream"),
+                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => {
+                    Some("disconnect.timeout")
+                }
+                _ => None,
+            },
+        )?;
     Some(Component::translatable(key, Vec::new()).into())
 }
 
@@ -193,7 +194,10 @@ mod tests {
             disconnection_details(&unknown).reason,
             Component::translatable(
                 "disconnect.genericReason",
-                vec![Component::translatable("disconnect.unknownHost", Vec::new())],
+                vec![Component::translatable(
+                    "disconnect.unknownHost",
+                    Vec::new()
+                )],
             )
         );
     }

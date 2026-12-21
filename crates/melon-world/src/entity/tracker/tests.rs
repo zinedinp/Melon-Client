@@ -1377,3 +1377,37 @@ fn how_far_an_entity_shows_depends_on_its_kind() {
     assert!(!shows(&EntityType::SNOWBALL, 3.0, 1.0));
     assert!(shows(&EntityType::SNOWBALL, 4.0, 1.0));
 }
+
+#[test]
+fn a_rocket_on_a_gliding_player_trails_from_beside_its_hand() {
+    let mut entities = Entities::default();
+    entities.apply(add(9, &EntityType::FIREWORK_ROCKET, [0.0, 64.0, 0.0]), 1);
+    entities
+        .by_id
+        .get_mut(&9)
+        .unwrap()
+        .appearance
+        .thing
+        .attached_to = Some(1);
+    let rocket = ItemStack::new(1, &pumpkin_data::item::Item::FIREWORK_ROCKET);
+    // Facing south, the right hand is to the west; a rocket only in the off hand, east.
+    let right = crate::entity::player::Arm::Right;
+    let off_hand = hand_holding_rocket(0.0, right, [ItemStack::EMPTY, &rocket]);
+    assert!(off_hand.x > 0.49 && off_hand.z > 0.08, "{off_hand}");
+    let hand = hand_holding_rocket(0.0, right, [&rocket, ItemStack::EMPTY]);
+    assert!(
+        hand.x < -0.49 && hand.z > 0.08 && hand.y.abs() < 1e-12,
+        "{hand}"
+    );
+    let holder = RocketHolder {
+        pos: DVec3::new(10.0, 70.0, 10.0),
+        velocity: DVec3::new(0.0, 0.4, 1.5),
+        hand,
+    };
+    entities.tick_rockets(holder);
+    let trail = entities.take_own_particles();
+    assert_eq!(trail.len(), 1);
+    assert_eq!(trail[0].pos, holder.pos + hand);
+    assert!((trail[0].aux.y + 0.2).abs() < 1e-12);
+    assert_eq!(entities.get(9).unwrap().tick_pos(), holder.pos + hand);
+}

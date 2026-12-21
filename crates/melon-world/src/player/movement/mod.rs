@@ -148,6 +148,8 @@ impl PlayerState {
         let env = Travel::new(self, level, input, was_jumping, heights);
         let mut states = std::mem::take(&mut self.move_states);
         states.update(self, &env);
+        self.flags
+            .set(PlayerFlag::WasGliding, self.flags.on(PlayerFlag::Gliding));
 
         self.push_out_of_blocks(level);
         self.intent = env.relative(env.forward, env.strafe, 1.0);
@@ -194,6 +196,8 @@ impl PlayerState {
         // `updateSwimming`: a passenger never swims.
         self.flags.set(PlayerFlag::Swimming, false);
         self.update_sprint(input, vehicle_can_sprint, sprint_window);
+        self.flags
+            .set(PlayerFlag::WasGliding, self.flags.on(PlayerFlag::Gliding));
     }
 
     /// `aiStep`'s keys for up and down: sink, jump or swim up, and the

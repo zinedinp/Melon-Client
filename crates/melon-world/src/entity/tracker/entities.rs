@@ -52,10 +52,10 @@ pub struct Entities {
     /// Sounds entities made themselves (`Level.playLocalSound`).
     own_sounds: Vec<OwnSound>,
     /// Particles entities made themselves (`Level.addParticle`).
-    own_particles: Vec<crate::particle::Spawn>,
+    pub(super) own_particles: Vec<crate::particle::Spawn>,
     /// `TickRateManager.isEntityFrozen` as of the last tick: the entities a
     /// frozen level holds still.
-    frozen: HashSet<i32>,
+    pub(super) frozen: HashSet<i32>,
 }
 
 /// A sound an entity played itself, where it stood.
