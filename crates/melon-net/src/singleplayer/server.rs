@@ -27,9 +27,9 @@ use pumpkin_util::text::TextComponent;
 use pumpkin_util::threads::{self, ThreadRole};
 use pumpkin_util::world_seed::Seed;
 use pumpkin_util::{Difficulty, GameMode, PermissionLvl};
-use tokio::io::{ReadHalf, SimplexStream, WriteHalf};
 use tokio::runtime::{Builder, Handle, Runtime};
 use tokio_util::io::SyncIoBridge;
+use tokio_util::io::simplex;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
@@ -459,8 +459,8 @@ impl Drop for IntegratedServer {
 
 /// The client's end of the pipe.
 pub struct ClientPipe {
-    rx: SyncIoBridge<ReadHalf<SimplexStream>>,
-    tx: SyncIoBridge<WriteHalf<SimplexStream>>,
+    rx: SyncIoBridge<simplex::Receiver>,
+    tx: SyncIoBridge<simplex::Sender>,
 }
 
 impl crate::Stream for ClientPipe {
@@ -498,8 +498,8 @@ pub fn start(options: Options) -> Result<(IntegratedServer, ClientPipe)> {
         melon_base::warn!("The host's player data not moved to its account: {error}");
     }
     let host_online = options.host.online;
-    let (client_rx, server_tx) = tokio::io::simplex(TO_CLIENT_BYTES);
-    let (server_rx, client_tx) = tokio::io::simplex(TO_SERVER_BYTES);
+    let (server_tx, client_rx) = simplex::new(TO_CLIENT_BYTES);
+    let (client_tx, server_rx) = simplex::new(TO_SERVER_BYTES);
 
     let save_path = options.save_path.clone();
     let host = options.host.clone();
