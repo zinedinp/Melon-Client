@@ -2300,6 +2300,8 @@ struct PackQuad {
     vertices: (majestix_vk::Buffer, u32),
     /// The model prelude's vertex set (set 4), for models.
     vertex_set: Option<majestix_vk::DescriptorSet>,
+    /// Melon's globals (set 3), for lines: the screen's size.
+    globals: Option<majestix_vk::DescriptorSet>,
     indices: majestix_vk::Buffer,
 }
 
@@ -2341,6 +2343,9 @@ fn draw_pack_quad(
         ip.bind_pipeline(pipeline);
         if let Some(set) = quad.vertex_set {
             Commands::bind_set(ip, 4, &set, &[]);
+        }
+        if let Some(set) = quad.globals {
+            Commands::bind_set(ip, 3, &set, &[]);
         }
         let sets = pack.sets_for(pipeline).expect("sets 5 and 6");
         Commands::bind_sets(ip, 5, &sets);
@@ -2635,6 +2640,7 @@ fn a_model_draws_through_a_packs_gbuffers_where_vanilla_puts_it() {
         expect: "gbuffers_entities draws opaque entities",
         vertices: (vertices, 0),
         vertex_set: Some(vertex_set),
+        globals: None,
         indices,
     };
     draw_pack_quad(
@@ -2807,6 +2813,7 @@ fn a_particle_draws_through_a_packs_gbuffers_where_vanilla_puts_it() {
         expect: "gbuffers_particles draws opaque particles",
         vertices: (vertices, 1),
         vertex_set: None,
+        globals: None,
         indices,
     };
     draw_pack_quad(
@@ -2828,6 +2835,173 @@ fn a_particle_draws_through_a_packs_gbuffers_where_vanilla_puts_it() {
 
     pack.destroy();
     let main_pass = out.retire(&layer);
+    layer.retire(vertices);
+    layer.retire(indices);
+    layer.wait_idle().expect("idle");
+    drop(main_pass);
+    drop(frames);
+    drop(queue);
+    drop(layer);
+    assert_clean();
+}
+
+/// A red line `width` pixels wide across the view at height `y`, depth `z`.
+fn red_line(
+    layer: &majestix_vk::Device,
+    queue: &majestix_vk::Queue,
+    (y, z, width): (f32, f32, f32),
+) -> majestix_vk::Buffer {
+    use majestix_vk::{BufferDesc, MemoryUse};
+    use melon_world::mesh::LineSegment;
+    let style = LineSegment::style([1.0, 0.0, 0.0, 1.0], width);
+    let line = LineSegment::line(
+        glam::Vec3::new(-1.5, y, z),
+        glam::Vec3::new(1.5, y, z),
+        style,
+    )
+    .expect("a line");
+    layer
+        .create_buffer_init(
+            queue,
+            &BufferDesc::new(
+                std::mem::size_of::<LineSegment>() as u64,
+                vk::BufferUsageFlags::VERTEX_BUFFER,
+                MemoryUse::Device,
+            ),
+            &[line],
+        )
+        .expect("the line")
+}
+
+/// Melon's globals (set 3) for a frame of `extent`, its buffer and layout.
+fn globals_set(
+    layer: &majestix_vk::Device,
+    queue: &majestix_vk::Queue,
+    extent: vk::Extent2D,
+) -> (
+    majestix_vk::Buffer,
+    majestix_vk::DescriptorSetLayout,
+    majestix_vk::DescriptorSet,
+) {
+    use majestix_vk::{BufferDesc, Descriptor, MemoryUse, Write};
+    let mut globals = crate::memory::globals::Globals::plain();
+    globals.screen = [
+        extent.width.nearest_as::<f32>(),
+        extent.height.nearest_as::<f32>(),
+        0.0,
+        0.0,
+    ];
+    let buffer = layer
+        .create_buffer_init(
+            queue,
+            &BufferDesc::new(
+                std::mem::size_of_val(&globals) as u64,
+                vk::BufferUsageFlags::UNIFORM_BUFFER,
+                MemoryUse::Device,
+            ),
+            &[globals],
+        )
+        .expect("globals");
+    let set_layout = layer
+        .set_layout(&crate::memory::globals::LAYOUT)
+        .expect("layout");
+    let set = layer
+        .create_descriptor_set(set_layout, &[Write::new(0, Descriptor::buffer(buffer))])
+        .expect("set");
+    (buffer, set_layout, set)
+}
+
+/// A line through a pack's `gbuffers_line` (here its fallback
+/// `gbuffers_basic`): the pack places its ends, the prelude widens it on
+/// screen to its width in pixels. It lands where Melon's projection puts
+/// it, as thick as it says.
+#[test]
+fn a_line_draws_through_a_packs_gbuffers_line_at_its_width() {
+    use crate::RenderLayer;
+    use crate::pack::prelude::DrawKind;
+    use crate::pipeline::world::Mode;
+    const VERTEX: &str = "#version 120\nvarying vec2 texcoord;\nvoid main() { gl_Position = ftransform(); texcoord = gl_MultiTexCoord0.xy; }\n";
+    let compiled = test_pack(
+        "pack-line",
+        &[
+            (
+                "shaders/gbuffers_basic.vsh",
+                "#version 120\nvarying vec4 color;\nvoid main() { gl_Position = ftransform(); color = gl_Color; }\n",
+            ),
+            (
+                "shaders/gbuffers_basic.fsh",
+                "#version 120\nvarying vec4 color;\nvoid main() { gl_FragData[0] = color; }\n",
+            ),
+            ("shaders/final.vsh", VERTEX),
+            (
+                "shaders/final.fsh",
+                "#version 120\nuniform sampler2D colortex0;\nvarying vec2 texcoord;\nvoid main() { gl_FragColor = texture2D(colortex0, texcoord); }\n",
+            ),
+        ],
+    );
+    let extent = vk::Extent2D {
+        width: 64,
+        height: 48,
+    };
+    let _serial = serial();
+    messages().clear();
+    let gpu = Gpu::new().expect("Vulkan instance with validation");
+    let (layer, queue) = gpu.device().expect("majestix-vk device");
+    let mut frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
+    let mut pack = built_pack((&pack_setup(&layer, &frames), &queue), compiled, extent);
+    assert!(pack.draws_world());
+
+    let (y, z, width) = (0.5, -2.0, 6.0);
+    let vertices = red_line(&layer, &queue, (y, z, width));
+    let (globals_buffer, globals_layout, globals_set) = globals_set(&layer, &queue, extent);
+    let indices = quad_indices(&layer, &queue);
+
+    let world = test_world_draw();
+    let aspect = extent.width.nearest_as::<f32>() / extent.height.nearest_as::<f32>();
+    let view_proj = melon_world::projection::world_projection(70.0, aspect, 256.0);
+    let out = ComposeTarget::new(&layer, extent);
+    let quad = PackQuad {
+        program: (RenderLayer::Entities, Mode::Lines, DrawKind::Lines, false),
+        expect: "gbuffers_basic draws lines",
+        vertices: (vertices, 1),
+        vertex_set: None,
+        globals: Some(globals_set),
+        indices,
+    };
+    draw_pack_quad(
+        (&mut frames, &queue),
+        &mut pack,
+        (&world, view_proj),
+        &quad,
+        &out,
+    );
+    let pixels = read_back(
+        &layer,
+        (&mut frames, &queue),
+        out.image,
+        (0, 0),
+        (extent.width, extent.height),
+    );
+    let clip = view_proj * glam::Vec4::new(0.0, y, z, 1.0);
+    let row = f32::midpoint(clip.y / clip.w, 1.0) * extent.height.nearest_as::<f32>();
+    let row = row.saturating_as::<u32>();
+    let at = |dy: i32| {
+        let r = row.saturating_add_signed(dy).min(extent.height - 1);
+        pixels.get_pixel(extent.width / 2, r).0
+    };
+    let (red, clear) = ([255, 0, 0, 255], [0, 0, 255, 255]);
+    for dy in [-2, 0, 2] {
+        assert_eq!(at(dy), red, "on the line, {dy} rows off");
+    }
+    for dy in [-5, 5] {
+        assert_eq!(at(dy), clear, "beside its {width} pixels, {dy} rows off");
+    }
+
+    pack.destroy();
+    let main_pass = out.retire(&layer);
+    layer.retire(globals_set);
+    layer.retire(globals_layout);
+    layer.retire(globals_buffer);
     layer.retire(vertices);
     layer.retire(indices);
     layer.wait_idle().expect("idle");

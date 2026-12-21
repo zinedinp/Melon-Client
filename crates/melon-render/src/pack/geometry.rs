@@ -29,9 +29,14 @@ use miraculix::cast::Cast;
 const CUTOUT: f32 = 0.1;
 
 /// The gbuffers name drawing `mode` in `layer` (of block entities with
-/// `block`); `None`: not drawn while a pack runs (lines, the glint, the
-/// water mask and the outline come later).
+/// `block`); `None`: not drawn while a pack runs (the glint, the water
+/// mask and the outline; the hand's lines come over the pack's image).
 pub(crate) fn gbuffers(layer: RenderLayer, mode: Mode, block: bool) -> Option<&'static str> {
+    // Iris's `gbuffers_line` (else `gbuffers_basic`): the block outline
+    // and the debug gizmos.
+    if is_line(mode) {
+        return (layer != RenderLayer::Hand).then_some("gbuffers_line");
+    }
     if block && layer == RenderLayer::Entities {
         return Some(match mode {
             Mode::Opaque | Mode::Text | Mode::Scrolled | Mode::EnergySwirl => "gbuffers_block",
@@ -66,12 +71,22 @@ pub(crate) fn gbuffers(layer: RenderLayer, mode: Mode, block: bool) -> Option<&'
     })
 }
 
+/// Whether `mode` draws [`DrawKind::Lines`].
+pub(crate) const fn is_line(mode: Mode) -> bool {
+    matches!(
+        mode,
+        Mode::Lines | Mode::LinesDepthBias | Mode::LinesTranslucent | Mode::LinesNoDepthWrite
+    )
+}
+
 /// The format's `renderStage` for a draw of `mode` in `layer` (of block
 /// entities with `block`), by its documented value
 /// (`melon_shaderpack::macros::RENDER_STAGES`); the sky's parts are set
 /// apart ([`sky_stage`]).
 pub(crate) fn render_stage(layer: RenderLayer, mode: Mode, block: bool) -> i32 {
     match (layer, mode) {
+        // `OUTLINE`, as Iris's lines.
+        (_, mode) if is_line(mode) => 14,
         (RenderLayer::Terrain, Mode::Solid) => 8,
         (RenderLayer::Terrain, _) => 10,
         (RenderLayer::Translucent, _) => 17,
@@ -213,6 +228,26 @@ mod tests {
         assert!(SLOTS.contains(&(crumbling, Mode::Crumbling, DrawKind::Models, false)));
     }
 
+    /// Lines (the block outline, the gizmos) through `gbuffers_line` as
+    /// `OUTLINE`, before the deferred passes; the hand's come over the
+    /// pack's image, and none casts a shadow.
+    #[test]
+    fn lines_take_gbuffers_line() {
+        use melon_shaderpack::macros::RENDER_STAGES;
+        let entities = RenderLayer::Entities;
+        for mode in [Mode::Lines, Mode::LinesTranslucent, Mode::LinesNoDepthWrite] {
+            assert_eq!(gbuffers(entities, mode, false), Some("gbuffers_line"));
+            assert_eq!(shadow(entities, mode, false), None);
+            assert!(SLOTS.contains(&(entities, mode, DrawKind::Lines, false)));
+        }
+        assert_eq!(gbuffers(RenderLayer::Hand, Mode::Lines, false), None);
+        let stage = render_stage(entities, Mode::LinesDepthBias, false);
+        assert_eq!(RENDER_STAGES[stage.wrapping_as::<usize>()], "OUTLINE");
+        assert!(!melon_shaderpack::optifine::programs::translucent(
+            "gbuffers_line"
+        ));
+    }
+
     /// Block entities draw through `gbuffers_block` (its translucent one
     /// after the deferred passes); other entities as before.
     #[test]
@@ -235,7 +270,7 @@ mod tests {
 }
 
 /// Every draw Melon makes in a pack's world: its layer, category and kind.
-pub(crate) const SLOTS: [(RenderLayer, Mode, DrawKind, bool); 34] = {
+pub(crate) const SLOTS: [(RenderLayer, Mode, DrawKind, bool); 38] = {
     use DrawKind as K;
     use Mode as M;
     use RenderLayer as L;
@@ -274,6 +309,11 @@ pub(crate) const SLOTS: [(RenderLayer, Mode, DrawKind, bool); 34] = {
         (L::Entities, M::Translucent, K::Models, true),
         (L::Entities, M::EntityTranslucent, K::Models, true),
         (L::Crumbling, M::Crumbling, K::Models, false),
+        // Every style of line, with the entities (`record_models`).
+        (L::Entities, M::Lines, K::Lines, false),
+        (L::Entities, M::LinesDepthBias, K::Lines, false),
+        (L::Entities, M::LinesTranslucent, K::Lines, false),
+        (L::Entities, M::LinesNoDepthWrite, K::Lines, false),
     ]
 };
 
@@ -445,6 +485,51 @@ fn particle_input(read: &[u32]) -> Input {
     (vec![binding], attributes)
 }
 
+/// A `LineSegment` an instance at binding 1, as `lines.vert` takes it: the
+/// attributes of `read`.
+fn line_input(read: &[u32]) -> Input {
+    use melon_world::mesh::LineSegment;
+    let offset = |at: usize| at.wrapping_as::<u32>();
+    let mut attributes: Vec<VertexAttribute> = [
+        (Format::Rgb32Sfloat, 0),
+        (
+            Format::Rgba8Unorm,
+            offset(std::mem::offset_of!(LineSegment, color)),
+        ),
+        (
+            Format::Rgb32Sfloat,
+            offset(std::mem::offset_of!(LineSegment, b)),
+        ),
+        (
+            Format::R16Uint,
+            offset(std::mem::offset_of!(LineSegment, width)),
+        ),
+        (
+            Format::R8Uint,
+            offset(std::mem::offset_of!(LineSegment, point)),
+        ),
+    ]
+    .into_iter()
+    .zip(0u32..)
+    .map(|((format, offset), location)| VertexAttribute {
+        location,
+        binding: 1,
+        format,
+        offset,
+    })
+    .collect();
+    attributes.retain(|a| read.contains(&a.location));
+    if attributes.is_empty() {
+        return (Vec::new(), Vec::new());
+    }
+    let binding = VertexBinding {
+        binding: 1,
+        stride: (std::mem::size_of::<LineSegment>()).wrapping_as::<u32>(),
+        rate: Rate::Instance,
+    };
+    (vec![binding], attributes)
+}
+
 /// Rain and snow as `weather.vert` takes them: the template's
 /// `WorldVertex`es at binding 0 (streak, texel, corner), a piece of two
 /// `WorldVertex`es an instance at binding 1 (place, size, light and fade;
@@ -529,6 +614,9 @@ fn vertex_input(kind: DrawKind, read: &[u32]) -> Input {
     }
     if kind == DrawKind::Weather {
         return weather_input(read);
+    }
+    if kind == DrawKind::Lines {
+        return line_input(read);
     }
     if !kind.vertex_input() {
         return (Vec::new(), Vec::new());

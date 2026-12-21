@@ -540,27 +540,7 @@ impl CommandTree {
                     argument.words
                 };
                 if count > last - i {
-                    // It reaches the end: checked as typed, but it keeps its
-                    // suggestions (`~ ~ ~`) even while incomplete.
-                    let error = argument.check(start, &command[start..]).err();
-                    let mut spans = spans.clone();
-                    spans.push(Span {
-                        range: start..command.len(),
-                        kind: if error.is_some() {
-                            SpanKind::Unparsed
-                        } else {
-                            SpanKind::Argument
-                        },
-                    });
-                    let typing = Completion {
-                        start,
-                        parent: node,
-                        spans,
-                        unparsed: error.is_some(),
-                        errors: error.into_iter().collect(),
-                        arguments: vec![argument.clone()],
-                        ..Completion::default()
-                    };
+                    let typing = Self::reaching_end(argument, node, start, command, &spans);
                     if !typing.unparsed {
                         return typing;
                     }
@@ -604,6 +584,36 @@ impl CommandTree {
                     ..Completion::default()
                 }
             });
+        }
+    }
+
+    /// `argument` at `start` of `node`'s children, reaching the end of `command`:
+    /// checked as typed, but it keeps its suggestions (`~ ~ ~`) even while incomplete.
+    fn reaching_end(
+        argument: &Argument,
+        node: usize,
+        start: usize,
+        command: &str,
+        spans: &[Span],
+    ) -> Completion {
+        let error = argument.check(start, &command[start..]).err();
+        let mut spans = spans.to_vec();
+        spans.push(Span {
+            range: start..command.len(),
+            kind: if error.is_some() {
+                SpanKind::Unparsed
+            } else {
+                SpanKind::Argument
+            },
+        });
+        Completion {
+            start,
+            parent: node,
+            spans,
+            unparsed: error.is_some(),
+            errors: error.into_iter().collect(),
+            arguments: vec![argument.clone()],
+            ..Completion::default()
         }
     }
 

@@ -243,6 +243,10 @@ impl<P: crate::Platform> Renderer<P> {
             scene_pass.begin(PassStart::Clear, &into);
             self.set_full_view(scene_pass.in_pass());
             self.draw_image(scene_pass.in_pass(), &set, flip);
+            // The pack's image: the lines it can't draw on top.
+            if flip && let Some(scene) = frame.scene {
+                self.record_hud_lines(scene_pass.in_pass(), scene);
+            }
             return scene_pass;
         }
         let split =

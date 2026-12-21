@@ -53,10 +53,13 @@ pub(crate) enum DrawKind {
     /// Rain and snow (`weather.vert`): the template's drop streaks, a
     /// column's piece per instance.
     Weather,
+    /// Lines and points (`lines.vert`): a `LineSegment` per instance,
+    /// widened on screen after the pack's own vertex stage.
+    Lines,
 }
 
 impl DrawKind {
-    pub(crate) const ALL: [Self; 9] = [
+    pub(crate) const ALL: [Self; 10] = [
         Self::Terrain,
         Self::TerrainMulti,
         Self::Blocks,
@@ -66,6 +69,7 @@ impl DrawKind {
         Self::Compact,
         Self::Particles,
         Self::Weather,
+        Self::Lines,
     ];
 
     pub(crate) fn name(self) -> &'static str {
@@ -79,6 +83,7 @@ impl DrawKind {
             Self::Compact => "compact",
             Self::Particles => "particles",
             Self::Weather => "weather",
+            Self::Lines => "lines",
         }
     }
 
@@ -86,7 +91,12 @@ impl DrawKind {
     pub(crate) fn vertex_input(self) -> bool {
         !matches!(
             self,
-            Self::Terrain | Self::TerrainMulti | Self::Compact | Self::Particles | Self::Weather
+            Self::Terrain
+                | Self::TerrainMulti
+                | Self::Compact
+                | Self::Particles
+                | Self::Weather
+                | Self::Lines
         )
     }
 }
@@ -272,11 +282,11 @@ void _m_block(uint id) {
     id = min(id, 255u);
     _m_a_mc_Entity = vec4(float(_m_frame.block_ids[id >> 2][id & 3u]), -1.0, 0.0, 0.0);
 }
-#ifdef _M_HAND
+#if defined(_M_HAND)
 void _m_finish() {
     gl_Position.z *= _M_HAND_DEPTH;
 }
-#else
+#elif !defined(_M_LINES)
 void _m_finish() {}
 #endif
 ";
@@ -585,6 +595,55 @@ void _m_init() {
 }
 ";
 
+/// `LineSegment`s, as `lines.vert` reads them (Iris's `gbuffers_line`):
+/// the pack sees the segment's end as the vertex and its direction as the
+/// normal (vanilla's line `Normal`); `_m_finish` then moves the corner
+/// sideways on screen by half the width, from the pack's own position.
+const LINES: &str = "\
+layout(location = 0) in vec3 _m_in_a;
+layout(location = 1) in vec4 _m_in_color;
+layout(location = 2) in vec3 _m_in_b;
+layout(location = 3) in uint _m_in_width;
+layout(location = 4) in uint _m_in_point;
+// Melon's globals (set 3) up to `screen`: the frame's size in pixels.
+layout(std140, set = 3, binding = 0) uniform _m_Globals {
+    vec4 before[7];
+    vec4 screen;
+} _m_globals_block;
+// Vanilla's `VIEW_SHRINK`, toward the eye pushed in `offset`.
+const float _m_VIEW_SHRINK = 1.0 - (1.0 / 256.0);
+const vec2 _m_CORNERS[4] = vec2[](vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0));
+void _m_init() {
+    uint corner = uint(gl_VertexIndex) & 3u;
+    vec3 eye = _m_pc.offset.xyz;
+    vec3 pos = corner < 2u ? _m_in_a : _m_in_b;
+    _m_Vertex = vec4(eye + (pos - eye) * _m_VIEW_SHRINK, 1.0);
+    _m_state(_m_pc.view_proj, vec2(240.0));
+    _m_Color = vec4(_m_in_color.rgb, _m_in_color.a * _m_pc.ambient.a);
+    _m_MultiTexCoord0 = vec4(0.5, 0.5, 0.0, 1.0);
+    vec3 along = _m_in_b - _m_in_a;
+    _m_Normal = _m_in_point == 0u && dot(along, along) > 1e-20 ? normalize(along) : vec3(0.0, 0.0, 1.0);
+    _m_a_mc_midTexCoord = vec4(0.5, 0.5, 0.0, 1.0);
+}
+void _m_finish() {
+    uint corner = uint(gl_VertexIndex) & 3u;
+    mat4 mvp = _m_ProjectionMatrix * _m_ModelViewMatrix;
+    vec4 clip = mvp * _m_Vertex;
+    vec2 half_width = vec2(float(_m_in_width) / 16.0) / _m_globals_block.screen.xy;
+    vec2 offset;
+    if (_m_in_point != 0u) {
+        offset = _m_CORNERS[corner] * half_width;
+    } else {
+        vec4 along = mvp * vec4(normalize(_m_in_b - _m_in_a), 0.0);
+        vec2 screen = (along.xy * clip.w - clip.xy * along.w) * _m_globals_block.screen.xy;
+        vec2 dir = dot(screen, screen) > 1.0e-20 ? normalize(screen) : vec2(1.0, 0.0);
+        float side = corner == 0u || corner == 3u ? 1.0 : -1.0;
+        offset = vec2(-dir.y, dir.x) * half_width * side;
+    }
+    gl_Position.xy += offset * gl_Position.w;
+}
+";
+
 /// The names `translucent_quad.glsl` declares or expects, which get `_m_`.
 const COMPACT_NAMES: [&str; 13] = [
     "BLOCK_BASE",
@@ -634,7 +693,8 @@ layout(constant_id = 1) const bool _m_shadow = false;
 void _m_init() {
     _m_fog();
     _m_draw();
-    vec3 by = _m_pc.offset.xyz;
+    // A line's `offset` is the eye, not a translation (`LINES`).
+    vec3 by = _m_d_renderStage == 14 ? vec3(0.0) : _m_pc.offset.xyz;
     mat4 model_view = _m_pc.view_proj * mat4(1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, by, 1.0);
     if (_m_shadow) {
         _m_ModelViewMatrix = model_view;
@@ -663,6 +723,7 @@ fn vertex_prelude(kind: DrawKind) -> String {
         | DrawKind::Compact
         | DrawKind::Particles
         | DrawKind::Weather => "",
+        DrawKind::Lines => "#define _M_LINES\n",
         DrawKind::TerrainMulti | DrawKind::BlocksMulti => "#define _M_MULTI\n",
         DrawKind::Models => "#define _M_MODELS\n",
         DrawKind::Hand => "#define _M_MODELS\n#define _M_HAND\n",
@@ -678,6 +739,7 @@ fn vertex_prelude(kind: DrawKind) -> String {
         }
         DrawKind::Particles => PARTICLES.to_owned(),
         DrawKind::Weather => WEATHER.to_owned(),
+        DrawKind::Lines => LINES.to_owned(),
         _ if kind.vertex_input() => VERTICES.to_owned(),
         _ => TERRAIN.to_owned(),
     };

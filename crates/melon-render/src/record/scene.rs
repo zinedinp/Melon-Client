@@ -325,9 +325,38 @@ impl<P: crate::Platform> Renderer<P> {
                 self.draw_lines(ip, scene, world, (view_proj, fog), style);
             }
         }
+        // A pack's passes draw no blob shadows, whose layer has the
+        // blended lines (the block outline): they come with the entities,
+        // through `gbuffers_line` before the deferred passes.
+        if layer == RenderLayer::Entities && self.pack_drawing() {
+            for style in [
+                LineStyle::Translucent,
+                LineStyle::TranslucentAfterTerrain,
+                LineStyle::TranslucentNoDepthWrite,
+            ] {
+                self.draw_lines(ip, scene, world, (view_proj, fog), style);
+            }
+        }
         if layer == RenderLayer::Hand {
             self.draw_lines(ip, scene, world, (view_proj, fog), LineStyle::Hud);
         }
+    }
+
+    /// `render3dHud`'s lines (the F3 crosshair) over a shader pack's image:
+    /// the pack has no program for lines, so vanilla's pipeline draws them
+    /// on the depth cleared with the image, as after the hand.
+    pub(crate) fn record_hud_lines(&self, ip: &mut crate::PassOf<'_, '_, P>, scene: &SceneFrame) {
+        let Some(world) = &scene.world else { return };
+        self.recording.forget_all();
+        self.recording.layer.set(RenderLayer::Hand);
+        let view_proj = self.world_view_projection(world, RenderLayer::Hand);
+        self.draw_lines(
+            ip,
+            scene,
+            world,
+            (view_proj, FogInput::None),
+            LineStyle::Hud,
+        );
     }
 
     /// A model's light: its own or the eye's colour, its alpha, overlay
@@ -784,6 +813,7 @@ impl<P: crate::Platform> Renderer<P> {
         use crate::pack::prelude::DrawKind;
         let kind = match self.recording.layer.get() {
             _ if mode == Mode::Weather => DrawKind::Weather,
+            _ if crate::pack::geometry::is_line(mode) => DrawKind::Lines,
             RenderLayer::Hand => DrawKind::Hand,
             RenderLayer::Terrain | RenderLayer::Translucent => DrawKind::Blocks,
             _ => DrawKind::Models,
