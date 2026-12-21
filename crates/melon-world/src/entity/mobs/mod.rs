@@ -160,6 +160,9 @@ pub enum ModelId {
     HappyGhastBaby,
     HappyGhastHarness,
     HappyGhastBabyHarness,
+    /// `HAPPY_GHAST_ROPES`: the body grown by a fifth of a pixel.
+    HappyGhastRopes,
+    HappyGhastBabyRopes,
     Squid,
     SquidBaby,
     Cod,
@@ -287,7 +290,7 @@ pub enum ArmorStyle {
 }
 
 impl ModelId {
-    pub const ALL: [Self; 191] = {
+    pub const ALL: [Self; 193] = {
         use ArmorSlot::{Chest, Feet, Head, Legs};
         use ArmorStyle::{Humanoid, Piglin, ZombieVillager};
         [
@@ -482,6 +485,8 @@ impl ModelId {
             Self::WardenBioluminescent,
             Self::WardenPulsatingSpots,
             Self::Parched,
+            Self::HappyGhastRopes,
+            Self::HappyGhastBabyRopes,
         ]
     };
 
@@ -578,6 +583,8 @@ impl ModelId {
             Self::HappyGhastBaby => 55,
             Self::HappyGhastHarness => 56,
             Self::HappyGhastBabyHarness => 57,
+            Self::HappyGhastRopes => 191,
+            Self::HappyGhastBabyRopes => 192,
             Self::Squid => 58,
             Self::SquidBaby => 59,
             Self::Cod => 60,
@@ -783,8 +790,10 @@ impl ModelId {
             Self::Blaze => blaze::layer(),
             Self::SnowGolem => snow_golem::layer(),
             Self::Ghast => ghast::layer(),
-            Self::HappyGhast => ghast::happy(false),
-            Self::HappyGhastBaby => ghast::happy(true),
+            Self::HappyGhast => ghast::happy(false, 0.0),
+            Self::HappyGhastBaby => ghast::happy(true, 0.0),
+            Self::HappyGhastRopes => ghast::happy(false, 0.2),
+            Self::HappyGhastBabyRopes => ghast::happy(true, 0.2),
             Self::HappyGhastHarness => ghast::harness(false),
             Self::HappyGhastBabyHarness => ghast::harness(true),
             Self::Squid => squid::layer(false),
@@ -1037,7 +1046,7 @@ impl Rig {
             M::Blaze => Self::Blaze(blaze::BlazeParts::find(model)),
             M::SnowGolem => Self::SnowGolem(snow_golem::SnowGolemParts::find(model)),
             M::Ghast => Self::Ghast(ghast::GhastParts::find(model)),
-            M::HappyGhast | M::HappyGhastBaby => {
+            M::HappyGhast | M::HappyGhastBaby | M::HappyGhastRopes | M::HappyGhastBabyRopes => {
                 Self::HappyGhast(ghast::HappyGhastParts::find(model))
             }
             M::Squid | M::SquidBaby => Self::Squid(squid::SquidParts::find(model)),

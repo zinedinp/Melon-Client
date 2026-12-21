@@ -132,6 +132,8 @@ pub enum Action {
     ToggleSpectatorShaderEffects,
     Screenshot,
     TogglePerspective,
+    /// `keySpectatorOutlines`: held, a spectator sees every player glow.
+    SpectatorOutlines,
     SaveHotbar,
     LoadHotbar,
     /// `keyQuickActions`: the server's quick actions dialog.
@@ -175,6 +177,7 @@ impl Action {
         Self::ToggleSpectatorShaderEffects,
         Self::Screenshot,
         Self::TogglePerspective,
+        Self::SpectatorOutlines,
         Self::SaveHotbar,
         Self::LoadHotbar,
         Self::QuickActions,
@@ -217,6 +220,7 @@ impl Action {
             Self::ToggleSpectatorShaderEffects => "key.toggleSpectatorShaderEffects",
             Self::Screenshot => "key.screenshot",
             Self::TogglePerspective => "key.togglePerspective",
+            Self::SpectatorOutlines => "key.spectatorOutlines",
             Self::SaveHotbar => "key.saveToolbarActivator",
             Self::LoadHotbar => "key.loadToolbarActivator",
             Self::QuickActions => "key.quickActions",
@@ -225,7 +229,7 @@ impl Action {
         }
     }
 
-    /// `KeyMapping.Category` translation key (`key.category.<id>`).
+    /// `KeyMapping.Category` translation key (`key.category.minecraft.<id>`).
     #[must_use]
     pub fn category_key(self) -> &'static str {
         match self {
@@ -235,18 +239,18 @@ impl Action {
             | Self::Right
             | Self::Jump
             | Self::Sneak
-            | Self::Sprint => "key.category.movement",
+            | Self::Sprint => "key.category.minecraft.movement",
             Self::ToggleGui
             | Self::ToggleSpectatorShaderEffects
             | Self::Screenshot
             | Self::TogglePerspective
             | Self::QuickActions
             | Self::LookToggle
-            | Self::LookDetails => "key.category.misc",
+            | Self::LookDetails => "key.category.minecraft.misc",
             Self::Chat | Self::PlayerList | Self::Command | Self::Friends | Self::OtherPlayers => {
-                "key.category.multiplayer"
+                "key.category.minecraft.multiplayer"
             }
-            Self::Attack | Self::Use | Self::PickItem => "key.category.gameplay",
+            Self::Attack | Self::Use | Self::PickItem => "key.category.minecraft.gameplay",
             Self::Inventory
             | Self::SwapOffhand
             | Self::Drop
@@ -258,8 +262,9 @@ impl Action {
             | Self::Hotbar6
             | Self::Hotbar7
             | Self::Hotbar8
-            | Self::Hotbar9 => "key.category.inventory",
-            Self::SaveHotbar | Self::LoadHotbar => "key.category.creative",
+            | Self::Hotbar9 => "key.category.minecraft.inventory",
+            Self::SaveHotbar | Self::LoadHotbar => "key.category.minecraft.creative",
+            Self::SpectatorOutlines => "key.category.minecraft.spectator",
         }
     }
 
@@ -306,7 +311,7 @@ impl Action {
             Self::LoadHotbar => "key.keyboard.x",
             Self::QuickActions => "key.keyboard.g",
             Self::LookToggle => "key.keyboard.keypad.1",
-            Self::LookDetails => UNKNOWN,
+            Self::SpectatorOutlines | Self::LookDetails => UNKNOWN,
         }
     }
 
@@ -349,12 +354,13 @@ impl Action {
 
 /// `KeyMapping.Category.SORT_ORDER` for the categories Melon lists.
 pub const CATEGORY_ORDER: &[&str] = &[
-    "key.category.movement",
-    "key.category.misc",
-    "key.category.multiplayer",
-    "key.category.gameplay",
-    "key.category.inventory",
-    "key.category.creative",
+    "key.category.minecraft.movement",
+    "key.category.minecraft.misc",
+    "key.category.minecraft.multiplayer",
+    "key.category.minecraft.gameplay",
+    "key.category.minecraft.inventory",
+    "key.category.minecraft.creative",
+    "key.category.minecraft.spectator",
 ];
 
 /// Every action's current bind.

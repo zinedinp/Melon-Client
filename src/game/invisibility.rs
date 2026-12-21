@@ -82,8 +82,17 @@ impl InWorld {
         BodyLook::of(
             true,
             self.invisible_to_viewer(&self.score_holder(entity)),
-            entity.appearance.glowing(),
+            self.appears_glowing(entity),
         )
+    }
+
+    /// `Minecraft.shouldEntityAppearGlowing`: glowing, or a player while a spectator holds
+    /// `keySpectatorOutlines`.
+    pub(super) fn appears_glowing(&self, entity: &ClientEntity) -> bool {
+        entity.appearance.glowing()
+            || (entity.kind == EntityKind::Player
+                && self.game_mode.current.is_spectator()
+                && self.keys.flags.on(super::keys::KeyFlag::SpectatorOutlines))
     }
 
     /// How the local player's own body is drawn, in third person and in the inventory.

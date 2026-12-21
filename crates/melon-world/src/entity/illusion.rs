@@ -78,8 +78,16 @@ mod tests {
         let mut random = JavaRandom::new(1);
         assert!(illusion.tick((1, 10), 5, &mut random), "hurtTime 1");
         let spread = illusion.to;
-        assert!(spread.iter().all(|o| o.x.abs() <= 3.0 && (0.0..=1.0).contains(&o.y)));
-        assert_eq!(illusion.offsets(0.0)[0], DVec3::ZERO, "still at the old places");
+        assert!(
+            spread
+                .iter()
+                .all(|o| o.x.abs() <= 3.0 && (0.0..=1.0).contains(&o.y))
+        );
+        assert_eq!(
+            illusion.offsets(0.0)[0],
+            DVec3::ZERO,
+            "still at the old places"
+        );
         assert!(!illusion.tick((9, 10), 6, &mut random));
         assert_eq!(illusion.offsets(0.0), spread, "on its way home");
         assert_eq!(illusion.to, [DVec3::ZERO; IMAGES]);

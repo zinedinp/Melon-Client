@@ -542,6 +542,47 @@ impl InWorld {
         spectator
     }
 
+    /// [`Self::submit_other`], or for an invisible illusioner once at each of its images,
+    /// wobbling (`IllusionerRenderer.submit`).
+    fn submit_images(
+        (meshes, level): (&mut EntityMeshes, &melon_world::level::Level),
+        renderer: &mut ActiveRenderer,
+        assets: &WorldResources,
+        (entity, beam, body): (&ClientEntity, Option<Beam>, BodyLook),
+        (placed, frame): (Placed, EntityFrame<'_>),
+        out: &mut Vec<EntityDraw>,
+    ) {
+        let Some(offsets) = entity.illusion_offsets(frame.partial) else {
+            let shown = (entity, beam, body);
+            Self::submit_other(
+                (meshes, level),
+                renderer,
+                assets,
+                shown,
+                (placed, frame),
+                out,
+            );
+            return;
+        };
+        let age = entity.age_in_ticks(frame.partial);
+        for (i, offset) in offsets.into_iter().enumerate() {
+            let image = out.len();
+            let shown = (entity, beam, body);
+            Self::submit_other(
+                (meshes, level),
+                renderer,
+                assets,
+                shown,
+                (placed, frame),
+                out,
+            );
+            let shift = (offset + illusion::wobble(i, age)).as_vec3();
+            for draw in &mut out[image..] {
+                draw.model = Mat4::from_translation(shift) * draw.model;
+            }
+        }
+    }
+
     /// A mob, sprite, block, item or minecart, with what it carries.
     fn submit_other(
         (meshes, level): (&mut EntityMeshes, &melon_world::level::Level),
@@ -736,35 +777,14 @@ impl InWorld {
             } else {
                 let beam = self.crystal_beam(entity, partial);
                 let body = self.body_look(entity);
-                match entity.illusion_offsets(partial) {
-                    // `IllusionerRenderer.submit`: one body at each image, wobbling.
-                    Some(offsets) => {
-                        let age = entity.age_in_ticks(partial);
-                        for (i, offset) in offsets.into_iter().enumerate() {
-                            let image = out.len();
-                            Self::submit_other(
-                                (&mut self.entity_meshes, &self.level),
-                                renderer,
-                                assets,
-                                (entity, beam, body),
-                                (placed, frame),
-                                out,
-                            );
-                            let shift = (offset + illusion::wobble(i, age)).as_vec3();
-                            for draw in &mut out[image..] {
-                                draw.model = Mat4::from_translation(shift) * draw.model;
-                            }
-                        }
-                    }
-                    None => Self::submit_other(
-                        (&mut self.entity_meshes, &self.level),
-                        renderer,
-                        assets,
-                        (entity, beam, body),
-                        (placed, frame),
-                        out,
-                    ),
-                }
+                Self::submit_images(
+                    (&mut self.entity_meshes, &self.level),
+                    renderer,
+                    assets,
+                    (entity, beam, body),
+                    (placed, frame),
+                    out,
+                );
             }
             // `EntityRenderDispatcher.submit`: the fire after the entity,
             // at its light (block light 15 while it burns).
@@ -1005,7 +1025,7 @@ impl InWorld {
         &self,
         entity: &melon_world::entity::tracker::ClientEntity,
     ) -> Option<[u8; 3]> {
-        if !entity.appearance.glowing() {
+        if !self.appears_glowing(entity) {
             return None;
         }
         // The UUID as text on the stack: no string a frame per glowing entity.

@@ -4,10 +4,12 @@ use super::{ClientEntity, EntityKind, LayerSpec, ModelId as M};
 use crate::entity::appearance::AppearanceFlag;
 use crate::entity::living::LivingRenderState;
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
+use crate::entity::wire::EquipmentSlot;
 use crate::model_part::{Cube, Pose};
 use melon_core::math::angle;
 use melon_core::util::random::JavaRandom;
 use miraculix::cast::Cast;
+use pumpkin_data::tag::{self, Taggable};
 
 /// `MeshTransformer.scaling(4.5)`.
 pub(crate) const SCALE: f32 = 4.5;
@@ -98,29 +100,25 @@ const HAPPY_TENTACLES: [(f32, f32, f32); TENTACLES] = [
     (6.25, 5.0, 5.0),
 ];
 
-/// `HappyGhastModel.createBodyLayer`.
-pub(crate) fn happy(baby: bool) -> LayerDefinition {
+/// `HappyGhastModel.createBodyLayer`, every cube grown by `grow`.
+pub(crate) fn happy(baby: bool, grow: f32) -> LayerDefinition {
     let mut root = PartDefinition::root();
     let body = root.add_or_replace_child(
         "body",
-        vec![Cube::new(
-            (0.0, 0.0),
-            (-8.0, -8.0, -8.0),
-            (16.0, 16.0, 16.0),
-        )],
+        vec![Cube::new((0.0, 0.0), (-8.0, -8.0, -8.0), (16.0, 16.0, 16.0)).grown(grow)],
         Pose::offset(0.0, 16.0, 0.0),
     );
     if baby {
         body.add_or_replace_child(
             "inner_body",
-            vec![Cube::new((0.0, 32.0), (-8.0, -16.0, -8.0), (16.0, 16.0, 16.0)).grown(-0.5)],
+            vec![Cube::new((0.0, 32.0), (-8.0, -16.0, -8.0), (16.0, 16.0, 16.0)).grown(grow - 0.5)],
             Pose::offset(0.0, 8.0, 0.0),
         );
     }
     for (i, (x, z, length)) in HAPPY_TENTACLES.into_iter().enumerate() {
         body.add_or_replace_child(
             tentacle_name(i),
-            vec![Cube::new((0.0, 0.0), (-1.0, 0.0, -1.0), (2.0, length, 2.0))],
+            vec![Cube::new((0.0, 0.0), (-1.0, 0.0, -1.0), (2.0, length, 2.0)).grown(grow)],
             Pose::offset(x, 7.0, z),
         );
     }
@@ -255,11 +253,29 @@ pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
                 "minecraft:entity/ghast/ghast"
             },
         )),
-        EntityKind::HappyGhast => out.push(LayerSpec::aged(
-            baby,
-            (M::HappyGhast, "minecraft:entity/ghast/happy_ghast"),
-            (M::HappyGhastBaby, "minecraft:entity/ghast/happy_ghast_baby"),
-        )),
+        EntityKind::HappyGhast => {
+            out.push(LayerSpec::aged(
+                baby,
+                (M::HappyGhast, "minecraft:entity/ghast/happy_ghast"),
+                (M::HappyGhastBaby, "minecraft:entity/ghast/happy_ghast_baby"),
+            ));
+            // `RopesLayer`: under a harness while it holds a lead.
+            let body = entity.equipment.get(EquipmentSlot::Body);
+            if a.flags.on(AppearanceFlag::GhastLeashHolder)
+                && body.item.has_tag(&tag::Item::MINECRAFT_HARNESSES)
+            {
+                let model = if baby {
+                    M::HappyGhastBabyRopes
+                } else {
+                    M::HappyGhastRopes
+                };
+                out.push(
+                    LayerSpec::plain(model, "minecraft:entity/ghast/happy_ghast_ropes")
+                        .with_overlay(0.0)
+                        .shown_when_invisible(),
+                );
+            }
+        }
         _ => {}
     }
 }
@@ -296,7 +312,7 @@ mod tests {
 
     #[test]
     fn a_harness_squeezes_the_body_and_riders_lower_the_goggles() {
-        let model = Model::bake(&happy(false));
+        let model = Model::bake(&happy(false, 0.0));
         let parts = HappyGhastParts::find(&model);
         let mut pose = model.initial_pose();
         let state = LivingRenderState::default();

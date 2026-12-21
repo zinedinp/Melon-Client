@@ -28,6 +28,8 @@ melon_core::bits! {
         PickItem,
         /// The look panel's details key.
         LookDetails,
+        /// `keySpectatorOutlines` held.
+        SpectatorOutlines,
     }
 }
 
@@ -158,6 +160,7 @@ impl Keys {
             Action::Use => KeyFlag::UseItem,
             Action::PickItem => KeyFlag::PickItem,
             Action::LookDetails => KeyFlag::LookDetails,
+            Action::SpectatorOutlines => KeyFlag::SpectatorOutlines,
             _ => return,
         };
         self.flags.set(flag, pressed);
@@ -205,6 +208,7 @@ impl Keys {
         self.flags.set(KeyFlag::PickItem, false);
         self.flags.set(KeyFlag::PlayerList, false);
         self.flags.set(KeyFlag::LookDetails, false);
+        self.flags.set(KeyFlag::SpectatorOutlines, false);
     }
 }
 

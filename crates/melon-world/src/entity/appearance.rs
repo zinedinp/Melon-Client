@@ -133,6 +133,8 @@ melon_core::bits! {
         CreakingCanMove,
         /// `HappyGhast.STAYS_STILL`.
         GhastStaysStill,
+        /// `HappyGhast.IS_LEASH_HOLDER`: it holds a lead, its ropes hang down.
+        GhastLeashHolder,
         /// `Entity.DATA_CUSTOM_NAME_VISIBLE`: the name hangs over it.
         NameVisible,
     }
@@ -744,6 +746,9 @@ impl Appearance {
             }
             K::HappyGhast if i == index(happy_ghast::STAYS_STILL) => {
                 self.read_flag(F::GhastStaysStill, value);
+            }
+            K::HappyGhast if i == index(happy_ghast::IS_LEASH_HOLDER) => {
+                self.read_flag(F::GhastLeashHolder, value);
             }
             K::Strider if i == index(strider::DATA_BOOST_TIME) => {
                 self.boost_time = value.int().unwrap_or(self.boost_time);
