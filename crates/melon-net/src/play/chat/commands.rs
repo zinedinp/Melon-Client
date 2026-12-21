@@ -482,10 +482,21 @@ impl CommandTree {
     #[must_use]
     pub fn complete(&self, command: &str) -> Completion {
         let words = split_words(command);
+        self.complete_from(command, &words, self.root, 0, Vec::new())
+    }
+
+    /// `complete` from word `i` at `node`. Like Brigadier's `parseNodes` it tries
+    /// every argument that parses and keeps one that reads to the end, so a name
+    /// (`tp <destination>`) does not hide `tp <targets> <location>`.
+    fn complete_from(
+        &self,
+        command: &str,
+        words: &[(usize, &str)],
+        mut node: usize,
+        mut i: usize,
+        mut spans: Vec<Span>,
+    ) -> Completion {
         let last = words.len() - 1;
-        let mut node = self.root;
-        let mut spans: Vec<Span> = Vec::new();
-        let mut i = 0;
         loop {
             // A redirect (`execute ... run`) starts a new context: only the last
             // one's arguments are coloured (`formatText`'s `getLastChild`).
@@ -515,7 +526,10 @@ impl CommandTree {
             }
             // Each argument in turn, as Brigadier's `parseNodes` tries them.
             let mut errors = Vec::new();
-            let mut parsed = None;
+            // A branch that read on beats an argument that failed on the rest
+            // (`parseNodes` keeps only the parsed ones as potentials).
+            let mut fallback = None;
+            let mut short = None;
             for &c in children {
                 let NodeKind::Argument(argument) = &self.nodes[c].kind else {
                     continue;
@@ -526,48 +540,70 @@ impl CommandTree {
                     argument.words
                 };
                 if count > last - i {
+                    // It reaches the end: checked as typed, but it keeps its
+                    // suggestions (`~ ~ ~`) even while incomplete.
+                    let error = argument.check(start, &command[start..]).err();
+                    let mut spans = spans.clone();
                     spans.push(Span {
                         range: start..command.len(),
-                        kind: SpanKind::Argument,
+                        kind: if error.is_some() {
+                            SpanKind::Unparsed
+                        } else {
+                            SpanKind::Argument
+                        },
                     });
-                    return Completion {
+                    let typing = Completion {
                         start,
                         parent: node,
                         spans,
+                        unparsed: error.is_some(),
+                        errors: error.into_iter().collect(),
                         arguments: vec![argument.clone()],
                         ..Completion::default()
                     };
+                    if !typing.unparsed {
+                        return typing;
+                    }
+                    short.get_or_insert(typing);
+                    continue;
                 }
                 let (end_start, end_word) = words[i + count - 1];
                 let end = end_start + end_word.len();
-                match argument.check(start, &command[start..end]) {
-                    Ok(()) => {
-                        parsed = Some((c, count, end));
-                        break;
-                    }
-                    Err(error) => errors.push(error),
+                if let Err(error) = argument.check(start, &command[start..end]) {
+                    errors.push(error);
+                    continue;
+                }
+                let mut branch = spans.clone();
+                branch.push(Span {
+                    range: start..end,
+                    kind: SpanKind::Argument,
+                });
+                let rest = self.complete_from(command, words, c, i + count, branch);
+                if !rest.unparsed {
+                    return rest;
+                }
+                // Brigadier's sort: the first potential without exceptions.
+                if fallback
+                    .as_ref()
+                    .is_none_or(|f: &Completion| !f.errors.is_empty() && rest.errors.is_empty())
+                {
+                    fallback = Some(rest);
                 }
             }
-            let Some((c, count, end)) = parsed else {
+            return fallback.or(short).unwrap_or_else(|| {
                 spans.push(Span {
                     range: start..command.len(),
                     kind: SpanKind::Unparsed,
                 });
-                return Completion {
+                Completion {
                     start,
                     parent: node,
                     spans,
                     unparsed: true,
                     errors,
                     ..Completion::default()
-                };
-            };
-            spans.push(Span {
-                range: start..end,
-                kind: SpanKind::Argument,
+                }
             });
-            node = c;
-            i += count;
         }
     }
 
@@ -615,36 +651,48 @@ impl CommandTree {
     /// The node the whole of `command` parses to, through `restricted` ones too or not.
     fn end_node(&self, command: &str, restricted: bool) -> Option<usize> {
         let words = split_words(command);
+        self.end_node_from(command, &words, self.root, 0, restricted)
+    }
+
+    /// `end_node` from word `i` at `node`, trying every argument that parses.
+    fn end_node_from(
+        &self,
+        command: &str,
+        words: &[(usize, &str)],
+        node: usize,
+        i: usize,
+        restricted: bool,
+    ) -> Option<usize> {
+        let Some(&(start, word)) = words.get(i) else {
+            return Some(node);
+        };
         let usable = |&c: &usize| restricted || !self.nodes[c].restricted;
-        let mut node = self.root;
-        let mut i = 0;
-        while let Some(&(start, word)) = words.get(i) {
-            let children = self.children(node);
-            // `getRelevantNodes`: a literal that fits leaves the arguments out.
-            let literal = children.iter().copied().find(
-                |&c| matches!(&self.nodes[c].kind, NodeKind::Literal(name) if **name == *word),
-            );
-            let (next, count) = if let Some(c) = literal {
-                (Some(c).filter(usable)?, 1)
-            } else {
-                children.iter().copied().filter(usable).find_map(|c| {
-                    let NodeKind::Argument(argument) = &self.nodes[c].kind else {
-                        return None;
-                    };
-                    let count = if argument.greedy {
-                        words.len() - i
-                    } else {
-                        argument.words
-                    };
-                    let &(last, end) = words.get(i + count - 1)?;
-                    let text = &command[start..last + end.len()];
-                    (!text.is_empty() && argument.check(start, text).is_ok()).then_some((c, count))
-                })?
-            };
-            node = next;
-            i += count;
+        let children = self.children(node);
+        // `getRelevantNodes`: a literal that fits leaves the arguments out.
+        let literal = children
+            .iter()
+            .copied()
+            .find(|&c| matches!(&self.nodes[c].kind, NodeKind::Literal(name) if **name == *word));
+        if let Some(c) = literal {
+            let c = Some(c).filter(usable)?;
+            return self.end_node_from(command, words, c, i + 1, restricted);
         }
-        Some(node)
+        children.iter().copied().filter(usable).find_map(|c| {
+            let NodeKind::Argument(argument) = &self.nodes[c].kind else {
+                return None;
+            };
+            let count = if argument.greedy {
+                words.len() - i
+            } else {
+                argument.words
+            };
+            let &(last, end) = words.get(i + count - 1)?;
+            let text = &command[start..last + end.len()];
+            if text.is_empty() || argument.check(start, text).is_err() {
+                return None;
+            }
+            self.end_node_from(command, words, c, i + count, restricted)
+        })
     }
 
     /// Where Brigadier stops reading `command` (no slash), in bytes, if something is
@@ -958,6 +1006,55 @@ mod tests {
         node(&mut buf, 2 | 4, &[], Some("count"), Some(arg::INTEGER));
         write_var_int(&mut buf, 0).unwrap();
         CommandTree::decode(&buf).unwrap()
+    }
+
+    /// `tp <location>`, `tp <destination>`, `tp <targets> <location> [<rotation>]`
+    /// and `tp <targets> <destination>`.
+    fn teleport_tree() -> CommandTree {
+        let mut buf = Vec::new();
+        write_var_int(&mut buf, 8).unwrap();
+        node(&mut buf, 0, &[1], None, None);
+        node(&mut buf, 1, &[2, 3, 4], Some("tp"), None);
+        let x = 2 | EXECUTABLE;
+        node(&mut buf, x, &[], Some("location"), Some(arg::VEC3));
+        node(&mut buf, x, &[], Some("destination"), Some(arg::ENTITY));
+        buf.push(1);
+        node(&mut buf, 2, &[5, 7], Some("targets"), Some(arg::ENTITY));
+        buf.push(0);
+        node(&mut buf, x, &[6], Some("location"), Some(arg::VEC3));
+        node(&mut buf, x, &[], Some("rotation"), Some(arg::ROTATION));
+        node(&mut buf, x, &[], Some("destination"), Some(arg::ENTITY));
+        buf.push(1);
+        write_var_int(&mut buf, 0).unwrap();
+        CommandTree::decode(&buf).unwrap()
+    }
+
+    #[test]
+    fn an_argument_that_parses_gives_way_to_one_that_reads_on() {
+        let tree = teleport_tree();
+        for command in [
+            "tp @s 1.50 64.00 -3.25 90.00 0.00",
+            "tp @s 1 2 3",
+            "tp 1 2 3",
+        ] {
+            assert!(!tree.complete(command).unparsed, "{command}");
+            assert_eq!(tree.verify(command), CommandCheck::NoIssues, "{command}");
+        }
+        assert!(tree.complete("tp @s 1 2 3 4 5 6").unparsed);
+        // Half-typed coordinates: `@s` reads as a destination and the rest is red,
+        // without an exception to show, as in vanilla.
+        let half = tree.complete("tp @s 1 2");
+        assert_eq!(
+            kinds(&half)[1..],
+            [(3..5, SpanKind::Argument), (6..9, SpanKind::Unparsed)]
+        );
+        assert_eq!(half.errors, []);
+        assert!(!tree.complete("tp 1 2").unparsed);
+        assert!(tree.complete("tp @s 1 x 3").unparsed);
+        // `x` is no coordinate, so the name before it is a target.
+        let after_name = tree.complete("tp Steve 1");
+        assert_eq!((after_name.start, after_name.unparsed), (9, false));
+        assert_eq!(tree.verify("tp @s @p @a"), CommandCheck::ParseErrors);
     }
 
     #[test]
