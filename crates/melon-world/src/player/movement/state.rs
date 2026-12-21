@@ -244,6 +244,7 @@ mod tests {
 
     const DODGE: MoveInput = MoveInput {
         forward: 0.0,
+        backward: false,
         strafe: 1.0,
         jump: false,
         sprint: false,

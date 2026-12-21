@@ -111,9 +111,16 @@ impl RideBody {
 
 /// Movement keys for one tick, gathered by the caller from window events.
 #[derive(Default, Clone, Copy)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "vanilla's Input keys, one each"
+)]
 pub struct MoveInput {
     /// `+1` forward, `-1` back.
     pub forward: f32,
+    /// `Input.backward()`: the back key is held, even with forward
+    /// cancelling it out.
+    pub backward: bool,
     /// `+1` right, `-1` left.
     pub strafe: f32,
     pub jump: bool,
@@ -814,10 +821,7 @@ impl PlayerState {
         let forward_impulse = input.forward > 1.0e-5;
         let slowed_by_item = self.item_use.is_some_and(|item_use| !item_use.can_sprint);
         let passenger = self.flags.on(PlayerFlag::Riding);
-        if self.flags.on(PlayerFlag::HadSneak)
-            || (slowed_by_item && !passenger)
-            || input.forward < 0.0
-        {
+        if self.flags.on(PlayerFlag::HadSneak) || (slowed_by_item && !passenger) || input.backward {
             self.sprint_trigger_ticks = 0;
         }
 
@@ -1173,6 +1177,22 @@ mod tests {
         let step = (sprinter.feet.z - 0.5).abs();
         assert!((step - (0.2 + 0.098)).abs() < 1e-6, "{step}");
         assert!(((walker.feet.z - 0.5).abs() - 0.098).abs() < 1e-6);
+    }
+
+    #[test]
+    fn holding_back_with_forward_between_taps_spoils_the_double_tap() {
+        let level = flat_world(false);
+        for (backward, sprints) in [(false, true), (true, false)] {
+            let mut player = PlayerState::new(DVec3::new(0.5, 64.0, 0.5));
+            let both = MoveInput {
+                backward,
+                ..MoveInput::default()
+            };
+            for input in [forward(false), MoveInput::default(), both, forward(false)] {
+                player.tick(input, &level, 20, SPRINT_WINDOW_DEFAULT);
+            }
+            assert_eq!(player.sprinting(), sprints, "back held {backward}");
+        }
     }
 
     #[test]

@@ -29,7 +29,8 @@ use miraculix::cast::Cast;
 
 impl PlayerState {
     /// One game tick. Does nothing while the chunk under the player hasn't
-    /// arrived.
+    /// arrived: `TransientEntitySectionManager` ticks only entities in
+    /// loaded chunks.
     pub fn tick(&mut self, input: MoveInput, level: &Level, food: i32, sprint_window: u32) {
         // `Player.isImmobile`.
         let input = if self.bed.is_some() {

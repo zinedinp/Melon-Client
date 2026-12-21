@@ -63,6 +63,8 @@ impl Keys {
     pub fn movement(&self) -> MoveInput {
         let or_pad = |keys: f32, pad: f32| if keys == 0.0 { pad } else { keys };
         let [strafe, forward] = self.pad_move;
+        let back_key = self.flags.on(KeyFlag::Back);
+        let pad_forward = !(self.flags.on(KeyFlag::Forward) || back_key);
         MoveInput {
             forward: or_pad(
                 impulse(
@@ -71,6 +73,7 @@ impl Keys {
                 ),
                 forward,
             ),
+            backward: back_key || (pad_forward && forward < 0.0),
             strafe: or_pad(
                 impulse(self.flags.on(KeyFlag::Right), self.flags.on(KeyFlag::Left)),
                 strafe,
@@ -99,10 +102,7 @@ impl Keys {
                 InputKey::Forward,
                 key(KeyFlag::Forward, pad_forward && input.forward > 0.0),
             )
-            .with(
-                InputKey::Backward,
-                key(KeyFlag::Back, pad_forward && input.forward < 0.0),
-            )
+            .with(InputKey::Backward, input.backward)
             .with(
                 InputKey::Left,
                 key(KeyFlag::Left, pad_strafe && input.strafe < 0.0),

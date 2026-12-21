@@ -79,6 +79,7 @@ impl Controls {
         };
         MoveInput {
             forward,
+            backward: input.backward,
             strafe,
             jump: input.jump && self.keys.on(Control::Jump),
             sprint: input.sprint && self.keys.on(Control::Sprint),
@@ -385,6 +386,7 @@ mod tests {
     fn the_keys_that_count_depend_on_the_vehicle() {
         let walk = MoveInput {
             forward: 1.0,
+            backward: false,
             strafe: -1.0,
             jump: true,
             sprint: true,
