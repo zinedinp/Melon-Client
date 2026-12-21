@@ -88,10 +88,7 @@ impl PlayerState {
         let step = self.walk_dist - self.walk_dist_old;
         let walked = -(self.walk_dist + step * partial);
         let bob = self.bob_old + (self.bob - self.bob_old) * partial;
-        let (sin, cos) = angle::sin_cos(walked * PI);
-        Mat4::from_translation(Vec3::new(sin * bob * 0.5, -(cos * bob).abs(), 0.0))
-            * Mat4::rot_z_deg(sin * bob * 3.0)
-            * Mat4::rot_x_deg((angle::cos(walked * PI - 0.2) * bob).abs() * 5.0)
+        view_bob(walked, bob)
     }
 
     /// What the body is drawn as this frame.
@@ -223,6 +220,16 @@ impl ArmPoses {
             },
         }
     }
+}
+
+/// `GameRenderer.bobView` of a player camera entity that walked `walked` (backwards
+/// interpolated) with the interpolated `bob`.
+#[must_use]
+pub fn view_bob(walked: f32, bob: f32) -> Mat4 {
+    let (sin, cos) = angle::sin_cos(walked * PI);
+    Mat4::from_translation(Vec3::new(sin * bob * 0.5, -(cos * bob).abs(), 0.0))
+        * Mat4::rot_z_deg(sin * bob * 3.0)
+        * Mat4::rot_x_deg((angle::cos(walked * PI - 0.2) * bob).abs() * 5.0)
 }
 
 /// `Entity.calculateViewVector` for Melon's `yaw` (0 looks north) and

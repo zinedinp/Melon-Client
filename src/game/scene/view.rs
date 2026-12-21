@@ -12,8 +12,10 @@ use melon_settings::options::Config;
 use melon_settings::options::Toggle;
 use melon_shaderpack::ir::Switch;
 use melon_shaderpack::ir::Switches;
+use melon_world::entity::kind::EntityKind;
 use melon_world::fog::FogType;
 use melon_world::lightmap::LightmapParams;
+use melon_world::player::view_bob;
 use miraculix::cast::Cast;
 
 /// `Camera.calculateHudFov`'s start: the hand's own field of view.
@@ -71,11 +73,18 @@ impl InWorld {
             (aspect, f32::from(config.fov)),
             partial,
         );
-        // `bobHurt` and `bobView` read the camera entity: the player's sway alone is known.
-        if self.own_is_camera() {
-            camera.bob = self.hurt_bob(config.damage_tilt_strength.nearest_as::<f32>(), partial);
-            if config.toggles.on(Toggle::BobView) {
-                camera.bob *= self.player.view_bob();
+        let wince = self.camera_wince(partial);
+        if let Some(wince) = wince {
+            camera.bob = wince.bob(config.damage_tilt_strength.nearest_as::<f32>());
+        }
+        if config.toggles.on(Toggle::BobView) {
+            match self.camera_entity() {
+                None => camera.bob *= self.player.view_bob(),
+                // Only the local player walks: a tracked one's stride stays at 0.
+                Some(entity) if entity.kind == EntityKind::Player => {
+                    camera.bob *= view_bob(0.0, entity.avatar_bob(partial));
+                }
+                Some(_) => {}
             }
         }
         self.update_rain_fog(&camera, aspect, partial, now);
@@ -84,12 +93,11 @@ impl InWorld {
         self.fog.clear_color = [r, g, b, 1.0];
         self.note_sky_light(&look);
 
-        let dying = self.body.death > 0;
-        let death_time = self.own_death_time(partial);
+        let dying = wince.and_then(|wince| wince.dying);
         let in_fluid = matches!(look.fog_type, FogType::Water | FogType::Lava);
         let effect_scale = config.fov_effect_scale.nearest_as::<f32>();
         let narrowed = |mut fov: f32| {
-            if dying {
+            if let Some(death_time) = dying {
                 fov = camera::dying_fov(fov, death_time, effect_scale);
             }
             if in_fluid {

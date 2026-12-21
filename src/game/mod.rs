@@ -259,7 +259,7 @@ pub struct InWorld {
     keys: Keys,
     camera_mode: CameraMode,
     /// `Minecraft.getCameraEntity` when it is a tracked entity; `None` is the player.
-    camera_entity: Option<i32>,
+    camera_entity: Option<camera::Spectated>,
     fov: camera::FovState,
     debug: DebugOverlay,
     /// F3+B and F3+G: what is drawn into the world.

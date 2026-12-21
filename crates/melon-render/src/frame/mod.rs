@@ -381,6 +381,8 @@ pub enum RenderLayer {
     Atmosphere,
     /// The first-person hand: on top of the world, never inside a wall.
     Hand,
+    /// `RenderTypes.outline`: an invisible glowing body, drawn only into the outline target.
+    OutlineOnly,
 }
 
 impl RenderLayer {

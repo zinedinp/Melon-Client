@@ -119,7 +119,11 @@ pub(super) fn push_layers(entity: &ClientEntity, age_in_ticks: f32, out: &mut Ve
         } else {
             (M::SheepFur, "minecraft:entity/sheep/sheep_wool")
         };
-        out.push(plain(model, texture).with_tint(tint));
+        out.push(
+            plain(model, texture)
+                .with_tint(tint)
+                .outlined_when_invisible(),
+        );
     }
 }
 

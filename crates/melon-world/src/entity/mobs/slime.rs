@@ -119,7 +119,11 @@ pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
     match entity.kind {
         EntityKind::Slime => {
             out.push(plain(M::SlimeInner, "minecraft:entity/slime/slime"));
-            out.push(plain(M::SlimeOuter, "minecraft:entity/slime/slime").translucent());
+            out.push(
+                plain(M::SlimeOuter, "minecraft:entity/slime/slime")
+                    .translucent()
+                    .outlined_when_invisible(),
+            );
         }
         EntityKind::MagmaCube => out.push(plain(M::MagmaCube, "minecraft:entity/slime/magmacube")),
         _ => {}

@@ -127,7 +127,7 @@ impl InWorld {
 
     /// `Minecraft.handleKeybinds` for attack, use and pick.
     pub(super) fn handle_keybinds(&mut self, _ui: &WorldContext) {
-        self.hit_result = self.pick_hit(self.player.tick_eye());
+        self.hit_result = self.pick_hit(self.player.tick_eye(), 1.0);
         let mut instant = false;
         if self.hands.using.is_some() {
             if !self.keys.flags.on(KeyFlag::UseItem) {

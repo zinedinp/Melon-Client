@@ -176,6 +176,9 @@ impl InWorld {
         };
         // `ClientLevel.isTickingEntity` decides how a steered vehicle's teleport lands.
         self.entities.update_driven_ticking(&self.level);
+        if let EntityPacket::Remove(ids) = &packet {
+            self.keep_removed_camera_entity(ids);
+        }
         self.entities.apply(packet, own);
         if let Some(id) = bed {
             self.entities.lay_in_bed(id, &self.level);
@@ -543,7 +546,7 @@ impl InWorld {
         (meshes, level): (&mut EntityMeshes, &melon_world::level::Level),
         renderer: &mut ActiveRenderer,
         assets: &WorldResources,
-        (entity, beam): (&ClientEntity, Option<Beam>),
+        (entity, beam, body): (&ClientEntity, Option<Beam>, BodyLook),
         (placed, frame): (Placed, EntityFrame<'_>),
         out: &mut Vec<EntityDraw>,
     ) {
@@ -575,7 +578,7 @@ impl InWorld {
             submit_mob(
                 assets,
                 &mut meshes.poses,
-                entity,
+                (entity, body),
                 placed,
                 partial,
                 |kind| level.tint_at(kind, at),
@@ -731,11 +734,12 @@ impl InWorld {
                 }
             } else {
                 let beam = self.crystal_beam(entity, partial);
+                let body = self.body_look(entity);
                 Self::submit_other(
                     (&mut self.entity_meshes, &self.level),
                     renderer,
                     assets,
-                    (entity, beam),
+                    (entity, beam, body),
                     (placed, frame),
                     out,
                 );
@@ -1589,7 +1593,7 @@ fn submit_held_cluster(
 fn submit_mob(
     assets: &WorldResources,
     poses: &mut PoseCache,
-    entity: &ClientEntity,
+    (entity, look): (&ClientEntity, BodyLook),
     placed: Placed,
     partial: f32,
     tint: impl FnOnce(TintKind) -> [u8; 3],
@@ -1597,7 +1601,7 @@ fn submit_mob(
 ) {
     let mut layers = Vec::new();
     mobs::layers(entity, partial, &|id| assets.mobs.hat(id), &mut layers);
-    let hide_body = entity.appearance.invisible();
+    let glowing = entity.appearance.glowing();
     let mut input = mobs::pose_input(entity, partial);
     input.living.position = from_block(entity.pos(partial), placed.origin);
     let root = mobs::root(entity, &input, partial);
@@ -1607,7 +1611,7 @@ fn submit_mob(
     let mut matrices: &[Option<Mat4>] = &[];
     let mut body = None;
     let mut last: Option<(ModelId, &MobModel, ModelPose)> = None;
-    for layer in &layers {
+    for (index, layer) in layers.iter().enumerate() {
         let (mob, meshes) = assets.mobs.get(layer.model);
         let Some(texture) = assets.mobs.texture(&layer.texture) else {
             continue;
@@ -1654,9 +1658,11 @@ fn submit_mob(
         } else {
             tinted(placed.light, layer.tint)
         };
-        if hide_body && !layer.flags.on(LayerFlag::CopyHumanoid) {
+        let layer_look = layer_look(look, layer, index == 0, glowing);
+        if layer_look == BodyLook::Hidden {
             continue;
         }
+        let first = out.len();
         submit_layer(
             meshes,
             (matrices, texture),
@@ -1664,12 +1670,21 @@ fn submit_mob(
             (placed, light, overlay),
             out,
         );
+        layer_look.restyle(&mut out[first..]);
     }
-    if let Some(model) = mobs::cow::mushroom_model(entity)
+    // `MushroomCowMushroomLayer`: outlined alone on an invisible glowing body.
+    let mushrooms = match look {
+        BodyLook::Shown => BodyLook::Shown,
+        _ => BodyLook::outlined(glowing),
+    };
+    if mushrooms != BodyLook::Hidden
+        && let Some(model) = mobs::cow::mushroom_model(entity)
         && let Some(Rig::Quadruped(parts)) = last.as_ref().map(|(_, mob, _)| &mob.rig)
         && let Some(Some(head)) = matrices.get(parts.head.0)
     {
+        let first = out.len();
         submit_mushrooms(assets, model, root, *head, placed, overlay, out);
+        mushrooms.restyle(&mut out[first..]);
     }
     if mobs::wears_armor(entity.kind) {
         submit_mob_wings(assets, entity, partial, (root, placed), out);
@@ -1685,6 +1700,19 @@ fn submit_mob(
         tint,
         out,
     );
+}
+
+/// How a mob's `layer` of a body drawn as `look` shows: the model (`body`) as `look` says,
+/// the armor always, and of an invisible body only what the layers checking `isInvisible`
+/// still outline.
+fn layer_look(look: BodyLook, layer: &LayerSpec, body: bool, glowing: bool) -> BodyLook {
+    match look {
+        BodyLook::Shown => BodyLook::Shown,
+        _ if layer.flags.on(LayerFlag::CopyHumanoid) => BodyLook::Shown,
+        _ if body => look,
+        _ if layer.flags.on(LayerFlag::OutlinedWhenInvisible) => BodyLook::outlined(glowing),
+        _ => BodyLook::Hidden,
+    }
 }
 
 /// `WingsLayer` of a humanoid mob or an armor stand.

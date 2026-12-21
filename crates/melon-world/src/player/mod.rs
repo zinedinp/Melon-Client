@@ -24,7 +24,7 @@ mod render_state;
 pub mod status_effects;
 
 pub use attributes::PlayerAttributes;
-pub use render_state::{ArmPoses, forward_vector_for};
+pub use render_state::{ArmPoses, forward_vector_for, view_bob};
 
 /// `Avatar.STANDING_DIMENSIONS.withEyeHeight(1.62F)`.
 pub const EYE_HEIGHT: f32 = 1.62;

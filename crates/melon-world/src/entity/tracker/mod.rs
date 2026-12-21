@@ -157,6 +157,15 @@ melon_core::bits! {
     }
 }
 
+/// `LivingEntity.hurtTime`, `hurtDir` and `deathTime`.
+#[derive(Clone, Copy, Debug, Default)]
+struct Wince {
+    hurt_time: i32,
+    /// Only a player's turns (`Player.animateHurt`).
+    hurt_dir: f32,
+    death_time: i32,
+}
+
 /// One tracked entity. Angles are vanilla's degrees (yaw 0 faces south).
 #[derive(Clone)]
 pub struct ClientEntity {
@@ -183,8 +192,7 @@ pub struct ClientEntity {
     body_rotation: BodyRotation,
     pub walk: WalkAnimation,
     pub swing: SwingState,
-    hurt_time: i32,
-    death_time: i32,
+    wince: Wince,
     age: u32,
     /// A mod movement state it began (`melon:movement`'s `Started`) and the
     /// ticks since, for the mod's look; gone after [`CUSTOM_MOVE_TICKS`].
@@ -368,8 +376,7 @@ impl ClientEntity {
             body_rotation: BodyRotation::default(),
             walk: WalkAnimation::default(),
             swing: SwingState::default(),
-            hurt_time: 0,
-            death_time: 0,
+            wince: Wince::default(),
             age: 0,
             custom_move: None,
             using_ticks: 0,
@@ -470,9 +477,13 @@ impl ClientEntity {
                     self.equipment.set(slot, stack);
                 }
             }
-            EntityPacket::Hurt { .. } | EntityPacket::Damage { .. } => {
-                self.hurt_time = HURT_DURATION;
+            EntityPacket::Hurt { yaw, .. } => {
+                if self.kind == EntityKind::Player {
+                    self.wince.hurt_dir = yaw;
+                }
+                self.wince.hurt_time = HURT_DURATION;
             }
+            EntityPacket::Damage { .. } => self.wince.hurt_time = HURT_DURATION,
             EntityPacket::Swing { hand, swing, .. } => {
                 self.swing.start_if_able(hand, swing);
             }

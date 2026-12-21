@@ -57,13 +57,20 @@ impl InWorld {
         root
     }
 
-    /// `EntitySelector.CAN_BE_PICKED` over the tracked entities.
-    fn pickables(&self) -> impl Iterator<Item = Pickable> + '_ {
-        let own_root = self
-            .entities
-            .own_vehicle()
-            .map_or(self.entities.own_id(), |vehicle| self.root_vehicle(vehicle));
+    /// `EntitySelector.CAN_BE_PICKED` over the tracked entities but `picker`, the camera
+    /// entity (`None` the player).
+    fn pickables(&self, picker: Option<i32>) -> impl Iterator<Item = Pickable> + '_ {
+        let own_root = match picker {
+            Some(id) => self.root_vehicle(id),
+            None => self
+                .entities
+                .own_vehicle()
+                .map_or(self.entities.own_id(), |vehicle| self.root_vehicle(vehicle)),
+        };
         self.entities.iter().filter_map(move |entity| {
+            if picker == Some(entity.id) {
+                return None;
+            }
             let spectating = entity.kind == EntityKind::Player
                 && self
                     .players
@@ -82,29 +89,56 @@ impl InWorld {
         })
     }
 
-    /// `LocalPlayer.raycastHitResult`: with an `ATTACK_RANGE` item in hand
-    /// its closest hit first, then the crosshair ray from `eye`.
-    pub(super) fn pick_hit(&self, eye: DVec3) -> Option<Hit> {
+    /// `LocalPlayer.raycastHitResult` from the camera entity at `partial`: with an
+    /// `ATTACK_RANGE` item in hand its closest hit first, then the crosshair ray from its
+    /// eye; `own_eye` is the player's at `partial`.
+    pub(super) fn pick_hit(&self, own_eye: DVec3, partial: f32) -> Option<Hit> {
         let attributes = self.player.attributes();
         let block_range = attributes.block_interaction_range();
-        let dir = self.player.forward_vector().as_dvec3();
+        let (eye, dir, velocity, bounds, picker) = match self.camera_entity() {
+            Some(camera) => (
+                camera.eye_exact(partial),
+                camera.view_vector(partial).as_dvec3(),
+                camera.velocity(),
+                camera.bounding_box(),
+                Some(camera.id),
+            ),
+            None => (
+                own_eye,
+                self.player.forward_vector().as_dvec3(),
+                self.player.velocity(),
+                self.player.collision_box(),
+                None,
+            ),
+        };
         if let Some(range) = self.attack_range(self.active_item()) {
-            let velocity = self.player.velocity();
-            let hit =
-                pick::attack_range_hit(&self.level, eye, dir, range, velocity, self.pickables())
-                    .filter(|hit| match hit {
-                        Hit::Block(block) => {
-                            block.location.distance_squared(eye) < block_range * block_range
-                        }
-                        Hit::Entity(_) => true,
-                    });
+            let hit = pick::attack_range_hit(
+                &self.level,
+                eye,
+                dir,
+                range,
+                velocity,
+                self.pickables(picker),
+            )
+            .filter(|hit| match hit {
+                Hit::Block(block) => {
+                    block.location.distance_squared(eye) < block_range * block_range
+                }
+                Hit::Entity(_) => true,
+            });
             if hit.is_some() {
                 return hit;
             }
         }
         let ranges = (block_range, attributes.entity_interaction_range());
-        let picker = self.player.collision_box();
-        pick::pick(&self.level, eye, dir, ranges, picker, self.pickables())
+        pick::pick(
+            &self.level,
+            eye,
+            dir,
+            ranges,
+            bounds,
+            self.pickables(picker),
+        )
     }
 
     /// `Hud.extractCrosshair`'s `renderMaxAttackIndicator`.

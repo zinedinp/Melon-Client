@@ -31,7 +31,7 @@ impl InWorld {
         input: &OverlayInput<'_>,
         out: &mut Vec<EntityDraw>,
     ) -> Vec<LineDraw> {
-        self.hit_result = self.pick_hit(self.player.eye());
+        self.hit_result = self.pick_hit(self.player.eye(), input.partial);
         let (width, _) = renderer.framebuffer_size();
         let mut lines = Vec::new();
         self.outline.draw(

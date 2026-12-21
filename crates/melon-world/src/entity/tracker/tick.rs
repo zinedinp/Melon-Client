@@ -84,8 +84,8 @@ impl ClientEntity {
         }
 
         let dying = self.appearance.dying();
-        if dying && self.death_time < DEATH_DURATION {
-            self.death_time += 1;
+        if dying && self.wince.death_time < DEATH_DURATION {
+            self.wince.death_time += 1;
         }
         // `calculateEntityAnimation`: no walk while riding or dead.
         if dying || self.vehicle.is_some() {
@@ -325,8 +325,8 @@ impl ClientEntity {
     /// Hurt time, custom moves, the swing and the parts kinds tick on their own;
     /// `moved` is this tick's motion.
     fn tick_parts(&mut self, moved: DVec3) {
-        if self.hurt_time > 0 {
-            self.hurt_time -= 1;
+        if self.wince.hurt_time > 0 {
+            self.wince.hurt_time -= 1;
         }
         if let Some((_, age)) = &mut self.custom_move {
             *age += 1;

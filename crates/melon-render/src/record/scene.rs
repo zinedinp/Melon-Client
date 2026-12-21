@@ -46,7 +46,7 @@ fn layer_label(layer: RenderLayer) -> Option<&'static str> {
         RenderLayer::WaterMask => "water_mask",
         RenderLayer::Atmosphere => "atmosphere",
         RenderLayer::Hand => "hand",
-        RenderLayer::Terrain | RenderLayer::Translucent => return None,
+        RenderLayer::Terrain | RenderLayer::Translucent | RenderLayer::OutlineOnly => return None,
     })
 }
 
@@ -205,6 +205,8 @@ impl<P: crate::Platform> Renderer<P> {
                 let Some(world) = &scene.world else { return };
                 self.record_overlays(pass.in_pass(), scene, world, layer);
             }
+            // The outline pass alone draws it.
+            RenderLayer::OutlineOnly => {}
         }
     }
 

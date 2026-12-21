@@ -89,9 +89,7 @@ impl Camera {
             eye: player.camera_eye(),
             look: player.view_angles(),
             distance: reach((scale, distance), mount),
-            bed: player
-                .bed()
-                .map(|bed| bed::orientation(level, bed).map_or(0.0, |bed| bed.y_rot() - 180.0)),
+            bed: player.bed().map(|bed| bed_y_rot(level, bed)),
         };
         Self::align(&subject, level, (mode, fov, far), view)
     }
@@ -111,7 +109,10 @@ impl Camera {
             eye: entity.pos(partial) + DVec3::Y * f64::from(eye_height),
             look: entity.view_look(partial),
             distance: reach(entity.camera_reach(), mount),
-            bed: None,
+            bed: entity
+                .appearance
+                .sleeping_pos
+                .map(|bed| bed_y_rot(level, bed)),
         };
         Self::align(&subject, level, (mode, fov, far), view)
     }
@@ -225,13 +226,53 @@ struct Subject {
     bed: Option<f32>,
 }
 
-/// `handleSetCamera`: the camera entity after the packet names `id`; `None` is the player
-/// (`own`), and an entity the level lacks (`!tracked`) changes nothing.
-const fn next_camera(current: Option<i32>, id: i32, own: i32, tracked: bool) -> Option<i32> {
+/// `Minecraft.cameraEntity` when it isn't the player.
+#[derive(Clone)]
+pub(super) struct Spectated {
+    id: i32,
+    /// The entity as the level removed it: vanilla's camera keeps looking through it,
+    /// frozen, until the server names another.
+    removed: Option<Box<ClientEntity>>,
+    /// `GameRenderer.spectatedEntityPostEffect`, set with it and cleared by leaving first
+    /// person.
+    effect: Option<&'static str>,
+    /// `GameRenderer.spectatedEntityEffectActive`.
+    effect_active: bool,
+}
+
+impl Spectated {
+    fn new(id: i32, kind: EntityKind) -> Self {
+        Self {
+            id,
+            removed: None,
+            effect: post_effect_of(kind),
+            effect_active: true,
+        }
+    }
+}
+
+/// `GameRenderer.checkEntityPostEffect`: a creeper's, a spider's or an enderman's view.
+const fn post_effect_of(kind: EntityKind) -> Option<&'static str> {
+    match kind {
+        EntityKind::Creeper => Some("minecraft:creeper"),
+        EntityKind::Spider | EntityKind::CaveSpider => Some("minecraft:spider"),
+        EntityKind::Enderman => Some("minecraft:invert"),
+        _ => None,
+    }
+}
+
+/// `handleSetCamera`: the camera entity after the packet names `id` of `kind`; `None` is
+/// the player (`own`), and an entity the level lacks (`kind` `None`) changes nothing.
+fn next_camera(
+    current: Option<Spectated>,
+    id: i32,
+    own: i32,
+    kind: Option<EntityKind>,
+) -> Option<Spectated> {
     if id == own {
         None
-    } else if tracked {
-        Some(id)
+    } else if let Some(kind) = kind {
+        Some(Spectated::new(id, kind))
     } else {
         current
     }
@@ -286,6 +327,12 @@ pub fn max_zoom(
     distance
 }
 
+/// `Camera.alignWithEntity`'s turn of a sleeper whose head is at `bed`: toward the foot
+/// (`getBedOrientation`), 0 once the bed is gone.
+fn bed_y_rot(level: &Level, bed: [i32; 3]) -> f32 {
+    bed::orientation(level, bed).map_or(0.0, |bed| bed.y_rot() - 180.0)
+}
+
 /// `Camera.MAX_FOV`: the widest view after the effects (26.4.1).
 const MAX_FOV: f32 = 135.0;
 
@@ -310,21 +357,36 @@ impl InWorld {
     /// player's again; an id the level lacks is ignored.
     pub(super) fn set_camera_entity(&mut self, id: i32) {
         let own = self.joined.session.info.entity_id;
-        let tracked = self.entities.get(id).is_some();
-        self.camera_entity = next_camera(self.camera_entity, id, own, tracked);
+        let kind = self.entities.get(id).map(|entity| entity.kind);
+        self.camera_entity = next_camera(self.camera_entity.take(), id, own, kind);
     }
 
-    /// `Minecraft.getCameraEntity` when it isn't the player.
+    /// `Minecraft.getCameraEntity` when it isn't the player, also once removed.
     pub(super) fn camera_entity(&self) -> Option<&ClientEntity> {
-        self.entities.get(self.camera_entity?)
+        let spectated = self.camera_entity.as_ref()?;
+        spectated
+            .removed
+            .as_deref()
+            .or_else(|| self.entities.get(spectated.id))
     }
 
-    /// `Camera.tick`'s eye height, easing toward the camera entity's. Once that entity is
-    /// gone the view is the player's again, as the server soon says too.
-    pub(super) fn tick_camera_eye(&mut self) {
-        if self.camera_entity().is_none() {
-            self.camera_entity = None;
+    /// The camera entity's id; `None` is the player.
+    pub(super) fn camera_entity_id(&self) -> Option<i32> {
+        self.camera_entity.as_ref().map(|spectated| spectated.id)
+    }
+
+    /// `ClientLevel.removeEntity` of the camera entity: the camera holds on to it.
+    pub(super) fn keep_removed_camera_entity(&mut self, removed: &[i32]) {
+        if let Some(spectated) = &mut self.camera_entity
+            && spectated.removed.is_none()
+            && removed.contains(&spectated.id)
+        {
+            spectated.removed = self.entities.get(spectated.id).cloned().map(Box::new);
         }
+    }
+
+    /// `Camera.tick`'s eye height, easing toward the camera entity's.
+    pub(super) fn tick_camera_eye(&mut self) {
         match self.camera_entity().map(ClientEntity::eye_height) {
             Some(height) => self.player.tick_camera_eye_toward(height),
             None => self.player.tick_camera_eye(),
@@ -359,17 +421,32 @@ impl InWorld {
         )
     }
 
-    /// `GameRenderer.checkEntityPostEffect`: in first person, a creeper's, a spider's or an
-    /// enderman's view through its chain.
+    /// The spectated entity's post effect, while on (`GameRenderer.update`).
     pub(super) fn spectated_post_effect(&self) -> Option<&'static str> {
-        if self.camera_mode != CameraMode::FirstPerson {
-            return None;
+        let spectated = self.camera_entity.as_ref()?;
+        spectated.effect.filter(|_| spectated.effect_active)
+    }
+
+    /// `GameRenderer.toggleSpectatorPostEffect`.
+    pub(super) fn toggle_spectator_post_effect(&mut self) {
+        if let Some(spectated) = &mut self.camera_entity {
+            spectated.effect_active = !spectated.effect_active;
         }
-        match self.camera_entity()?.kind {
-            EntityKind::Creeper => Some("minecraft:creeper"),
-            EntityKind::Spider | EntityKind::CaveSpider => Some("minecraft:spider"),
-            EntityKind::Enderman => Some("minecraft:invert"),
-            _ => None,
+    }
+
+    /// `keyTogglePerspective`: into first person `checkEntityPostEffect` sets the camera
+    /// entity's effect again, out of it clears it.
+    pub(super) fn cycle_camera_mode(&mut self) {
+        let was_first = self.camera_mode == CameraMode::FirstPerson;
+        self.camera_mode = melon_core::cycle::Cycle::next(self.camera_mode);
+        let first = self.camera_mode == CameraMode::FirstPerson;
+        if was_first == first {
+            return;
+        }
+        let kind = self.camera_entity().map(|entity| entity.kind);
+        if let Some(spectated) = &mut self.camera_entity {
+            spectated.effect = kind.filter(|_| first).and_then(post_effect_of);
+            spectated.effect_active = true;
         }
     }
 
@@ -433,21 +510,58 @@ impl InWorld {
         (fov * modifier.max(FOV_MODIFIER_RANGE.0)).min(MAX_FOV)
     }
 
+    /// `Camera.extractRenderState`'s hurt and death of the camera entity, `None` when it
+    /// isn't living.
+    pub(super) fn camera_wince(&self, partial: f32) -> Option<Wince> {
+        let Some(entity) = self.camera_entity() else {
+            return Some(Wince {
+                dying: (self.status.health <= 0.0)
+                    .then(|| self.body.death.nearest_as::<f32>() + partial),
+                hurt: self.body.hurt.nearest_as::<f32>() - partial,
+                hurt_dir: self.body.hurt_dir,
+            });
+        };
+        if !entity.is_living() {
+            return None;
+        }
+        let (hurt, death, hurt_dir) = entity.hurt_and_death();
+        Some(Wince {
+            dying: entity
+                .appearance
+                .dying()
+                .then(|| death.nearest_as::<f32>() + partial),
+            hurt: hurt.nearest_as::<f32>() - partial,
+            hurt_dir,
+        })
+    }
+}
+
+/// `CameraEntityRenderState`'s hurt and death of a living camera entity.
+#[derive(Clone, Copy, Debug)]
+pub struct Wince {
+    /// `deathTime` plus the partial tick while `isDeadOrDying`.
+    pub dying: Option<f32>,
+    /// `hurtTime` less the partial tick.
+    pub hurt: f32,
+    /// `hurtDir`.
+    pub hurt_dir: f32,
+}
+
+impl Wince {
     /// `GameRenderer.bobHurt`.
-    pub(super) fn hurt_bob(&self, strength: f32, partial: f32) -> Mat4 {
+    #[must_use]
+    pub fn bob(self, strength: f32) -> Mat4 {
         let mut bob = Mat4::IDENTITY;
-        if self.status.health <= 0.0 {
-            let duration = (self.body.death.nearest_as::<f32>() + partial).min(20.0);
+        if let Some(death) = self.dying {
+            let duration = death.min(20.0);
             bob *= Mat4::rot_z_deg(40.0 - 8000.0 / (duration + 200.0));
         }
-        let hurt = self.body.hurt.nearest_as::<f32>() - partial;
-        if hurt >= 0.0 {
-            let hurt = hurt / melon_world::entity::tracker::HURT_DURATION.nearest_as::<f32>();
-            let hurt = angle::sin(hurt * hurt * hurt * hurt * melon_core::math::angle::PI);
-            let direction = self.body.hurt_dir;
-            bob *= Mat4::rot_y_deg(-direction)
+        if self.hurt >= 0.0 {
+            let hurt = self.hurt / melon_world::entity::tracker::HURT_DURATION.nearest_as::<f32>();
+            let hurt = angle::sin(hurt * hurt * hurt * hurt * angle::PI);
+            bob *= Mat4::rot_y_deg(-self.hurt_dir)
                 * Mat4::rot_z_deg(-hurt * 14.0 * strength)
-                * Mat4::rot_y_deg(direction);
+                * Mat4::rot_y_deg(self.hurt_dir);
         }
         bob
     }
@@ -520,15 +634,20 @@ mod tests {
     #[test]
     fn the_camera_packet_switches_the_view_entity_and_back() {
         let own = 1;
-        let spectated = next_camera(None, 9, own, true);
-        assert_eq!(spectated, Some(9));
+        let id = |camera: Option<Spectated>| camera.map(|spectated| spectated.id);
+        let spectated = next_camera(None, 9, own, Some(EntityKind::Creeper));
+        assert_eq!(id(spectated.clone()), Some(9));
         assert_eq!(
-            next_camera(spectated, 12, own, false),
+            spectated.as_ref().and_then(|s| s.effect),
+            Some("minecraft:creeper")
+        );
+        assert_eq!(
+            id(next_camera(spectated.clone(), 12, own, None)),
             Some(9),
             "unknown id"
         );
         assert_eq!(
-            next_camera(spectated, own, own, false),
+            id(next_camera(spectated, own, own, None)),
             None,
             "the player again"
         );

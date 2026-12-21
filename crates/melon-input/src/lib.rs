@@ -128,6 +128,8 @@ pub enum Action {
     /// `keyOtherPlayers`: the Other Players screen.
     OtherPlayers,
     ToggleGui,
+    /// `keyToggleSpectatorShaderEffects`: the spectated creeper's, spider's or enderman's view.
+    ToggleSpectatorShaderEffects,
     Screenshot,
     TogglePerspective,
     SaveHotbar,
@@ -170,6 +172,7 @@ impl Action {
         Self::Friends,
         Self::OtherPlayers,
         Self::ToggleGui,
+        Self::ToggleSpectatorShaderEffects,
         Self::Screenshot,
         Self::TogglePerspective,
         Self::SaveHotbar,
@@ -211,6 +214,7 @@ impl Action {
             Self::Friends => "key.friends",
             Self::OtherPlayers => "key.otherPlayers",
             Self::ToggleGui => "key.toggleGui",
+            Self::ToggleSpectatorShaderEffects => "key.toggleSpectatorShaderEffects",
             Self::Screenshot => "key.screenshot",
             Self::TogglePerspective => "key.togglePerspective",
             Self::SaveHotbar => "key.saveToolbarActivator",
@@ -233,6 +237,7 @@ impl Action {
             | Self::Sneak
             | Self::Sprint => "key.category.movement",
             Self::ToggleGui
+            | Self::ToggleSpectatorShaderEffects
             | Self::Screenshot
             | Self::TogglePerspective
             | Self::QuickActions
@@ -294,6 +299,7 @@ impl Action {
             Self::Friends => "key.keyboard.o",
             Self::OtherPlayers => "key.keyboard.p",
             Self::ToggleGui => "key.keyboard.f1",
+            Self::ToggleSpectatorShaderEffects => "key.keyboard.equal",
             Self::Screenshot => "key.keyboard.f2",
             Self::TogglePerspective => "key.keyboard.f5",
             Self::SaveHotbar => "key.keyboard.c",

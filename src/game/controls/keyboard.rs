@@ -2,7 +2,6 @@
 
 use super::WorldContext;
 use crate::game::{GAMEMASTER_LEVEL, InWorld};
-use melon_core::cycle::Cycle;
 use melon_core::math::wrap_degrees;
 use melon_gui::hud::item_slot;
 use melon_gui::overlay::OverlayAction;
@@ -171,7 +170,9 @@ impl InWorld {
     pub(super) fn play_action(&mut self, action: Action, ui: &WorldContext) {
         let mode = self.game_mode.current;
         match action {
-            Action::TogglePerspective => self.camera_mode = self.camera_mode.next(),
+            Action::TogglePerspective => self.cycle_camera_mode(),
+            // `Minecraft.handleKeybinds`: `keyToggleSpectatorShaderEffects`.
+            Action::ToggleSpectatorShaderEffects => self.toggle_spectator_post_effect(),
             // `Gui.handleKeybinds`: `keyToggleGui` toggles `Hud.isHidden`.
             Action::ToggleGui => self.hud_hidden = !self.hud_hidden,
             Action::LookToggle => self.toggle_look(),

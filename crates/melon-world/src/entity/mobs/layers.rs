@@ -70,6 +70,9 @@ melon_core::bits! {
         Foil,
         /// Added onto what is behind it (`RenderTypes.energySwirl`).
         Additive,
+        /// `SheepWoolLayer` and `SlimeOuterLayer`: of an invisible body, still outlined
+        /// while it glows.
+        OutlinedWhenInvisible,
     }
 }
 
@@ -128,6 +131,14 @@ impl LayerSpec {
     pub(super) fn with_foil(self, foil: bool) -> Self {
         Self {
             flags: self.flags.with(LayerFlag::Foil, foil),
+            ..self
+        }
+    }
+
+    /// Of an invisible glowing body, still outlined ([`LayerFlag::OutlinedWhenInvisible`]).
+    pub(super) fn outlined_when_invisible(self) -> Self {
+        Self {
+            flags: self.flags.with(LayerFlag::OutlinedWhenInvisible, true),
             ..self
         }
     }

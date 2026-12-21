@@ -438,7 +438,7 @@ impl InWorld {
     /// `LivingEntityRenderer.shouldShowName` past the sneak range.
     fn living_shows_name(&self, entity: &ClientEntity, viewer_spectator: bool) -> bool {
         // Nor the camera entity's.
-        if entity.uuid == self.uuid || self.camera_entity == Some(entity.id) {
+        if entity.uuid == self.uuid || self.camera_entity_id() == Some(entity.id) {
             return false;
         }
         let own = self

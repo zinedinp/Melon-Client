@@ -179,6 +179,26 @@ impl ClientEntity {
         solid.then_some(bounds)
     }
 
+    /// `getBoundingBox`: its box where it stands this tick.
+    pub fn bounding_box(&self) -> Aabb {
+        let (w, h) = self.size();
+        Aabb::at_feet(self.pos, f64::from(w), f64::from(h))
+    }
+
+    /// `ClientAvatarState.getInterpolatedBob`; 0 for what isn't an avatar.
+    pub fn avatar_bob(&self, partial: f32) -> f32 {
+        self.gear.back.cloak.bob(partial)
+    }
+
+    /// `LivingEntity.hurtTime`, `deathTime` and `getHurtDir`.
+    pub const fn hurt_and_death(&self) -> (i32, i32, f32) {
+        (
+            self.wince.hurt_time,
+            self.wince.death_time,
+            self.wince.hurt_dir,
+        )
+    }
+
     /// The box the crosshair hits (`getBoundingBox` at this tick's position).
     pub fn pick_box(&self) -> Option<Aabb> {
         if !self.marks.on(EntityMark::Pickable)
@@ -465,12 +485,12 @@ impl ClientEntity {
                 self.walk.speed(partial)
             },
             age_in_ticks: age,
-            death_time: if self.death_time > 0 {
-                self.death_time.nearest_as::<f32>() + partial
+            death_time: if self.wince.death_time > 0 {
+                self.wince.death_time.nearest_as::<f32>() + partial
             } else {
                 0.0
             },
-            hurt: self.hurt_time > 0 || self.death_time > 0,
+            hurt: self.wince.hurt_time > 0 || self.wince.death_time > 0,
             baby: self.appearance.flags.on(AppearanceFlag::Baby),
             riding,
             swim: self.swim(partial),
