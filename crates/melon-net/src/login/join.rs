@@ -2,7 +2,7 @@
 
 use super::client_info::write_client_information;
 use super::world_registries::WorldRegistries;
-use super::{ClientInfo, Disconnected, Identity};
+use super::{ClientInfo, Disconnected, Identity, Phase, failed_after_login};
 use crate::play::chat::commands::CommandTree;
 use crate::play::chat::{self, command_suggestions};
 use crate::play::{Play, PlayListener};
@@ -184,10 +184,19 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 pub(super) fn connect_tcp(addr: &str) -> Result<(TcpStream, String, u16)> {
     let (host, port) = super::resolver::parse_address(addr).ok_or(crate::status::CannotResolve)?;
     let resolved = super::resolver::resolve(host, port)?;
+    let mut failure = None;
     let stream = resolved
         .addrs
         .iter()
-        .find_map(|target| TcpStream::connect_timeout(target, Duration::from_secs(10)).ok())
+        .find_map(|target| {
+            TcpStream::connect_timeout(target, Duration::from_secs(10))
+                .map_err(|e| failure = Some(e))
+                .ok()
+        })
+        .ok_or_else(|| match failure {
+            Some(e) => anyhow::Error::from(super::disconnect::ConnectFailed(e)),
+            None => crate::status::CannotResolve.into(),
+        })
         .with_context(|| format!("connecting to {addr}"))?;
     stream.set_nodelay(true).ok();
     stream.set_read_timeout(Some(Duration::from_secs(30)))?;
@@ -237,10 +246,12 @@ pub(super) fn join_over(
     let writer: SharedWriter = Arc::new(Mutex::new(writer));
     melon_assets::assets::packs::server::set_responder(pack_responder(&writer));
     crate::dialog::connection::start(custom_action_sender(&writer));
-    let (chat_types, registries, world, commands) = configure(&mut reader, &writer, client)?;
+    let (chat_types, registries, world, commands) = configure(&mut reader, &writer, client)
+        .map_err(|e| failed_after_login(&e, Phase::Configuration))?;
     let mut listener = PlayListener::new(world.dimension_types.clone());
     listener.set_mod_channels(mod_channels);
-    let (mut info, events) = play(&mut reader, &writer, &mut listener)?;
+    let (mut info, events) = play(&mut reader, &writer, &mut listener)
+        .map_err(|e| failed_after_login(&e, Phase::Play))?;
     info.chat_types = chat_types;
     info.registries = registries;
     info.dimension_types = world.dimension_types;

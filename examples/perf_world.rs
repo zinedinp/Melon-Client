@@ -158,7 +158,7 @@ fn receive_chunks(session: &mut Session) -> anyhow::Result<Chunks> {
                 chunks.insert((c.x, c.z), c);
             }
         }
-        if let Some(e) = session.ended() {
+        if let Some(e) = session.ended().map(|details| &details.reason) {
             anyhow::bail!("ended: {}", e.plain_text());
         }
         std::thread::sleep(Duration::from_millis(5));

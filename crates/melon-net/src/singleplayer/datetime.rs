@@ -43,6 +43,12 @@ pub(crate) fn backup_stamp(millis: i64) -> String {
     )
 }
 
+/// `Util.getFilenameFormattedDateTime`: `yyyy-MM-dd_HH.mm.ss`.
+#[must_use]
+pub fn filename_stamp(time: chrono::DateTime<chrono::Local>) -> String {
+    time.format("%Y-%m-%d_%H.%M.%S").to_string()
+}
+
 /// `Util.localizedDateFormatter(FormatStyle.SHORT)` for the system locale.
 #[must_use]
 pub fn short(millis: i64) -> String {

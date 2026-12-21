@@ -373,7 +373,7 @@ fn save_hdr_png(file: &Path, hdr: &melon_render::HdrCapture) -> Result<(), Strin
 
 /// `Util.getFilenameFormattedDateTime`: `yyyy-MM-dd_HH.mm.ss`.
 fn file_stem(now: chrono::DateTime<chrono::Local>) -> String {
-    now.format("%Y-%m-%d_%H.%M.%S").to_string()
+    melon_net::singleplayer::datetime::filename_stamp(now)
 }
 
 /// `Screenshot.getFile`: `<stem>`, else `<stem>_2`, `_3` and on, the first

@@ -922,15 +922,15 @@ impl InWorld {
     }
 
     /// Why the world ended on its own, if it did.
-    pub fn ended(&mut self) -> Option<melon_protocol::component::Component> {
-        if let Some(reason) = self.joined.session.ended() {
-            return Some(reason.clone());
+    pub fn ended(&mut self) -> Option<melon_net::login::DisconnectionDetails> {
+        if let Some(details) = self.joined.session.ended() {
+            return Some(details.clone());
         }
         self.joined
             .server
             .as_ref()
             .is_some_and(melon_net::singleplayer::server::IntegratedServer::is_finished)
-            .then(|| "The integrated server stopped.".into())
+            .then(|| melon_protocol::component::Component::from("The integrated server stopped.").into())
     }
 }
 

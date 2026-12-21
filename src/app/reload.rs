@@ -276,10 +276,10 @@ impl RunningState {
             Action::Disconnect(key) => {
                 let reason = Component::translatable(key, Vec::new());
                 if self.world.is_some() {
-                    self.leave_world(Some(reason));
+                    self.leave_world(Some(reason.into()));
                 } else {
                     server::close_connection();
-                    let screen = disconnected_screen("connect.failed", reason, "gui.back");
+                    let screen = disconnected_screen("connect.failed", reason.into(), "gui.back");
                     self.screens.replace_top(Box::new(screen), &ctx);
                 }
             }

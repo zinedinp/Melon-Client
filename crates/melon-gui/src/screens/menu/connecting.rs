@@ -1,35 +1,54 @@
 //! Vanilla `ConnectScreen`.
 
+use std::path::Path;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::thread;
 
 use anyhow::Result;
 
+use crate::screens::menu::confirm_link::confirm_link_screen;
 use crate::screen::{CursorKind, Screen, ScreenAction, ScreenContext, TextEvent};
 use crate::widgets::button::Button;
 use crate::widgets::dialog::DialogScreen;
 use crate::widgets::layout::{BUTTON_H, WIDE_BUTTON_W, quarter, wide_column_left};
 use crate::widgets::{Ui, Widget};
 use melon_net::join::{self, Joined, Target};
-use melon_net::login::disconnect_reason;
+use melon_net::login::{DisconnectionDetails, disconnection_details};
 use melon_net::{ClientInfo, Identity};
 use melon_protocol::component::Component;
 
 /// `DisconnectedScreen`'s title colour (`-6250336`, `0xA0A0A0`).
 const FAILURE_TITLE_COLOR: [f32; 4] = [0.63, 0.63, 0.63, 1.0];
 
-/// `DisconnectedScreen`.
+/// `DisconnectedScreen`: the reason, then `gui.report_to_server` for the server's bug report
+/// link and `gui.open_report_dir` for a written report, each on a row of its own.
 #[must_use]
 pub fn disconnected_screen(
     title_key: &'static str,
-    reason: Component,
+    details: DisconnectionDetails,
     button_key: &'static str,
 ) -> DialogScreen {
-    DialogScreen::new()
+    let mut screen = DialogScreen::new()
         .line(title_key, FAILURE_TITLE_COLOR)
-        .component(reason, [1.0; 4])
-        .copyable()
-        .button(button_key, WIDE_BUTTON_W, |_| ScreenAction::Back)
+        .component(details.reason, [1.0; 4])
+        .copyable();
+    if let Some(link) = details.bug_report_link {
+        screen = screen
+            .button("gui.report_to_server", WIDE_BUTTON_W, move |_| {
+                ScreenAction::open(confirm_link_screen(link.clone()))
+            })
+            .new_row();
+    }
+    if let Some(dir) = details.report.as_deref().and_then(Path::parent) {
+        let dir = dir.to_path_buf();
+        screen = screen
+            .button("gui.open_report_dir", WIDE_BUTTON_W, move |_| {
+                melon_base::platform::open_dir(&dir);
+                ScreenAction::None
+            })
+            .new_row();
+    }
+    screen.button(button_key, WIDE_BUTTON_W, |_| ScreenAction::Back)
 }
 
 pub struct ConnectingScreen {
@@ -131,11 +150,11 @@ impl ConnectingScreen {
         }
     }
 
-    fn failed(&self, reason: Component) -> ScreenAction {
-        melon_base::warn!("Connection failed: {}", reason.plain_text());
+    fn failed(&self, details: DisconnectionDetails) -> ScreenAction {
+        melon_base::warn!("Connection failed: {}", details.reason.plain_text());
         ScreenAction::Replace(Box::new(disconnected_screen(
             self.failed_key,
-            reason,
+            details,
             "gui.back",
         )))
     }
@@ -147,11 +166,11 @@ impl ConnectingScreen {
             Ok(Ok(joined)) => ScreenAction::EnterWorld(Box::new(joined)),
             Ok(Err(error)) => {
                 melon_assets::assets::packs::server::end();
-                self.failed(disconnect_reason(&error))
+                self.failed(disconnection_details(&error))
             }
             Err(TryRecvError::Disconnected) => {
                 melon_assets::assets::packs::server::end();
-                self.failed("the join thread stopped".into())
+                self.failed(Component::from("the join thread stopped").into())
             }
             Err(TryRecvError::Empty) => ScreenAction::None,
         }

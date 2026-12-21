@@ -169,7 +169,7 @@ impl RunningState {
     fn reject_custom_screen(&mut self) {
         let reason = Component::translatable("menu.custom_screen_info.disconnect", Vec::new());
         if self.world.is_some() {
-            self.leave_world(Some(reason));
+            self.leave_world(Some(reason.into()));
             return;
         }
         // Still configuring: the join fails behind the dialogs.

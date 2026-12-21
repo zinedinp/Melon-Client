@@ -48,6 +48,7 @@ use melon_gui::screens::ingame::loading::LevelLoadingScreen;
 use melon_gui::screens::ingame::pause::PauseScreen;
 use melon_gui::screens::menu::connecting::disconnected_screen;
 use melon_net::join::Joined;
+use melon_net::login::DisconnectionDetails;
 use melon_protocol::component::Component;
 use melon_settings::options::Config;
 use melon_settings::options::Toggle;
@@ -339,7 +340,7 @@ impl RunningState {
             match WorldResources::load(&mut self.renderer, &self.env.assets, baked) {
                 Ok(loaded) => self.world_resources = Some(loaded),
                 Err(e) => {
-                    self.show_failure(format!("{e:#}").into());
+                    self.show_failure(Component::from(format!("{e:#}")).into());
                     return;
                 }
             }
@@ -370,7 +371,7 @@ impl RunningState {
     }
 
     /// Leaves the world for the menus it was joined from, dropping the connection.
-    fn leave_world(&mut self, reason: Option<Component>) {
+    fn leave_world(&mut self, reason: Option<DisconnectionDetails>) {
         let Some(mut world) = self.world.take() else {
             return;
         };
@@ -400,13 +401,13 @@ impl RunningState {
         }
     }
 
-    fn show_failure(&mut self, reason: Component) {
-        melon_base::warn!("Connection lost: {}", reason.plain_text());
+    fn show_failure(&mut self, details: DisconnectionDetails) {
+        melon_base::warn!("Connection lost: {}", details.reason.plain_text());
         if self.screens.is_empty() {
             return;
         }
         let ctx = self.env.ctx(self.scale());
-        let screen = disconnected_screen("disconnect.lost", reason, "gui.toTitle");
+        let screen = disconnected_screen("disconnect.lost", details, "gui.toTitle");
         self.screens.push(Box::new(screen), &ctx);
     }
 

@@ -125,7 +125,7 @@ pub enum PlayerCommand {
     /// The key that opens the inventory of a horse, donkey or llama the player rides.
     OpenInventory = 5,
     /// Jumping in the air with a glider on.
-    StartFallFlying = 8,
+    StartFallFlying = 6,
 }
 
 /// A key of `ServerboundPlayerInputPacket`, in the order of its bits.
@@ -163,5 +163,25 @@ impl PlayerInput {
     #[must_use]
     pub const fn bits(self) -> u8 {
         self.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PlayerCommand;
+
+    /// The wire ids are the ordinals of 26.4's `ServerboundPlayerCommandPacket.Action`.
+    #[test]
+    fn player_commands_carry_vanillas_ordinals() {
+        let ids = [
+            PlayerCommand::StopSleeping,
+            PlayerCommand::StartSprinting,
+            PlayerCommand::StopSprinting,
+            PlayerCommand::StartRidingJump,
+            PlayerCommand::OpenInventory,
+            PlayerCommand::StartFallFlying,
+        ]
+        .map(|command| command as i32);
+        assert_eq!(ids, [0, 1, 2, 3, 5, 6]);
     }
 }

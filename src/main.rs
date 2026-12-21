@@ -53,6 +53,7 @@ fn run_game(command: cli::Command) -> anyhow::Result<()> {
         .unwrap_or_else(|| melon_core::instances::MELON.to_owned());
     assets = assets.with_instance(&instance)?;
     melon_core::instances::ensure_dirs(assets.game_dir());
+    melon_net::login::write_reports_to(assets.game_dir());
     let logs = melon_core::instances::logs_dir(assets.game_dir());
     if let Err(e) = melon_base::util::log::to_file(&logs) {
         melon_base::warn!("no log file in {}: {e}", logs.display());
@@ -160,8 +161,8 @@ fn connect(address: &str, assets: &Assets) {
             println!("Sending /{command}");
             session.send_command(&command);
         }
-        if let Some(reason) = session.ended() {
-            println!("Connection ended: {}", reason.plain_text());
+        if let Some(details) = session.ended() {
+            println!("Connection ended: {}", details.reason.plain_text());
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(50));

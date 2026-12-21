@@ -4,12 +4,16 @@ mod client_info;
 mod disconnect;
 mod identity;
 mod join;
+mod report;
 pub mod resolver;
 pub mod world_registries;
 
 pub use client_info::ClientInfo;
 pub use client_info::write_client_information;
-pub use disconnect::{Disconnected, disconnect_reason};
+pub use disconnect::{Disconnected, DisconnectionDetails, Failed, disconnection_details};
+pub(crate) use disconnect::{after_login, failed_after_login};
+pub use report::write_to as write_reports_to;
+pub(crate) use report::Phase;
 pub use identity::Identity;
 pub use join::{JoinInfo, ServerFlag, connect_and_join, join_lan_server, join_server, join_stream};
 pub use join::{

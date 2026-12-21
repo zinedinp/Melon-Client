@@ -154,7 +154,7 @@ fn gather(dir: &str) -> anyhow::Result<Sets> {
                 last_new = Instant::now();
             }
         }
-        if let Some(e) = session.ended() {
+        if let Some(e) = session.ended().map(|details| &details.reason) {
             anyhow::bail!("ended: {}", e.plain_text());
         }
         std::thread::sleep(Duration::from_millis(5));
