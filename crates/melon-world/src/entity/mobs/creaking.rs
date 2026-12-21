@@ -150,7 +150,11 @@ pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
     let plain = LayerSpec::plain;
     out.push(plain(M::Creaking, texture()));
     if eyes_glowing(a.flags.on(AppearanceFlag::CreakingActive), false, false) {
-        out.push(plain(M::Creaking, eyes_texture()).glowing());
+        out.push(
+            plain(M::Creaking, eyes_texture())
+                .glowing()
+                .shown_when_invisible(),
+        );
     }
 }
 

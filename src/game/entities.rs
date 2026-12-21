@@ -992,16 +992,28 @@ impl InWorld {
             Some(player) if entity.kind == EntityKind::Player => &player.name,
             _ => entity.uuid.hyphenated().encode_lower(&mut uuid_text),
         };
-        let color = self
-            .scoreboard
+        Some(self.team_color(holder))
+    }
+
+    /// `Entity.getTeamColor` of the glowing local player.
+    fn own_outline_color(&self) -> Option<[u8; 3]> {
+        if !self.effects.glowing() {
+            return None;
+        }
+        let name = self.players.get(&self.uuid).map_or("", |p| &*p.name);
+        Some(self.team_color(name))
+    }
+
+    /// The colour of the score holder `holder`'s team, white without one.
+    fn team_color(&self, holder: &str) -> [u8; 3] {
+        self.scoreboard
             .team_of(holder)
             .and_then(|(_, team)| team.look.color)
             .map_or([255, 255, 255], |c| {
                 c.named()
                     .rgb()
                     .map(|v| (v * 255.0).round().saturating_as::<u8>())
-            });
-        Some(color)
+            })
     }
 
     /// The items flying into hands (`ItemPickupParticle`).
@@ -1031,15 +1043,15 @@ impl InWorld {
         }
     }
 
-    /// The own player in third person: its body, armor, items and shadow.
+    /// The own player in third person: its body, armor, items and shadow, the first three
+    /// marked `glowing` while it glows.
     pub(super) fn own_avatar_draws(
         &mut self,
         renderer: &mut ActiveRenderer,
         assets: &WorldResources,
-        state: AvatarRenderState,
-        main_arm: Arm,
+        (state, main_arm): (AvatarRenderState, Arm),
         frame: EntityFrame<'_>,
-        out: &mut Vec<EntityDraw>,
+        (out, glowing): (&mut Vec<EntityDraw>, &mut Vec<(usize, [u8; 3])>),
     ) {
         let levels = self.levels_at_eye(self.player.tick_eye().as_vec3(), 0);
         let light = lightmap::sample_lit(levels[0], levels[1], frame.lightmap);
@@ -1079,6 +1091,7 @@ impl InWorld {
                 own: true,
             };
         }
+        mark_glowing(glowing, first..out.len(), self.own_outline_color());
         // Its fire, at block light 15.
         if !spectator && self.effects.on_fire() {
             let (min, max) = self.player.render_bounds();
@@ -1131,8 +1144,7 @@ impl InWorld {
 
 /// `LivingEntityRenderer`.
 pub(super) fn shows_when_invisible(entity: &melon_world::entity::tracker::ClientEntity) -> bool {
-    !entity.appearance.invisible()
-        || (mobs::wears_armor(entity.kind) && !entity.equipment.is_empty())
+    !entity.appearance.invisible() || mobs::shows_when_invisible(entity)
 }
 
 /// `point` from the block `origin`, worked out in doubles: a model
@@ -1703,12 +1715,16 @@ fn submit_mob(
 }
 
 /// How a mob's `layer` of a body drawn as `look` shows: the model (`body`) as `look` says,
-/// the armor always, and of an invisible body only what the layers checking `isInvisible`
-/// still outline.
+/// the armor and what never checks `isInvisible` always, and of the other layers of an
+/// invisible body only what they still outline.
 fn layer_look(look: BodyLook, layer: &LayerSpec, body: bool, glowing: bool) -> BodyLook {
     match look {
         BodyLook::Shown => BodyLook::Shown,
-        _ if layer.flags.on(LayerFlag::CopyHumanoid) => BodyLook::Shown,
+        _ if layer.flags.on(LayerFlag::CopyHumanoid)
+            || layer.flags.on(LayerFlag::ShownWhenInvisible) =>
+        {
+            BodyLook::Shown
+        }
         _ if body => look,
         _ if layer.flags.on(LayerFlag::OutlinedWhenInvisible) => BodyLook::outlined(glowing),
         _ => BodyLook::Hidden,

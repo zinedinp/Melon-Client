@@ -88,11 +88,10 @@ impl InWorld {
     pub(super) fn own_body_look(&self) -> BodyLook {
         let invisible = self.effects.invisible();
         let holder = self.players.get(&self.uuid).map(|p| &*p.name);
-        // Melon draws no outline round the player's own body.
         BodyLook::of(
             invisible,
             invisible && holder.is_none_or(|name| self.invisible_to_viewer(name)),
-            false,
+            self.effects.glowing(),
         )
     }
 

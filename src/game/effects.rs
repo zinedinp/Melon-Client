@@ -21,6 +21,8 @@ melon_core::bits! {
         OnFire,
         /// `Entity.FLAG_INVISIBLE`.
         Invisible,
+        /// `Entity.FLAG_GLOWING`.
+        Glowing,
     }
 }
 
@@ -80,6 +82,15 @@ impl EffectState {
 
     pub(super) fn set_invisible(&mut self, on: bool) {
         self.flags.set(SharedFlag::Invisible, on);
+    }
+
+    /// `Entity.isCurrentlyGlowing` on the client (shared flag 6).
+    pub(super) fn glowing(&self) -> bool {
+        self.flags.on(SharedFlag::Glowing)
+    }
+
+    pub(super) fn set_glowing(&mut self, on: bool) {
+        self.flags.set(SharedFlag::Glowing, on);
     }
 
     pub(super) fn set_nausea_ticks(&mut self, ticks: i32) {

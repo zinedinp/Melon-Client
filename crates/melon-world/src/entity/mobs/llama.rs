@@ -195,7 +195,7 @@ pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
                     "minecraft:trader_llama"
                 };
                 equipment_asset::each_asset_texture(asset, "llama_body", None, |texture, tint| {
-                    out.push(LayerSpec::pooled(decor, texture, tint));
+                    out.push(LayerSpec::pooled(decor, texture, tint).shown_when_invisible());
                 });
             }
         }

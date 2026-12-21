@@ -116,14 +116,14 @@ impl InWorld {
         if hand && !view.spectator && !self.hud_hidden {
             self.hand_draws(assets, view, config, &mut draws);
         }
+        let mut glowing = Vec::new();
         if own_body && own_visible {
             count += 1;
-            self.own_body_draws(renderer, assets, view, config, &mut draws);
+            self.own_body_draws(renderer, assets, view, config, (&mut draws, &mut glowing));
         }
         let body_drawn = own_body && own_visible;
         let shadow_draws =
             self.shadow_only_draws(renderer, assets, (view, config), shadow_only, body_drawn);
-        let mut glowing = Vec::new();
         self.entity_draws(renderer, assets, visible, frame, &mut draws, &mut glowing);
         self.pickup_draws(assets, partial, params, &mut draws);
         self.head_draws(assets, &placed.heads, params, &mut draws);
@@ -192,7 +192,8 @@ impl InWorld {
     ) -> Vec<EntityDraw> {
         let mut out = Vec::new();
         if shadow_only.own_body && !body_drawn && self.own_is_camera() {
-            self.own_body_draws(renderer, assets, view, config, &mut out);
+            // Shadows draw no outline.
+            self.own_body_draws(renderer, assets, view, config, (&mut out, &mut Vec::new()));
         }
         if !shadow_only.entities.is_empty() {
             let mut unseen = Vec::new();
@@ -298,7 +299,7 @@ impl InWorld {
         assets: &WorldResources,
         view: &FrameView,
         config: &Config,
-        out: &mut Vec<EntityDraw>,
+        draws: (&mut Vec<EntityDraw>, &mut Vec<(usize, [u8; 3])>),
     ) {
         let (main_arm, partial) = (config.main_hand, view.partial);
         let (arms, swing) = if view.spectator {
@@ -325,6 +326,12 @@ impl InWorld {
         if state.death_time > 0.0 {
             state.humanoid.walk_speed = 0.0;
         }
-        self.own_avatar_draws(renderer, assets, state, main_arm, view.entity_frame(), out);
+        self.own_avatar_draws(
+            renderer,
+            assets,
+            (state, main_arm),
+            view.entity_frame(),
+            draws,
+        );
     }
 }

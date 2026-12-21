@@ -73,6 +73,9 @@ melon_core::bits! {
         /// `SheepWoolLayer` and `SlimeOuterLayer`: of an invisible body, still outlined
         /// while it glows.
         OutlinedWhenInvisible,
+        /// Drawn whether or not the body is invisible: the eyes, energy swirls and
+        /// equipment, whose layers never check `isInvisible`.
+        ShownWhenInvisible,
     }
 }
 
@@ -143,6 +146,14 @@ impl LayerSpec {
         }
     }
 
+    /// Drawn on an invisible body too ([`LayerFlag::ShownWhenInvisible`]).
+    pub(super) fn shown_when_invisible(self) -> Self {
+        Self {
+            flags: self.flags.with(LayerFlag::ShownWhenInvisible, true),
+            ..self
+        }
+    }
+
     /// Drawn at full brightness (`RenderTypes.eyes`).
     pub(super) fn glowing(self) -> Self {
         Self {
@@ -201,7 +212,8 @@ impl LayerSpec {
             flags: self
                 .flags
                 .with(LayerFlag::Additive, true)
-                .with(LayerFlag::FullBright, true),
+                .with(LayerFlag::FullBright, true)
+                .with(LayerFlag::ShownWhenInvisible, true),
             tint: [128.0 / 255.0; 3],
             overlay: Some(0.0),
             ..self
@@ -295,6 +307,19 @@ pub fn layers(
         _ => more_layers(entity, partial, hat, out),
     }
     equipment_layers(entity, out);
+}
+
+/// Whether anything of the invisible `entity` still shows: what it wears or holds, or a
+/// layer that never checks `isInvisible`.
+#[must_use]
+pub fn shows_when_invisible(entity: &ClientEntity) -> bool {
+    if !entity.equipment.is_empty() {
+        return true;
+    }
+    let mut out = Vec::new();
+    layers(entity, 0.0, &|_| villager::Hat::None, &mut out);
+    out.iter()
+        .any(|layer| layer.flags.on(LayerFlag::ShownWhenInvisible))
 }
 
 /// [`layers`]' main body from the bee on.

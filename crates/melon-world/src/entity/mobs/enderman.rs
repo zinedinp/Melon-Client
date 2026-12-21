@@ -107,7 +107,11 @@ pub(crate) fn setup_anim(parts: &HumanoidParts, pose: &mut ModelPose, enderman: 
 pub(super) fn push_layers(out: &mut Vec<LayerSpec>) {
     let plain = LayerSpec::plain;
     out.push(plain(M::Enderman, "minecraft:entity/enderman/enderman"));
-    out.push(plain(M::Enderman, "minecraft:entity/enderman/enderman_eyes").glowing());
+    out.push(
+        plain(M::Enderman, "minecraft:entity/enderman/enderman_eyes")
+            .glowing()
+            .shown_when_invisible(),
+    );
 }
 
 #[cfg(test)]

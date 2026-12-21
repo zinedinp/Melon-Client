@@ -122,7 +122,12 @@ pub(super) fn push_equipment_textures(
     let foil = crate::glint::has_foil(stack);
     let mut first = true;
     equipment_asset::each_texture(stack, folder, |texture, tint| {
-        out.push(LayerSpec::pooled(model, texture, tint).with_foil(foil && first));
+        // `SimpleEquipmentLayer` and its like never check `isInvisible`.
+        out.push(
+            LayerSpec::pooled(model, texture, tint)
+                .with_foil(foil && first)
+                .shown_when_invisible(),
+        );
         first = false;
     });
 }

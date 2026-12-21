@@ -127,6 +127,8 @@ impl InWorld {
             self.effects.set_on_fire(shared & (1 << FLAG_ON_FIRE) != 0);
             // `Entity.FLAG_INVISIBLE`.
             self.effects.set_invisible(shared & (1 << 5) != 0);
+            // `Entity.FLAG_GLOWING`.
+            self.effects.set_glowing(shared & (1 << 6) != 0);
             self.player.set_gliding(shared & (1 << 7) != 0);
             // Shared flag 3: the flag only, `LivingEntity.setSprinting` isn't called.
             self.player.set_synced_sprinting(shared & (1 << 3) != 0);

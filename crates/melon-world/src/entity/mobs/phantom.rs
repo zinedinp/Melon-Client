@@ -107,7 +107,7 @@ pub(crate) fn setup_anim(parts: &PhantomParts, pose: &mut ModelPose, flap_time: 
 pub(super) fn push_layers(out: &mut Vec<LayerSpec>) {
     let plain = LayerSpec::plain;
     out.push(plain(M::Phantom, TEXTURE));
-    out.push(plain(M::Phantom, EYES).glowing());
+    out.push(plain(M::Phantom, EYES).glowing().shown_when_invisible());
 }
 
 #[cfg(test)]

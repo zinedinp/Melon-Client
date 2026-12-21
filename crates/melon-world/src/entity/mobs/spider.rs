@@ -126,7 +126,11 @@ pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
                     "minecraft:entity/spider/cave_spider"
                 },
             ));
-            out.push(plain(M::Spider, "minecraft:entity/spider/spider_eyes").glowing());
+            out.push(
+                plain(M::Spider, "minecraft:entity/spider/spider_eyes")
+                    .glowing()
+                    .shown_when_invisible(),
+            );
         }
         _ => {}
     }
