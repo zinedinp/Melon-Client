@@ -70,6 +70,42 @@ pub struct OwnSound {
     pub neutral: bool,
 }
 
+/// `Illusioner.aiStep` on the client: while invisible its images step, and spread anew
+/// with 16 clouds and `illusioner.mirror_move` when it is hit or every minute.
+fn mirror_illusioner(
+    entity: &mut super::ClientEntity,
+    sounds: &mut Vec<OwnSound>,
+    particles: &mut Vec<crate::particle::Spawn>,
+) {
+    use crate::particle::{Kind, Spawn};
+    let Some(illusion) = entity.illusion.as_deref_mut() else {
+        return;
+    };
+    if !entity.appearance.invisible() {
+        return;
+    }
+    let hurt = (entity.wince.hurt_time, super::HURT_DURATION);
+    if !illusion.tick(hurt, entity.age.wrapping_as::<i32>(), &mut entity.random) {
+        return;
+    }
+    let (w, h) = entity.size();
+    let (w, h) = (f64::from(w), f64::from(h));
+    for _ in 0..16 {
+        // `getRandomX(0.5)`, `getRandomY()` and `getZ(0.5)`, which isn't random.
+        let x = entity.pos.x + w * (2.0 * entity.random.next_double() - 1.0) * 0.5;
+        let y = entity.pos.y + h * entity.random.next_double();
+        let at = DVec3::new(x, y, entity.pos.z + w * 0.5);
+        particles.push(Spawn::simple(Kind::Cloud, at, DVec3::ZERO));
+    }
+    sounds.push(OwnSound {
+        event: "entity.illusioner.mirror_move",
+        at: entity.pos,
+        pitch: 1.0,
+        volume: 1.0,
+        neutral: false,
+    });
+}
+
 /// A boat over bubble columns, every client's: `applyEffectsFromBlocks`
 /// twice over the tick's move (`onAboveBubbleColumn`'s odd splash), then
 /// `tickBubbleColumn`'s rock.
@@ -245,6 +281,7 @@ impl Entities {
                 );
             }
             entity.tick(speed);
+            mirror_illusioner(entity, &mut self.own_sounds, &mut self.own_particles);
             for (event, pitch) in entity.sounds.drain(..) {
                 // `Warden.tick`'s heartbeat: volume 5.
                 self.own_sounds.push(OwnSound {

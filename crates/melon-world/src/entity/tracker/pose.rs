@@ -190,6 +190,17 @@ impl ClientEntity {
         self.gear.back.cloak.bob(partial)
     }
 
+    /// `Illusioner.getIllusionOffsets` of an invisible illusioner; `None` when it draws once.
+    pub fn illusion_offsets(
+        &self,
+        partial: f32,
+    ) -> Option<[DVec3; crate::entity::illusion::IMAGES]> {
+        let illusion = self.illusion.as_deref()?;
+        self.appearance
+            .invisible()
+            .then(|| illusion.offsets(partial))
+    }
+
     /// `LivingEntity.hurtTime`, `deathTime` and `getHurtDir`.
     pub const fn hurt_and_death(&self) -> (i32, i32, f32) {
         (

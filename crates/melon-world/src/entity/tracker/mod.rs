@@ -226,6 +226,8 @@ pub struct ClientEntity {
     golem: (i32, i32),
     /// A warden's tendrils and heartbeat.
     pub warden: mobs::warden::WardenClock,
+    /// An illusioner's mirror images; `None` for any other kind.
+    illusion: Option<Box<crate::entity::illusion::Illusion>>,
     /// Sounds the entity makes itself this tick (a warden's heartbeat),
     /// with their pitch.
     pub(super) sounds: Vec<(&'static str, f32)>,
@@ -394,6 +396,7 @@ impl ClientEntity {
             anim: Default::default(),
             golem: (0, 0),
             warden: mobs::warden::WardenClock::default(),
+            illusion: (kind == EntityKind::Illusioner).then(Box::default),
             sounds: Vec::new(),
             random: JavaRandom::create(),
             swell: 0,

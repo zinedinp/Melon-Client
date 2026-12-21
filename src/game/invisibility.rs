@@ -2,6 +2,7 @@
 
 use super::InWorld;
 use melon_render::{Blending, EntityDraw, RenderLayer};
+use melon_world::entity::kind::EntityKind;
 use melon_world::entity::tracker::ClientEntity;
 
 /// `forceTransparent`'s colour `654311423`: alpha `0x26`.
@@ -71,7 +72,8 @@ impl InWorld {
 
     /// How a tracked entity's body is drawn; only a living one's shows while invisible.
     pub(super) fn body_look(&self, entity: &ClientEntity) -> BodyLook {
-        if !entity.appearance.invisible() {
+        // `IllusionerRenderer.isBodyVisible`: it shows its images instead.
+        if !entity.appearance.invisible() || entity.kind == EntityKind::Illusioner {
             return BodyLook::Shown;
         }
         if !entity.is_living() {

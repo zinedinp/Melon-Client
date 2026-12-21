@@ -24,6 +24,7 @@ use melon_world::entity::appearance::ThingFlag;
 use melon_world::entity::appearance::{AppearanceFlag, SLEEPING_POS_INDEX};
 use melon_world::entity::cape::BackPose;
 use melon_world::entity::humanoid::{self, ArmPose, HumanoidParts};
+use melon_world::entity::illusion;
 use melon_world::entity::item_drop;
 use melon_world::entity::kind::EntityKind;
 use melon_world::entity::mobs::LayerFlag;
@@ -735,14 +736,35 @@ impl InWorld {
             } else {
                 let beam = self.crystal_beam(entity, partial);
                 let body = self.body_look(entity);
-                Self::submit_other(
-                    (&mut self.entity_meshes, &self.level),
-                    renderer,
-                    assets,
-                    (entity, beam, body),
-                    (placed, frame),
-                    out,
-                );
+                match entity.illusion_offsets(partial) {
+                    // `IllusionerRenderer.submit`: one body at each image, wobbling.
+                    Some(offsets) => {
+                        let age = entity.age_in_ticks(partial);
+                        for (i, offset) in offsets.into_iter().enumerate() {
+                            let image = out.len();
+                            Self::submit_other(
+                                (&mut self.entity_meshes, &self.level),
+                                renderer,
+                                assets,
+                                (entity, beam, body),
+                                (placed, frame),
+                                out,
+                            );
+                            let shift = (offset + illusion::wobble(i, age)).as_vec3();
+                            for draw in &mut out[image..] {
+                                draw.model = Mat4::from_translation(shift) * draw.model;
+                            }
+                        }
+                    }
+                    None => Self::submit_other(
+                        (&mut self.entity_meshes, &self.level),
+                        renderer,
+                        assets,
+                        (entity, beam, body),
+                        (placed, frame),
+                        out,
+                    ),
+                }
             }
             // `EntityRenderDispatcher.submit`: the fire after the entity,
             // at its light (block light 15 while it burns).
@@ -1166,7 +1188,12 @@ pub(super) fn visible_entities(
         .iter()
         .filter(|e| e.kind != EntityKind::Other && drawn(e))
         .filter(|e| {
-            let (min, max) = e.bounds(partial);
+            let (mut min, mut max) = e.bounds(partial);
+            // `IllusionerRenderer.getBoundingBoxForCulling`: wide enough for its images.
+            if e.kind == EntityKind::Illusioner {
+                let images = DVec3::new(3.0, 0.0, 3.0);
+                (min, max) = (min - images, max + images);
+            }
             e.in_draw_range(culler.eye(), partial, view_scale)
                 && (!e.affected_by_culling() || culler.sees_entity(min, max))
                 && culler.in_compiled_section(min, max, &compiled)

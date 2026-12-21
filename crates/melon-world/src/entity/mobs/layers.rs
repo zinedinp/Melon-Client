@@ -313,7 +313,8 @@ pub fn layers(
 /// layer that never checks `isInvisible`.
 #[must_use]
 pub fn shows_when_invisible(entity: &ClientEntity) -> bool {
-    if !entity.equipment.is_empty() {
+    // `IllusionerRenderer.isBodyVisible`: its images.
+    if entity.kind == EntityKind::Illusioner || !entity.equipment.is_empty() {
         return true;
     }
     let mut out = Vec::new();
