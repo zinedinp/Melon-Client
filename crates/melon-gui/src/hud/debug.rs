@@ -6,6 +6,7 @@
 
 use std::cell::{Cell, RefCell};
 
+use super::debug_charts::{ChartPaint, DebugCharts};
 use super::debug_entries::{DebugEntries, Entry};
 use super::debug_layout::{
     Columns, Custom, Displayer, FALSE_RED, Fact, NamedFact, Paint, SectionGrid, groups,
@@ -62,6 +63,8 @@ pub struct DebugContext<'a> {
     pub day: i64,
     pub day_time: i64,
     pub extras: DebugExtras,
+    /// What F3's charts read.
+    pub charts: super::debug_charts::ChartContext,
 }
 
 /// What the game works out itself, one field per entry; each is left
@@ -123,7 +126,7 @@ pub struct RenderStats {
 }
 
 /// Each entry that is on, in `Identifier` order, then the help.
-fn collect(context: &DebugContext<'_>) -> Displayer {
+fn collect(context: &DebugContext<'_>, charts: (bool, bool, bool)) -> Displayer {
     let mut displayer = Displayer::default();
     for entry in context.entries.enabled() {
         add_entry(&mut displayer, entry, context);
@@ -131,28 +134,59 @@ fn collect(context: &DebugContext<'_>) -> Displayer {
     let entries = context.entries;
     finish(
         &mut displayer,
-        entries
-            .overlay_visible()
-            .then(|| entries.is_enabled(Entry::LightmapTexture)),
+        entries.overlay_visible().then(|| Help {
+            charts,
+            lightmap: entries.is_enabled(Entry::LightmapTexture),
+            local_server: context.charts.local_server,
+        }),
     );
     displayer
 }
 
-/// The miscellaneous group last, then, with F3 open, the help: whether
-/// the lightmap shows, and how to choose the entries. Melon has no
-/// debug charts (F3 + 1 to 3) and its debug keys are not rebound.
-fn finish(displayer: &mut Displayer, lightmap_with_overlay: Option<bool>) {
+/// What F3's help says is shown.
+struct Help {
+    /// The profiler, FPS and network charts asked for.
+    charts: (bool, bool, bool),
+    lightmap: bool,
+    local_server: bool,
+}
+
+/// The miscellaneous group last, then, with F3 open, the help: which
+/// charts show, and how to choose the entries. Melon's debug keys are not
+/// rebound.
+fn finish(displayer: &mut Displayer, help: Option<Help>) {
     displayer.misc_last();
-    if let Some(lightmap) = lightmap_with_overlay {
-        let shown = if lightmap { "visible" } else { "hidden" };
-        displayer.lines(
-            groups::HELP,
-            [
-                format!("[F3+4] Lightmap {shown}"),
-                "To edit: press [F3+F6]".to_owned(),
-            ],
-        );
-    }
+    let Some(help) = help else {
+        return;
+    };
+    let chart = |key: u8, name: &str, on: bool| {
+        format!(
+            "[F3+{key}] {name} {}",
+            if on { "visible" } else { "hidden" }
+        )
+    };
+    let (profiler, fps, network) = help.charts;
+    let (fps_name, network_name) = if help.local_server {
+        ("fps + tps", "Ping")
+    } else {
+        ("fps", "Bandwidth + Ping")
+    };
+    displayer.lines(
+        groups::HELP,
+        [
+            format!(
+                "Debug charts: {}; {};",
+                chart(1, "Profiler", profiler),
+                chart(2, fps_name, fps)
+            ),
+            format!(
+                "{}; {}",
+                chart(3, network_name, network),
+                chart(4, "Lightmap", help.lightmap)
+            ),
+            "To edit: press [F3+F6]".to_owned(),
+        ],
+    );
 }
 
 fn named(name: &str, fact: Fact) -> NamedFact {
@@ -574,6 +608,7 @@ pub struct DebugOverlay {
     columns: RefCell<Columns>,
     /// `lastDebugEntriesVersion`.
     version: Cell<Option<u64>>,
+    charts: DebugCharts,
 }
 
 /// The entries the overlay and its options screen both see.
@@ -602,6 +637,48 @@ impl DebugOverlay {
     #[must_use]
     pub fn shared(&self) -> SharedEntries {
         std::rc::Rc::clone(&self.entries)
+    }
+
+    #[must_use]
+    pub fn charts(&self) -> &DebugCharts {
+        &self.charts
+    }
+
+    pub fn charts_mut(&mut self) -> &mut DebugCharts {
+        &mut self.charts
+    }
+
+    /// F3 + 1: `toggleProfilerChart`, opening F3 for it.
+    pub fn toggle_profiler_chart(&mut self) {
+        let open = self.charts.toggle_profiler(self.visible());
+        self.open_if(open);
+    }
+
+    /// F3 + 2: `toggleFpsCharts`.
+    pub fn toggle_fps_charts(&mut self) {
+        let open = self.charts.toggle_fps(self.visible());
+        self.open_if(open);
+    }
+
+    /// F3 + 3: `toggleNetworkCharts`.
+    pub fn toggle_network_charts(&mut self) {
+        let open = self.charts.toggle_network(self.visible());
+        self.open_if(open);
+    }
+
+    fn open_if(&mut self, open: bool) {
+        if open {
+            self.set_visible(true);
+        }
+    }
+
+    /// `showProfilerChart`, `showFpsCharts`, `showNetworkCharts`: asked
+    /// for, and F3 open.
+    #[must_use]
+    pub fn shown_charts(&self) -> (bool, bool, bool) {
+        let open = self.visible();
+        let (profiler, fps, network) = self.charts.asked();
+        (open && profiler, open && fps, open && network)
     }
 
     pub fn toggle(&mut self) {
@@ -650,7 +727,7 @@ impl DebugOverlay {
         if self.version.replace(Some(version)) != Some(version) {
             columns.clear();
         }
-        let placed = columns.layout(collect(context), height);
+        let placed = columns.layout(collect(context, self.charts.asked()), height);
         Paint {
             draw_list,
             font,
@@ -658,6 +735,16 @@ impl DebugOverlay {
             white,
         }
         .draw(&placed, width);
+        if context.entries.overlay_visible() {
+            let mut paint = ChartPaint {
+                draw_list,
+                font,
+                font_textures,
+                white,
+            };
+            self.charts
+                .draw(&mut paint, &context.charts, (width, height));
+        }
     }
 }
 
@@ -729,7 +816,12 @@ mod tests {
         let mut displayer = Displayer::default();
         displayer.fact(groups::MISC, "Day", Fact::of(1));
         displayer.line(groups::FRAME, "frame");
-        finish(&mut displayer, Some(false));
+        let help = Help {
+            charts: (false, true, false),
+            lightmap: false,
+            local_server: true,
+        };
+        finish(&mut displayer, Some(help));
         assert_eq!(displayer.group_ids(), ["melon:frame", "misc", "help"]);
         let mut shut = Displayer::default();
         finish(&mut shut, None);

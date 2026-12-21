@@ -211,6 +211,8 @@ pub struct InWorld {
     game_mode: LocalGameMode,
     /// `EntityEvent.PERMISSION_LEVEL_*`: 0 (none) to 4 (owner).
     permission_level: u8,
+    /// F3 + I's query for the server's NBT.
+    tag_queries: debug::query::TagQueries,
     /// The player list, by profile id.
     players: HashMap<uuid::Uuid, PlayerEntry>,
     /// Objectives, scores and teams.
@@ -514,6 +516,7 @@ impl InWorld {
             status,
             game_mode,
             permission_level: 0,
+            tag_queries: debug::query::TagQueries::default(),
             players: HashMap::new(),
             scoreboard: melon_world::scoreboard::Scoreboard::default(),
             tab_list: melon_gui::hud::player_tab::PlayerTabOverlay::default(),

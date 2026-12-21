@@ -6,6 +6,7 @@ pub mod game;
 pub mod level;
 pub mod mod_channels;
 mod session;
+pub mod snbt;
 pub mod stats;
 
 pub use session::{Play, PlayListener};

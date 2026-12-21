@@ -4,6 +4,7 @@ pub mod bars;
 pub mod boss;
 pub mod contextual;
 pub mod debug;
+pub mod debug_charts;
 pub mod debug_entries;
 pub mod debug_layout;
 pub mod effects;

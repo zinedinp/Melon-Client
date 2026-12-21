@@ -329,6 +329,17 @@ impl InWorld {
             subsystems: lines_of(Entry::Subsystems, &|| self.subsystems.lines().to_vec()),
             day: self.clocks.environment(0.0).day,
             day_time: self.clocks.environment(0.0).day_time,
+            charts: melon_gui::hud::debug_charts::ChartContext {
+                // `TickRateManager.millisecondsPerTick`.
+                mspt: 1000.0 / self.level_settings.tick_rate,
+                local_server: self.joined.is_integrated(),
+                connected: true,
+                framerate_limit: frame.framerate_limit,
+                profile: self.debug.shown_charts().0.then(|| {
+                    let (total, phases) = self.profiler.smoothed();
+                    (total, phases.to_vec())
+                }),
+            },
             extras: {
                 let mut extras = self.debug_extras(frame);
                 if entries.is_enabled(melon_gui::hud::debug_entries::Entry::PostEffects) {
@@ -372,6 +383,8 @@ pub(super) struct FpsCounter {
     pub(super) frames: u32,
     pub(super) last_second: Instant,
     pub(super) fps: u32,
+    /// `Minecraft.lastNanoTime`.
+    pub(super) last_frame: Option<Instant>,
 }
 
 impl FpsCounter {
@@ -380,15 +393,22 @@ impl FpsCounter {
             frames: 0,
             last_second: Instant::now(),
             fps: 0,
+            last_frame: None,
         }
     }
 
-    pub(super) fn tick(&mut self, now: Instant) {
+    /// Counts a frame; the time since the last, in ns.
+    pub(super) fn tick(&mut self, now: Instant) -> Option<i64> {
+        let since = self
+            .last_frame
+            .replace(now)
+            .map(|last| now.duration_since(last).as_nanos().saturating_as::<i64>());
         self.frames += 1;
         if now.duration_since(self.last_second).as_secs_f32() >= 1.0 {
             self.fps = self.frames;
             self.frames = 0;
             self.last_second = now;
         }
+        since
     }
 }

@@ -2,7 +2,9 @@
 //! into the world ([`view`], [`visualizers`]) and what is read off the
 //! integrated server ([`server`]).
 
+pub(super) mod charts;
 pub(super) mod info;
+pub(super) mod query;
 pub(super) mod server;
 pub(super) mod view;
 pub(super) mod visualizers;

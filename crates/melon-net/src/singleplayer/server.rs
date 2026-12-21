@@ -126,6 +126,35 @@ impl IntegratedServer {
         self.pumpkin.upgrade().map(|server| server.get_mspt())
     }
 
+    /// `IntegratedServer.getTickTimeLogger`: the ticks finished since
+    /// `seen`, each as `TpsDebugDimensions` (full tick, tick method,
+    /// tasks, idle) in ns, as Pumpkin sends them in `ClientboundDebugSamplePacket`.
+    /// Pumpkin counts a tick before it stores its time, so the newest waits
+    /// for the next call.
+    #[must_use]
+    pub fn tick_samples(&self, seen: &mut i32) -> Vec<[i64; 4]> {
+        let Some(server) = self.pumpkin.upgrade() else {
+            return Vec::new();
+        };
+        let done = server
+            .tick_count
+            .load(std::sync::atomic::Ordering::Relaxed)
+            .saturating_sub(1);
+        let from = (*seen).max(done.saturating_sub(100));
+        *seen = done.max(*seen);
+        let target = server.tick_rate_manager.nanoseconds_per_tick();
+        let times = server
+            .tick_times_nanos
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        (from..done)
+            .map(|tick| {
+                let took = times[tick.rem_euclid(100).unsigned_abs().wrapping_as::<usize>()];
+                [took.max(target), took, 0, target.saturating_sub(took)]
+            })
+            .collect()
+    }
+
     /// Pumpkin's world of `dimension` (e.g. `minecraft:overworld`), for the
     /// F3 entries vanilla reads off its integrated server.
     #[must_use]

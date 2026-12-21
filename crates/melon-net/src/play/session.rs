@@ -313,6 +313,45 @@ impl Session {
         });
     }
 
+    /// `ServerboundBlockEntityTagQueryPacket` (`DebugQueryHandler`).
+    pub fn send_block_entity_tag_query(&self, transaction: i32, pos: [i32; 3]) {
+        self.send(game::id::SB_BLOCK_ENTITY_TAG_QUERY, |buf| {
+            varint::write_var_int(buf, transaction)?;
+            buf.write_all(&melon_protocol::reader::pack_block_pos(pos).to_be_bytes())?;
+            Ok(())
+        });
+    }
+
+    /// `ServerboundEntityTagQueryPacket` (`DebugQueryHandler`).
+    pub fn send_entity_tag_query(&self, transaction: i32, entity: i32) {
+        self.send(game::id::SB_ENTITY_TAG_QUERY, |buf| {
+            varint::write_var_int(buf, transaction)?;
+            varint::write_var_int(buf, entity)?;
+            Ok(())
+        });
+    }
+
+    /// `ServerboundPingRequestPacket` (`PingDebugMonitor.tick`): `Util.getMillis`.
+    pub fn send_ping_request(&self, millis: i64) {
+        self.send(game::id::SB_PING_REQUEST, |buf| {
+            buf.write_all(&millis.to_be_bytes())?;
+            Ok(())
+        });
+    }
+
+    /// `ServerboundDebugSubscriptionRequestPacket`: the set of
+    /// `DebugSubscriptions` ids; only `DEDICATED_SERVER_TICK_TIME` (0),
+    /// while the FPS charts show.
+    pub fn send_debug_subscriptions(&self, tick_time: bool) {
+        self.send(game::id::SB_DEBUG_SUBSCRIPTION_REQUEST, |buf| {
+            varint::write_var_int(buf, i32::from(tick_time))?;
+            if tick_time {
+                varint::write_var_int(buf, 0)?;
+            }
+            Ok(())
+        });
+    }
+
     pub fn send_position(
         &self,
         pos: (f64, f64, f64),

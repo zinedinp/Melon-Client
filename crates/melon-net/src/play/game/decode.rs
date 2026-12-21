@@ -264,6 +264,17 @@ pub enum GameEvent {
     },
     /// `ClientboundTrackedWaypointPacket`.
     Waypoint(WaypointUpdate),
+    /// `ClientboundTagQueryPacket`: the answer to the query `transaction`,
+    /// `None` without a tag.
+    TagQuery {
+        transaction: i32,
+        tag: Option<pumpkin_nbt::compound::NbtCompound>,
+    },
+    /// `ClientboundPongResponsePacket`: the time the ping carried, in ms.
+    Pong(i64),
+    /// `ClientboundDebugSamplePacket` of `RemoteDebugSampleType.TICK_TIME`:
+    /// one tick's `TpsDebugDimensions`, in ns.
+    TickTimeSample(Vec<i64>),
     /// `ClientboundRemoveMobEffectPacket`.
     RemoveMobEffect {
         entity_id: i32,
@@ -379,6 +390,33 @@ fn read_player_info(r: &mut Reader) -> Result<Vec<PlayerInfoUpdate>> {
         players.push(update);
     }
     Ok(players)
+}
+
+/// `ClientboundTagQueryPacket`: the transaction, then `readNbt`.
+fn tag_query(r: &mut Reader) -> Result<GameEvent> {
+    use pumpkin_protocol::ser::NetworkReadSliceExt;
+    let transaction = r.var_int()?;
+    let tag = r
+        .remaining()
+        .get_nbt(&pumpkin_data::packet::CURRENT_MC_VERSION)
+        .map_err(|e| anyhow::anyhow!("tag query NBT: {e}"))?;
+    let tag = match tag {
+        Some(pumpkin_nbt::tag::NbtTag::Compound(compound)) => Some(compound),
+        _ => None,
+    };
+    Ok(GameEvent::TagQuery { transaction, tag })
+}
+
+/// `ClientboundDebugSamplePacket`: `readLongArray`, then the
+/// `RemoteDebugSampleType`; only `TICK_TIME` (0) exists.
+fn debug_sample(r: &mut Reader) -> Result<GameEvent> {
+    let max = r.remaining().len() / 8;
+    let len = r.count(max)?;
+    let sample = (0..len).map(|_| r.i64_be()).collect::<Result<Vec<_>>>()?;
+    Ok(match r.var_int()? {
+        0 => GameEvent::TickTimeSample(sample),
+        _ => GameEvent::Ignored,
+    })
 }
 
 /// Decodes `pid` if it is one of the packets above.
@@ -570,6 +608,9 @@ fn level_state(pid: i32, r: &mut Reader<'_>) -> Result<Option<GameEvent>> {
         id::CB_BOSS_EVENT => GameEvent::Boss(super::boss::decode(r)?),
         id::CB_SET_TIME => time(r)?,
         id::CB_WAYPOINT => GameEvent::Waypoint(WaypointUpdate::read(r)?),
+        id::CB_PONG_RESPONSE => GameEvent::Pong(r.i64_be()?),
+        id::CB_TAG_QUERY => tag_query(r)?,
+        id::CB_DEBUG_SAMPLE => debug_sample(r)?,
         _ => return Ok(None),
     }))
 }

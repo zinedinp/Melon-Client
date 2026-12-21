@@ -46,6 +46,7 @@ impl InWorld {
                 self.tick_time = 0.0;
                 break;
             }
+            self.tick_debug_charts();
             if paused {
                 self.tick_paused(ui);
                 continue;

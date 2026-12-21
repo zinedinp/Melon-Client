@@ -62,7 +62,9 @@ impl InWorld {
         config: &Config,
         (block_gain, pack): (f32, Option<Switches>),
     ) -> FrameView {
-        self.fps.tick(now);
+        if let Some(nanos) = self.fps.tick(now) {
+            self.log_frame_duration(nanos);
+        }
         let partial = self.partial_tick();
         let mut camera = self.follow_camera_entity(
             (

@@ -94,6 +94,12 @@ impl FrameProfiler {
         }
     }
 
+    /// The smoothed frame and its phases, in ms, for F3's pie.
+    #[must_use]
+    pub fn smoothed(&self) -> (f32, &[(&'static str, f32)]) {
+        (self.frame_ms, &self.phases)
+    }
+
     /// Ends the phase `name`, which ran since the last mark.
     pub fn mark(&mut self, name: &'static str) {
         let now = Instant::now();

@@ -204,6 +204,11 @@ impl InWorld {
             GameEvent::Scores(packet) => self.apply_scores(packet),
             GameEvent::Boss(event) => self.hud.bosses.apply(event, lang),
             GameEvent::Waypoint(update) => self.waypoints.apply(update),
+            GameEvent::Pong(sent) => self.receive_pong(sent),
+            GameEvent::TagQuery { transaction, tag } => {
+                self.receive_tag_query(transaction, tag, lang, font);
+            }
+            GameEvent::TickTimeSample(sample) => self.receive_tick_sample(&sample),
 
             // The level.
             GameEvent::Entity(packet) => {

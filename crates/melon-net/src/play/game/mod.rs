@@ -96,6 +96,13 @@ pub mod id {
     pub(crate) const CB_SET_SIMULATION_DISTANCE: i32 = cb::SET_SIMULATION_DISTANCE.0;
     pub(crate) const CB_TICKING_STATE: i32 = cb::TICKING_STATE.0;
     pub(crate) const CB_TICKING_STEP: i32 = cb::TICKING_STEP.0;
+    pub(crate) const CB_PONG_RESPONSE: i32 = cb::PONG_RESPONSE.0;
+    pub(crate) const CB_DEBUG_SAMPLE: i32 = cb::DEBUG_SAMPLE.0;
+    pub(crate) const SB_PING_REQUEST: i32 = sb::PING_REQUEST.0;
+    pub(crate) const CB_TAG_QUERY: i32 = cb::TAG_QUERY.0;
+    pub(crate) const SB_BLOCK_ENTITY_TAG_QUERY: i32 = sb::BLOCK_ENTITY_TAG_QUERY.0;
+    pub(crate) const SB_ENTITY_TAG_QUERY: i32 = sb::ENTITY_TAG_QUERY.0;
+    pub(crate) const SB_DEBUG_SUBSCRIPTION_REQUEST: i32 = sb::DEBUG_SUBSCRIPTION_REQUEST.0;
 
     use pumpkin_data::packet::{clientbound::play as cb, serverbound::play as sb};
     pub(crate) const CB_ENTITY_EVENT: i32 = cb::ENTITY_EVENT.0;

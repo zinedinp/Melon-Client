@@ -102,6 +102,9 @@ impl InWorld {
             }
             return ScreenAction::None;
         }
+        if !self.keys.flags.on(KeyFlag::F3Held) {
+            self.pie_key(key);
+        }
         if debug_combo {
             let action = self.debug_key(key, ui);
             // `KeyboardHandler.keyPress`: a debug action lets go of its key's binds.
@@ -221,6 +224,38 @@ impl InWorld {
         Some(action)
     }
 
+    /// F3 + X: `improvedTransparency` flipped and saved.
+    fn toggle_improved_transparency(&mut self, ui: &WorldContext) -> ScreenAction {
+        let on = !ui.config.toggles.on(Toggle::ImprovedTransparency);
+        let key = if on {
+            "debug.improvedTransparency.on"
+        } else {
+            "debug.improvedTransparency.off"
+        };
+        self.debug_feedback(ui.lang, ui.font, key);
+        ScreenAction::ChangeConfig(Box::new(move |config| {
+            config.toggles.set(Toggle::ImprovedTransparency, on);
+        }))
+    }
+
+    /// `KeyboardHandler.keyPress`: a digit without F3 looks into the
+    /// profiler's pie while it shows (and goes on to the hotbar).
+    fn pie_key(&mut self, key: &Key) {
+        let Key::Character(c) = key else {
+            return;
+        };
+        let digit = c.chars().next().and_then(|c| c.to_digit(10));
+        if let Some(digit) = digit
+            && self.debug.shown_charts().0
+        {
+            let (total, phases) = self.profiler.smoothed();
+            let phases = phases.to_vec();
+            self.debug
+                .charts_mut()
+                .pie_key(digit.wrapping_as::<u8>(), (total, &phases));
+        }
+    }
+
     /// F3 + C: the command that puts the player where they are, looking where they look.
     fn location_command(&self) -> ScreenAction {
         let feet = self.player.pos();
@@ -233,6 +268,26 @@ impl InWorld {
             wrap_degrees(self.player.y_rot()),
             wrap_degrees(self.player.pitch()),
         ))
+    }
+
+    /// F3 + I for an operator: asks the server for the tag of what the
+    /// crosshair is on.
+    fn query_inspected(&mut self) {
+        if let Some(hit) = self.hit_block() {
+            let [x, y, z] = hit.pos;
+            let state = self.level.block_state(x, y, z).unwrap_or(0);
+            let setblock = super::super::debug::info::setblock_command(hit.pos, state);
+            self.query_block_tag(hit.pos, setblock);
+            return;
+        }
+        let Some(hit) = self.hit_entity() else {
+            return;
+        };
+        let Some(entity) = self.entities.get(hit.id) else {
+            return;
+        };
+        let (kind, at) = (entity.ty.resource_name, entity.tick_pos());
+        self.query_entity_tag(hit.id, kind, at);
     }
 
     /// F3 + I: the command that makes what the crosshair is on again, and
@@ -282,8 +337,14 @@ impl InWorld {
                 feedback(self, "debug.copy_location.message");
             }
             "d" => self.chat.clear_messages(),
+            // `keyDebugPofilingChart`, `keyDebugFpsCharts`, `keyDebugNetworkCharts`.
+            "1" => self.debug.toggle_profiler_chart(),
+            "2" => self.debug.toggle_fps_charts(),
+            "3" => self.debug.toggle_network_charts(),
             // `keyDebugLightmapTexture`.
             "4" => self.debug.entries_mut().toggle_lightmap_texture(),
+            // `keyDebugSwitchTranslucencyMode`.
+            "x" => action = self.toggle_improved_transparency(ui),
             "g" => {
                 let on = self.debug.entries_mut().toggle_status(Entry::ChunkBorders);
                 let key = on_off(
@@ -327,6 +388,11 @@ impl InWorld {
                         "debug.advanced_tooltips.off",
                     ),
                 );
+            }
+            // `copyRecreateCommand`: an operator gets the server's NBT,
+            // unless Shift asks for the client's (which Melon lacks).
+            "i" if self.can_switch_game_mode() && !melon_gui::input_state::shift_down() => {
+                self.query_inspected();
             }
             "i" => {
                 if let Some((command, message)) = self.inspect_command() {
