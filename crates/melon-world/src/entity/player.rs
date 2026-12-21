@@ -2,6 +2,7 @@
 
 use glam::{Mat4, Vec3};
 
+use super::avatar_rotations::Flight;
 use super::humanoid::{self, HumanoidParts, HumanoidRenderState, OVERLAY_SCALE};
 use super::living::{self, LivingRenderState, Lying, Placement, Swim};
 use super::magic_name::Magic;
@@ -257,6 +258,8 @@ pub struct AvatarRenderState {
     pub lying: Option<Lying>,
     /// Drawn upside down, with the body's height.
     pub upside_down: Option<f32>,
+    /// Gliding or in a riptide spin.
+    pub flight: Flight,
     /// `LivingEntity.getScale`.
     pub scale: f32,
 }
@@ -386,8 +389,9 @@ impl PlayerModel {
     /// From model pixels to the world.
     #[must_use]
     pub fn root_transform(state: &AvatarRenderState) -> Mat4 {
+        // `AvatarRenderer.getRenderOffset`.
         let crouch = if state.humanoid.flags.on(HumanoidFlag::Crouching) {
-            -2.0 / 16.0
+            state.scale * -2.0 / 16.0
         } else {
             0.0
         };
@@ -395,10 +399,12 @@ impl PlayerModel {
             position: state.position + Vec3::new(0.0, crouch, 0.0),
             body_rot: state.body_yaw,
             x_rot: state.humanoid.x_rot,
+            age_in_ticks: state.humanoid.age_in_ticks,
             death_time: state.death_time,
             swim: state.swim,
             lying: state.lying,
             upside_down: state.upside_down,
+            flight: state.flight,
             scale: state.scale,
             ..Default::default()
         };

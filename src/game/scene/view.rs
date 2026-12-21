@@ -69,6 +69,7 @@ impl InWorld {
             self.fov_with_effects(f32::from(config.fov), partial),
             camera::far_plane(config.render_distance),
             (aspect, f32::from(config.fov)),
+            self.entities.own_vehicle_camera(),
         );
         camera.bob = self.hurt_bob(config.damage_tilt_strength.nearest_as::<f32>(), partial);
         if config.toggles.on(Toggle::BobView) {

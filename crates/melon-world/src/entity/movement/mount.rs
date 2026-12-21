@@ -40,6 +40,8 @@ pub(crate) struct RideAttributes {
     pub water_movement_efficiency: f32,
     pub friction_modifier: f32,
     pub air_drag_modifier: f32,
+    /// `CAMERA_DISTANCE`, for the rider's third-person view.
+    pub camera_distance: f32,
 }
 
 impl Default for RideAttributes {
@@ -52,6 +54,7 @@ impl Default for RideAttributes {
             water_movement_efficiency: 0.0,
             friction_modifier: 1.0,
             air_drag_modifier: 1.0,
+            camera_distance: 4.0,
         }
     }
 }

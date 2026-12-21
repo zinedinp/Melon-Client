@@ -2,6 +2,7 @@
 
 use glam::{Mat4, Vec3};
 
+use super::avatar_rotations::{Flight, spin_turn};
 use crate::block_placement::Dir;
 use melon_core::math::angle::Rotation;
 use melon_core::math::wrap_degrees;
@@ -101,6 +102,8 @@ pub struct LivingRenderState {
     pub lying: Option<Lying>,
     /// Drawn upside down (`isUpsideDown`), turned over about this height.
     pub upside_down: Option<f32>,
+    /// Gliding or in a riptide spin.
+    pub flight: Flight,
     /// `scale`: the `scale` attribute the whole model grows by, about its
     /// feet.
     pub scale: f32,
@@ -123,6 +126,7 @@ impl Default for LivingRenderState {
             swim: Swim::default(),
             lying: None,
             upside_down: None,
+            flight: Flight::default(),
             scale: 1.0,
         }
     }
@@ -191,6 +195,8 @@ pub fn root_transform(state: &LivingRenderState, placement: Placement) -> Mat4 {
             .sqrt()
             .min(1.0);
         m *= Mat4::rot_z_deg(fall * placement.flip_degrees);
+    } else if state.flight.spin_attack {
+        m *= spin_turn(state.x_rot, state.age_in_ticks);
     } else if let Some(lying) = state.lying {
         m *= lying.turn(state.body_rot, placement.flip_degrees);
     } else if let Some(height) = state.upside_down {
@@ -211,7 +217,9 @@ pub fn root_transform(state: &LivingRenderState, placement: Placement) -> Mat4 {
         m *= Mat4::from_translation(Vec3::new(0.4 * a, 0.15 * a, 0.1 * a))
             * Mat4::rot_z_deg(90.0 * a);
     }
-    if state.swim.amount > 0.0 {
+    if let Some(glide) = state.flight.glide_turn(state.x_rot) {
+        m *= glide;
+    } else if state.swim.amount > 0.0 {
         m *= swim_rotation(state);
     }
     if placement.extra_pitch != 0.0 {

@@ -46,6 +46,7 @@ fn range(id: u8) -> (f64, f64) {
         x if x == A::JUMP_STRENGTH.id => (0.0, 32.0),
         x if x == A::GRAVITY.id => (-1.0, 1.0),
         x if x == A::SCALE.id => (0.0625, 16.0),
+        x if x == A::CAMERA_DISTANCE.id => (0.0, 32.0),
         x if x == A::SNEAKING_SPEED.id => (0.0, 1.0),
         x if x == A::WATER_MOVEMENT_EFFICIENCY.id || x == A::MOVEMENT_EFFICIENCY.id => (0.0, 1.0),
         x if x == A::AIR_DRAG_MODIFIER.id || x == A::FRICTION_MODIFIER.id => (0.0, 2048.0),
@@ -200,6 +201,11 @@ impl PlayerAttributes {
     #[must_use]
     pub fn scale(&self) -> f64 {
         self.value(A::SCALE.id, 1.0)
+    }
+    /// `Attributes.CAMERA_DISTANCE`: how far back the third-person view goes.
+    #[must_use]
+    pub fn camera_distance(&self) -> f64 {
+        self.value(A::CAMERA_DISTANCE.id, A::CAMERA_DISTANCE.default_value)
     }
     /// `Attributes.SNEAKING_SPEED`.
     pub(crate) fn sneaking_speed(&self) -> f32 {

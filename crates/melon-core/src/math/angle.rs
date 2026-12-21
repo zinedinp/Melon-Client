@@ -419,6 +419,24 @@ pub fn axis_angle(axis: Vec3, radians: f32) -> Quat {
     Quat::from_xyzw(v.x, v.y, v.z, c)
 }
 
+/// Java's `Math.acos`, whose result vanilla rounds to a float.
+#[inline]
+#[must_use]
+pub fn acos(x: f64) -> f64 {
+    x.acos()
+}
+
+/// Java's `Math.signum`: 0 for either zero, unlike [`f64::signum`].
+#[inline]
+#[must_use]
+pub fn signum(x: f64) -> f64 {
+    if x == 0.0 || x.is_nan() {
+        x
+    } else {
+        x.signum()
+    }
+}
+
 /// `Mth.FRAC_BIAS`: adding it rounds a fraction to steps of 1/256 in the low bits.
 const ATAN_FRAC_BIAS: f64 = 17_592_186_044_416.0;
 

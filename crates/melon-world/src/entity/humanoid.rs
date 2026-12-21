@@ -8,7 +8,7 @@ use super::player::Arm;
 use super::spear::{self, HandUse, SpearTimes};
 use crate::model_part::{Cube, Pose};
 use melon_core::bits::Bits;
-use melon_core::math::angle::{self, DEG_TO_RAD, PI};
+use melon_core::math::angle::{self, DEG_TO_RAD, PI, QUARTER_PI};
 use pumpkin_data::data_component_impl::SwingAnimationType;
 
 /// `HumanoidModel.OVERLAY_SCALE`: how far the outer layer stands off.
@@ -159,6 +159,8 @@ melon_core::bits! {
         UsingItem,
         /// Which stroke.
         DrownedSwim,
+        /// `isFallFlying`: the head looks ahead of a glide.
+        FallFlying,
     }
 }
 
@@ -172,7 +174,7 @@ pub struct HumanoidRenderState {
     /// `walkAnimationPos` and `walkAnimationSpeed`.
     pub walk_position: f32,
     pub walk_speed: f32,
-    /// `speedValue`: 1 for players.
+    /// `speedValue`: above 1 in a fast glide, which slows the limbs.
     pub speed_value: f32,
     /// `ageInTicks`, for the idle arm bob.
     pub age_in_ticks: f32,
@@ -321,14 +323,18 @@ pub(crate) fn setup_anim(parts: &HumanoidParts, pose: &mut ModelPose, state: &Hu
     let head = &mut pose[parts.head].pose;
     head.rotation.x = state.x_rot * DEG_TO_RAD;
     head.rotation.y = state.y_rot * DEG_TO_RAD;
+    if state.flags.on(HumanoidFlag::FallFlying) {
+        head.rotation.x = -QUARTER_PI;
+    }
 
     let phase = state.walk_position * 0.6662;
-    let speed = state.walk_speed / state.speed_value;
-    pose[parts.right_arm].pose.rotation.x = angle::cos(phase + PI) * 2.0 * speed * 0.5;
-    pose[parts.left_arm].pose.rotation.x = angle::cos(phase) * 2.0 * speed * 0.5;
-    pose[parts.right_leg].pose.rotation = Vec3::new(angle::cos(phase) * 1.4 * speed, 0.005, 0.005);
+    let (speed, slow) = (state.walk_speed, state.speed_value);
+    pose[parts.right_arm].pose.rotation.x = angle::cos(phase + PI) * 2.0 * speed * 0.5 / slow;
+    pose[parts.left_arm].pose.rotation.x = angle::cos(phase) * 2.0 * speed * 0.5 / slow;
+    pose[parts.right_leg].pose.rotation =
+        Vec3::new(angle::cos(phase) * 1.4 * speed / slow, 0.005, 0.005);
     pose[parts.left_leg].pose.rotation =
-        Vec3::new(angle::cos(phase + PI) * 1.4 * speed, -0.005, -0.005);
+        Vec3::new(angle::cos(phase + PI) * 1.4 * speed / slow, -0.005, -0.005);
     if state.flags.on(HumanoidFlag::Riding) {
         pose[parts.right_arm].pose.rotation.x += -PI / 5.0;
         pose[parts.left_arm].pose.rotation.x += -PI / 5.0;
@@ -449,8 +455,10 @@ pub fn sit(parts: &HumanoidParts, pose: &mut ModelPose) {
 /// `HumanoidModel.setupSwimAnimation`: the front crawl.
 fn setup_swim_animation(parts: &HumanoidParts, pose: &mut ModelPose, state: &HumanoidRenderState) {
     let swim = state.swim_amount;
-    let head = &mut pose[parts.head].pose.rotation;
-    head.x = rot_lerp_rad(swim, head.x, -PI / 4.0);
+    if !state.flags.on(HumanoidFlag::FallFlying) {
+        let head = &mut pose[parts.head].pose.rotation;
+        head.x = rot_lerp_rad(swim, head.x, -QUARTER_PI);
+    }
 
     let swim_pos = state.walk_position % 26.0;
     let swinging = |arm: Arm| state.swing.is_some_and(|s| s.arm == arm);

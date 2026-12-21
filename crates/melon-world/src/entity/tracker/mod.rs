@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use glam::{DVec3, Vec3};
 use melon_protocol::component::Component;
+use pumpkin_data::attributes::Attributes as AttributeId;
 use pumpkin_data::entity::EntityType;
 use pumpkin_data::item_stack::ItemStack;
 
@@ -453,6 +454,9 @@ impl ClientEntity {
         match packet {
             EntityPacket::Move(m) => self.relative_move(&m),
             EntityPacket::SetPosition(p) => self.set_position(&p),
+            EntityPacket::Motion { velocity, .. } if self.kind == EntityKind::Player => {
+                self.gear.flight.lerp_motion(DVec3::from_array(velocity));
+            }
             EntityPacket::Motion { velocity, .. } => self.velocity = DVec3::from_array(velocity),
             EntityPacket::AddMotion { impulse, .. } => self.velocity += DVec3::from_array(impulse),
             EntityPacket::HeadRotation { yaw, .. } => self.head_lerp = Some((yaw, LERP_STEPS)),
@@ -654,6 +658,7 @@ impl ClientEntity {
                         w::ATTRIBUTE_GRAVITY,
                         defaults.gravity.nearest_as::<f32>(),
                     )),
+                    camera_distance: type_camera_distance(ty),
                     ..defaults
                 },
                 ..Mount::default()
@@ -665,6 +670,14 @@ impl ClientEntity {
     #[must_use]
     pub fn mount(&self) -> Option<&Mount> {
         self.mount.as_deref()
+    }
+
+    /// `Attributes.CAMERA_DISTANCE`: how far back a third-person view of its rider goes.
+    pub(crate) fn camera_distance(&self) -> f32 {
+        self.mount().map_or_else(
+            || type_camera_distance(self.ty),
+            |mount| mount.attributes.camera_distance,
+        )
     }
 
     /// The attributes only riding reads.
@@ -679,6 +692,7 @@ impl ClientEntity {
             }
             a if a == w::ATTRIBUTE_FRICTION_MODIFIER => |r, v| r.friction_modifier = v,
             a if a == w::ATTRIBUTE_AIR_DRAG_MODIFIER => |r, v| r.air_drag_modifier = v,
+            a if a == camera_distance_id() => |r, v| r.camera_distance = v,
             _ => return,
         };
         set(&mut self.mount_mut().attributes, value);
@@ -748,6 +762,22 @@ fn type_attrs(ty: &EntityType) -> [f32; 7] {
         type_attr(ty, w::ATTRIBUTE_NAME_TAG_DISTANCE, 64.0),
         type_attr(ty, w::ATTRIBUTE_BELOW_NAME_DISTANCE, 10.0),
     ]
+}
+
+/// `Attributes.CAMERA_DISTANCE`'s id.
+fn camera_distance_id() -> i32 {
+    i32::from(AttributeId::CAMERA_DISTANCE.id)
+}
+
+/// The type's `CAMERA_DISTANCE`, or the attribute's default.
+fn type_camera_distance(ty: &EntityType) -> f32 {
+    type_attr(
+        ty,
+        camera_distance_id(),
+        AttributeId::CAMERA_DISTANCE
+            .default_value
+            .nearest_as::<f32>(),
+    )
 }
 
 /// `VecDeltaCodec.decode`: an axis with no delta keeps the base exactly.

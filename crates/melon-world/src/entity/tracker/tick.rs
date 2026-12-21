@@ -17,6 +17,7 @@ impl ClientEntity {
         self.prev_pitch = self.pitch;
         self.prev_head = self.head;
         self.prev_body = self.body;
+        self.gear.flight.start_tick(self.velocity);
         self.age = self.age.wrapping_add(1);
         self.arrow_shake = (self.arrow_shake - 1).max(0);
         if let Some(life) = &mut self.fangs_life {
@@ -38,6 +39,10 @@ impl ClientEntity {
         };
 
         self.tick_lerp(speed);
+        if self.kind == EntityKind::Player {
+            self.gear.flight.step_motion(&mut self.velocity);
+        }
+        self.gear.flight.count_glide(self.appearance.fall_flying());
 
         let moved = self.pos - self.prev_pos;
         let side = moved.x * moved.x + moved.z * moved.z;
@@ -353,7 +358,7 @@ impl ClientEntity {
         let turn = match self.kind {
             EntityKind::Player | EntityKind::Mannequin => SwimTurn::Avatar {
                 in_water: self.in_water,
-                visually_swimming: self.appearance.visually_swimming() && self.in_water,
+                visually_swimming: self.appearance.visually_swimming(),
             },
             EntityKind::Drowned => SwimTurn::Drowned {
                 height: self.size().1,

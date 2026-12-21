@@ -20,7 +20,7 @@ use super::kind::EntityKind;
 use super::magic_name::Magic;
 use super::player::{Arm, ShownParts};
 use crate::entity::wire::DataValue;
-use crate::entity::wire::{LIVING_OFF_HAND, LIVING_USING_ITEM};
+use crate::entity::wire::{LIVING_OFF_HAND, LIVING_SPIN_ATTACK, LIVING_USING_ITEM};
 use crate::player::hands::Hand;
 use melon_core::bits::{Bit, Bits};
 use miraculix::cast::Cast;
@@ -36,7 +36,6 @@ const fn index(data: TrackedData) -> u8 {
 const SHARED_ON_FIRE: u8 = 1;
 const SHARED_CROUCHING: u8 = 1 << 1;
 const SHARED_SPRINTING: u8 = 1 << 3;
-const SHARED_SWIMMING: u8 = 1 << 4;
 const SHARED_INVISIBLE: u8 = 1 << 5;
 /// `Entity.FLAG_GLOWING`.
 const SHARED_GLOWING: u8 = 1 << 6;
@@ -61,6 +60,7 @@ const WOOL_COLOR: u8 = 0x0F;
 const WOOL_SHEARED: u8 = 0x10;
 /// `Pose.STANDING`'s, `SLEEPING`'s, `SWIMMING`'s and `CROUCHING`'s ids.
 const POSE_STANDING: i32 = 0;
+const POSE_FALL_FLYING: i32 = 1;
 const POSE_SLEEPING: i32 = 2;
 const POSE_SWIMMING: i32 = 3;
 const POSE_CROUCHING: i32 = 5;
@@ -996,9 +996,22 @@ impl Appearance {
         self.sleeping_pos = None;
     }
 
-    /// `Entity.isVisuallySwimming`.
+    /// `LivingEntity.isVisuallySwimming`: swimming or crawling, or in the gliding pose
+    /// without gliding.
     pub(crate) fn visually_swimming(&self) -> bool {
-        self.pose == POSE_SWIMMING || self.shared_flags & SHARED_SWIMMING != 0
+        self.pose == POSE_SWIMMING || (self.pose == POSE_FALL_FLYING && !self.fall_flying())
+    }
+
+    /// `Entity.isCrouching`: the crouching pose, not the sneak key.
+    #[must_use]
+    pub fn crouching_pose(&self) -> bool {
+        self.pose == POSE_CROUCHING
+    }
+
+    /// `LivingEntity.isAutoSpinAttack`: a riptide spin.
+    #[must_use]
+    pub fn auto_spin_attack(&self) -> bool {
+        self.living_flags & LIVING_SPIN_ATTACK != 0
     }
 
     /// `LivingEntity.isUsingItem`, and the hand if so.

@@ -8,6 +8,7 @@ use super::{
     vex, villager, wither, wolf,
 };
 use crate::entity::appearance::AppearanceFlag;
+use crate::entity::avatar_rotations;
 use crate::entity::humanoid::{HumanoidFlag, SpearPose};
 use crate::entity::mobs::PoseFlag;
 use crate::entity::mobs::bee::BeeFlag;
@@ -69,7 +70,13 @@ fn humanoid_state(
     let mut humanoid = HumanoidRenderState::from_living(living);
     let a = &entity.appearance;
     let main_arm = a.main_arm(entity.kind);
-    humanoid.flags.set(HumanoidFlag::Crouching, a.crouching());
+    humanoid
+        .flags
+        .set(HumanoidFlag::Crouching, a.crouching_pose());
+    humanoid
+        .flags
+        .set(HumanoidFlag::FallFlying, a.fall_flying());
+    humanoid.speed_value = avatar_rotations::speed_value(entity.velocity(), a.fall_flying());
     humanoid.swim_amount = living.swim.amount;
     humanoid
         .flags

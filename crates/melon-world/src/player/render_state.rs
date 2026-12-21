@@ -3,6 +3,8 @@
 use super::PlayerState;
 use super::first_person;
 use super::hands::ItemUse;
+use super::movement::Pose;
+use crate::entity::avatar_rotations;
 use crate::entity::humanoid::HumanoidFlag;
 use crate::entity::humanoid::{ArmPose, HumanoidRenderState, SwingPose};
 use crate::entity::living::{Swim, SwimTurn};
@@ -117,23 +119,23 @@ impl PlayerState {
                 }
                 None => (self.yaw(), 0.0),
             };
+        let gliding = self.flags.on(PlayerFlag::Gliding);
+        let swim_amount =
+            self.swim_amount_old + (self.swim_amount - self.swim_amount_old) * self.partial;
         AvatarRenderState {
             humanoid: HumanoidRenderState {
                 x_rot: self.pitch_degrees,
                 y_rot: melon_core::math::wrap_degrees(head_turn),
                 flags: Bits::NONE
                     .with(HumanoidFlag::Riding, self.flags.on(PlayerFlag::Riding))
-                    .with(
-                        HumanoidFlag::Crouching,
-                        self.flags.on(PlayerFlag::Crouching),
-                    )
-                    .with(HumanoidFlag::UsingItem, self.item_use.is_some()),
+                    .with(HumanoidFlag::Crouching, self.pose == Pose::Crouching)
+                    .with(HumanoidFlag::UsingItem, self.item_use.is_some())
+                    .with(HumanoidFlag::FallFlying, gliding),
                 walk_position: self.walk.position(self.partial),
                 walk_speed: self.walk.speed(self.partial),
-                speed_value: 1.0,
+                speed_value: avatar_rotations::speed_value(self.velocity, gliding),
                 age_in_ticks: self.age_ticks,
-                swim_amount: self.swim_amount_old
-                    + (self.swim_amount - self.swim_amount_old) * self.partial,
+                swim_amount,
                 right_arm_pose: arms.right,
                 left_arm_pose: arms.left,
                 swing,
@@ -148,13 +150,18 @@ impl PlayerState {
             upside_down: None,
             scale: self.scale().nearest_as::<f32>(),
             swim: Swim {
-                amount: self.swim_amount_old
-                    + (self.swim_amount - self.swim_amount_old) * self.partial,
+                amount: swim_amount,
                 turn: SwimTurn::Avatar {
                     in_water: self.flags.on(PlayerFlag::InWater),
-                    visually_swimming: self.lying_flat() && self.flags.on(PlayerFlag::InWater),
+                    visually_swimming: self.lying_flat(),
                 },
             },
+            flight: self.flight_clock.flight(
+                self.partial,
+                self.velocity,
+                self.forward_vector(),
+                (gliding, self.spin_ticks > 0),
+            ),
         }
     }
 

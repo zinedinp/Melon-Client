@@ -1172,6 +1172,7 @@ fn remote_avatar<'a>(
         swim: input.living.swim,
         lying: input.living.lying,
         upside_down: None,
+        flight: input.living.flight,
         scale: input.living.scale,
     };
     if upside_down {

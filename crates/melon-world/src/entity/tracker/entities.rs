@@ -731,6 +731,16 @@ impl Entities {
         Some(RideBody::Living(before, now))
     }
 
+    /// `Camera.alignWithEntity`'s scale and `CAMERA_DISTANCE` of the local player's vehicle,
+    /// when it is living.
+    #[must_use]
+    pub fn own_vehicle_camera(&self) -> Option<(f32, f32)> {
+        let vehicle = self.by_id.get(&self.own_vehicle?)?;
+        vehicle
+            .is_living()
+            .then(|| (vehicle.entity_scale(), vehicle.camera_distance()))
+    }
+
     /// The kind of the local player's vehicle.
     #[must_use]
     pub fn own_vehicle_kind(&self) -> Option<EntityKind> {

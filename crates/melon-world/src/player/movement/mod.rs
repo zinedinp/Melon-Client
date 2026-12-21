@@ -38,9 +38,9 @@ impl PlayerState {
             input
         };
         self.prev_feet = self.feet;
+        self.flight_clock.start_tick(self.velocity);
         self.walk_dist_old = self.walk_dist;
-        self.camera_eye_old = self.camera_eye;
-        self.camera_eye += (self.eye_height() - self.camera_eye) * 0.5;
+        self.tick_camera_eye();
         if !level.is_loaded_at(
             self.feet.x.floor().saturating_as::<i32>(),
             self.feet.z.floor().saturating_as::<i32>(),
@@ -51,6 +51,8 @@ impl PlayerState {
         let before = self.bounding_box();
         self.travel(input, level, food, sprint_window);
         self.apply_block_effects(level, input.sneak);
+        self.flight_clock
+            .count_glide(self.flags.on(PlayerFlag::Gliding));
         if self.spin_ticks > 0 {
             self.spin_ticks -= 1;
             self.spin_sweep = Some(Aabb {
@@ -65,6 +67,12 @@ impl PlayerState {
         self.walk_dist += horizontal * 0.6;
         self.walk.tick(horizontal, false);
         self.update_player_pose(level, input.sneak);
+    }
+
+    /// `Camera.tick`'s eye height, easing toward the pose's before the entities tick.
+    pub(in crate::player) fn tick_camera_eye(&mut self) {
+        self.camera_eye_old = self.camera_eye;
+        self.camera_eye += (self.eye_height() - self.camera_eye) * 0.5;
     }
 
     /// `AbstractClientPlayer.updateBob`: the view bobs with the speed on

@@ -6,7 +6,9 @@ use super::{
 };
 use crate::entity::appearance::AppearanceFlag;
 use crate::entity::appearance::ThingFlag;
+use crate::entity::avatar_rotations::Flight;
 use crate::entity::tracker::EntityMark;
+use melon_core::math::euler::Look;
 use miraculix::cast::Cast;
 use pumpkin_data::data_component_impl::MapIdImpl;
 
@@ -360,14 +362,21 @@ impl ClientEntity {
         }
     }
 
-    /// `Entity.getViewVector`.
+    /// `Entity.getViewVector`, from `LivingEntity.getViewYRot`'s head turn.
     pub fn view_vector(&self, partial: f32) -> Vec3 {
-        let yaw = rot_lerp(partial, self.prev_head, self.head).to_radians();
-        let pitch = (self.prev_pitch + (self.pitch - self.prev_pitch) * partial).to_radians();
-        Vec3::new(
-            -yaw.sin() * pitch.cos(),
-            -pitch.sin(),
-            yaw.cos() * pitch.cos(),
+        let yaw = rot_lerp(partial, self.prev_head, self.head);
+        let pitch = self.prev_pitch + (self.pitch - self.prev_pitch) * partial;
+        Look::new(yaw, pitch).view_vector()
+    }
+
+    /// `AvatarRenderer.extractFlightData` and `isAutoSpinAttack`; gliding turns only an avatar.
+    fn flight(&self, partial: f32) -> Flight {
+        let gliding = self.kind.is_avatar() && self.appearance.fall_flying();
+        self.gear.flight.flight(
+            partial,
+            self.velocity,
+            self.view_vector(partial),
+            (gliding, self.appearance.auto_spin_attack()),
         )
     }
 
@@ -422,6 +431,7 @@ impl ClientEntity {
                 eye_height: self.ty.eye_height * self.scale() * scale,
             }),
             upside_down,
+            flight: self.flight(partial),
             scale,
         }
     }

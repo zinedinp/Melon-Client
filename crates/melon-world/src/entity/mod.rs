@@ -3,6 +3,7 @@
 pub mod animation;
 pub mod animations;
 pub mod appearance;
+pub mod avatar_rotations;
 pub mod crystal_beam;
 pub mod display;
 pub mod equipment_asset;

@@ -1,5 +1,6 @@
 //! The local player.
 
+use crate::entity::avatar_rotations::FlightClock;
 use crate::game_mode::Abilities;
 use crate::game_mode::Ability;
 use crate::physics::Aabb;
@@ -233,6 +234,8 @@ pub struct PlayerState {
     /// `LivingEntity.swimAmount` now and a tick ago.
     swim_amount: f32,
     swim_amount_old: f32,
+    /// The glide's ticks and last tick's movement, for the drawn body.
+    flight_clock: FlightClock,
     /// `LocalPlayer.sprintTriggerTime`, in ticks.
     sprint_trigger_ticks: u32,
     /// What the server allows: flying, and how fast.
@@ -314,6 +317,7 @@ impl PlayerState {
 
             swim_amount: 0.0,
             swim_amount_old: 0.0,
+            flight_clock: FlightClock::default(),
             sprint_trigger_ticks: 0,
             abilities: Abilities::default(),
             jump_trigger_ticks: 0,
@@ -655,10 +659,12 @@ impl PlayerState {
 
     /// `LocalPlayer.rideTick`, with `baseTick`'s old look.
     pub fn ride_tick(&mut self, seat_feet: DVec3, body: Option<RideBody>) {
+        self.tick_camera_eye();
         self.flags.set(PlayerFlag::Riding, true);
         self.ride_body = body;
         self.set_old_rot();
         self.prev_feet = self.feet;
+        self.flight_clock.start_tick(self.velocity);
         self.walk_dist_old = self.walk_dist;
         self.feet = seat_feet;
         self.velocity = DVec3::ZERO;
@@ -673,6 +679,9 @@ impl PlayerState {
         self.bob_old = self.bob;
         self.bob = 0.0;
         self.walk.stop();
+        self.flight_clock
+            .count_glide(self.flags.on(PlayerFlag::Gliding));
+        self.update_ride_pose();
     }
 
     /// Off the vehicle: walking again from where the server puts the player.

@@ -30,6 +30,8 @@ pub(crate) const SHARED_FLAGS_INDEX: u8 = 0;
 pub(crate) const LIVING_FLAGS_INDEX: u8 = 8;
 pub const LIVING_USING_ITEM: u8 = 1;
 pub const LIVING_OFF_HAND: u8 = 2;
+/// `LivingEntity.LIVING_ENTITY_FLAG_SPIN_ATTACK`.
+pub const LIVING_SPIN_ATTACK: u8 = 4;
 
 /// `EntityEvent.DEATH`.
 pub const EVENT_DEATH: u8 = 3;

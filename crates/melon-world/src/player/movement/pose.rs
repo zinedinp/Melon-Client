@@ -128,6 +128,12 @@ impl PlayerState {
         };
     }
 
+    /// `Player.updatePlayerPose` on a vehicle, where the wanted pose is taken whatever the
+    /// blocks.
+    pub(in crate::player) fn update_ride_pose(&mut self) {
+        self.pose = self.desired_pose(false);
+    }
+
     /// `Entity.isVisuallySwimming`: lying flat, swimming or crawling.
     pub(in crate::player) fn lying_flat(&self) -> bool {
         self.pose == Pose::Swimming

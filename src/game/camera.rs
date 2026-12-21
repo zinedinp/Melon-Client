@@ -14,9 +14,6 @@ use melon_world::player::PlayerState;
 use melon_world::projection::world_projection;
 use miraculix::cast::Cast;
 
-/// `Camera.getMaxZoom`'s starting distance behind or in front of the head.
-const THIRD_PERSON_DISTANCE: f32 = 4.0;
-
 /// Matches vanilla's `CameraType`: `F5` cycles through all three.
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub enum CameraMode {
@@ -74,7 +71,8 @@ impl Camera {
     /// against) the look by `getMaxZoom`, as far as the blocks allow. Asleep, along the bed.
     ///
     /// `view` is the window's aspect ratio and the FOV option, for the jitter of the collision
-    /// rays (`getMaxZoom`'s `collisionFov`).
+    /// rays (`getMaxZoom`'s `collisionFov`). `mount` is the scale and `CAMERA_DISTANCE` of
+    /// the living vehicle the player rides.
     #[must_use]
     pub fn follow(
         player: &PlayerState,
@@ -83,6 +81,7 @@ impl Camera {
         fov: f32,
         far: f32,
         (aspect, option_fov): (f32, f32),
+        mount: Option<(f32, f32)>,
     ) -> Self {
         let eye = player.camera_eye();
         let look = player.view_angles();
@@ -95,7 +94,8 @@ impl Camera {
             let clip =
                 |from: DVec3, to: DVec3| pick::clip_blocks(level, from, to).map(|h| h.location);
             let jitter = jitter_scale(fov.max(option_fov), aspect);
-            let zoom = max_zoom(eye, camera.forward(), THIRD_PERSON_DISTANCE, jitter, clip);
+            let distance = third_person_distance(player, mount);
+            let zoom = max_zoom(eye, camera.forward(), distance, jitter, clip);
             camera.position = eye + camera.offset(-zoom, 0.0, 0.0);
         } else if let Some(bed) = player.bed() {
             // Looking toward the foot of the bed, a little above the pillow.
@@ -175,6 +175,15 @@ impl Camera {
             world_projection(fov, aspect, self.far) * self.bob * self.view,
         )
     }
+}
+
+/// `Camera.alignWithEntity`'s distance for `getMaxZoom`: the player's `CAMERA_DISTANCE`
+/// by its scale, or its living vehicle's if that is farther.
+fn third_person_distance(player: &PlayerState, mount: Option<(f32, f32)>) -> f32 {
+    let scale = player.scale().nearest_as::<f32>();
+    let distance = player.attributes().camera_distance().nearest_as::<f32>();
+    let (mount_scale, mount_distance) = mount.unwrap_or((scale, distance));
+    (scale * distance).max(mount_scale * mount_distance)
 }
 
 /// 26.4 `getMaxZoom`'s `jitterScale`: the length to the near plane's corner at `fov`, at
