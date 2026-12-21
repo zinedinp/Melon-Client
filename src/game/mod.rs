@@ -751,7 +751,11 @@ impl InWorld {
 
     /// `Options.broadcastOptions`: the server hears of changed options.
     pub fn send_client_info(&self, info: &melon_net::ClientInfo) {
-        self.joined.session.send_client_information(info);
+        let info = melon_net::ClientInfo {
+            unsigned_view: self.joined.is_integrated(),
+            ..info.clone()
+        };
+        self.joined.session.send_client_information(&info);
     }
 
     /// The mouse moved while the cursor is grabbed: the player looks around.

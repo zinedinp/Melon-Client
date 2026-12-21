@@ -9,7 +9,7 @@ use super::{
     MENU_BLUR_RANGE, MusicFrequency, MusicToast, NOTIFICATION_TIME_RANGE, OutputDepth,
     PAPER_WHITE_RANGE, ParticleStatus, PresenceSharing, PresentMode, RENDER_DISTANCE_RANGE,
     SIMULATION_DISTANCE_RANGE, SpeakerLayout, ToastSetting, ToneMapping, TutorialStep,
-    UI_BRIGHTNESS_RANGE, WEATHER_RADIUS_RANGE, input,
+    UI_BRIGHTNESS_RANGE, UNLOCKED_RENDER_DISTANCE_MAX, WEATHER_RADIUS_RANGE, input,
 };
 
 /// A JSON list of strings, as `options.txt` keeps the pack lists.
@@ -97,8 +97,10 @@ pub(super) const KEYS: &[OptionKey] = &[
     OptionKey {
         name: "renderDistance",
         read: |c, v| {
-            let (min, max) = RENDER_DISTANCE_RANGE;
-            c.render_distance = clamped(v, min, max).unwrap_or(c.render_distance);
+            // `Config::parse` clamps it to the vanilla range unless unlocked.
+            let min = RENDER_DISTANCE_RANGE.0;
+            c.render_distance =
+                clamped(v, min, UNLOCKED_RENDER_DISTANCE_MAX).unwrap_or(c.render_distance);
         },
         write: |c| c.render_distance.to_string(),
     },

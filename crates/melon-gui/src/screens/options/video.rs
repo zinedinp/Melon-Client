@@ -147,7 +147,7 @@ impl VideoOption {
                     .saturating_as::<u32>(),
             ),
             Self::RenderDistance => {
-                let (min, max) = options::RENDER_DISTANCE_RANGE;
+                let (min, max) = config.render_distance_range();
                 (
                     u32::from(max - min),
                     u32::from(config.render_distance - min),
@@ -227,7 +227,7 @@ impl VideoOption {
             }
             Self::RenderDistance => {
                 config.render_distance =
-                    options::RENDER_DISTANCE_RANGE.0 + step.wrapping_as::<u8>();
+                    config.render_distance_range().0 + step.wrapping_as::<u8>();
             }
             Self::SimulationDistance => {
                 config.simulation_distance =

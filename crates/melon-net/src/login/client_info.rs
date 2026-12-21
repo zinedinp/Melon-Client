@@ -13,6 +13,9 @@ pub struct ClientInfo {
     pub language: String,
     /// `Options.renderDistance`, in chunks: how far the server sends them.
     pub view_distance: u8,
+    /// The server reads [`Self::view_distance`] unsigned (Melon's own integrated server);
+    /// others read a Java `byte` and get at most 127.
+    pub unsigned_view: bool,
     /// `ChatVisiblity` id: 0 everything, 1 commands only, 2 hidden.
     pub chat_visibility: u8,
     /// `Options.chatColors`.
@@ -29,6 +32,7 @@ impl Default for ClientInfo {
         Self {
             language: "en_us".to_owned(),
             view_distance: 12,
+            unsigned_view: false,
             chat_visibility: 0,
             chat_colors: true,
             model_parts: ShownParts::default(),
@@ -45,6 +49,7 @@ impl ClientInfo {
         Self {
             language: config.lang.code().to_owned(),
             view_distance: config.render_distance,
+            unsigned_view: false,
             chat_visibility: config.chat.visibility as u8,
             chat_colors: config.chat.toggles.on(ChatToggle::Colors),
             model_parts: config.model_parts,
@@ -61,7 +66,12 @@ impl ClientInfo {
 /// When `buf` can't take the fields (it can: it's memory).
 pub fn write_client_information(buf: &mut Vec<u8>, info: &ClientInfo) -> Result<()> {
     packet::write_string(buf, &info.language)?;
-    buf.write_all(&[info.view_distance])?;
+    let view = if info.unsigned_view {
+        info.view_distance
+    } else {
+        info.view_distance.min(i8::MAX.unsigned_abs())
+    };
+    buf.write_all(&[view])?;
     varint::write_var_int(buf, i32::from(info.chat_visibility))?;
     packet::write_bool(buf, info.chat_colors)?;
     buf.write_all(&[info.model_parts.mask()])?;

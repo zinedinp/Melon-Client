@@ -167,6 +167,15 @@ fn sound_volumes_use_vanillas_keys() {
 }
 
 #[test]
+fn an_unlocked_render_distance_goes_past_32_in_any_order() {
+    let unlocked = Config::parse("renderDistance:100\nmelon.unlockRenderDistance:true\n");
+    assert_eq!(unlocked.render_distance, 100);
+    let widest = Config::parse("renderDistance:200\nmelon.unlockRenderDistance:true\n");
+    assert_eq!(widest.render_distance, 128);
+    assert_eq!(Config::parse("renderDistance:100\n").render_distance, 32);
+}
+
+#[test]
 fn reads_vanillas_encoding_and_clamps() {
     let config = Config::parse(
         "fov:1.0\nrenderDistance:99\nentityDistanceScaling:0.1\nchatOpacity:7\nchatVisibility:2\nbogus\n",

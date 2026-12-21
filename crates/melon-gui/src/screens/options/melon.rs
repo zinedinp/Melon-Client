@@ -17,9 +17,10 @@ pub(crate) enum MelonOption {
     /// Which toasts show: off, all but recipes and tutorial hints, or all.
     Toasts,
     ChatSigning,
+    UnlockRenderDistance,
 }
 
-static SECTIONS: [Section<MelonOption>; 4] = [
+static SECTIONS: [Section<MelonOption>; 5] = [
     Section {
         header: Some("melon.options.presentation.header"),
         options: &[
@@ -28,6 +29,10 @@ static SECTIONS: [Section<MelonOption>; 4] = [
             #[cfg(feature = "hdr")]
             MelonOption::Hdr,
         ],
+    },
+    Section {
+        header: Some("melon.options.video.header"),
+        options: &[MelonOption::UnlockRenderDistance],
     },
     Section {
         header: Some("melon.options.audio.header"),
@@ -50,6 +55,10 @@ impl OptionEntry for MelonOption {
             Self::SpeakerLayout => config.speaker_layout = config.speaker_layout.next(),
             Self::Toasts => config.toasts = config.toasts.next(),
             Self::ChatSigning => config.toggles.flip(Toggle::ChatSigning),
+            Self::UnlockRenderDistance => {
+                config.toggles.flip(Toggle::UnlockRenderDistance);
+                config.clamp_render_distance();
+            }
             #[cfg(feature = "hdr")]
             Self::Hdr => {}
             Self::ShaderPacks => {}
@@ -94,6 +103,11 @@ impl OptionEntry for MelonOption {
                 "melon.options.chatSigning",
                 config.toggles.on(Toggle::ChatSigning),
             ),
+            Self::UnlockRenderDistance => on_off_label(
+                lang,
+                "melon.options.unlockRenderDistance",
+                config.toggles.on(Toggle::UnlockRenderDistance),
+            ),
         }
     }
 
@@ -103,6 +117,7 @@ impl OptionEntry for MelonOption {
             Self::SpeakerLayout => Some("melon.options.speakerLayout.tooltip"),
             Self::Toasts => Some("melon.options.toasts.tooltip"),
             Self::ChatSigning => Some("melon.options.chatSigning.tooltip"),
+            Self::UnlockRenderDistance => Some("melon.options.unlockRenderDistance.tooltip"),
             Self::ShaderPacks => Some("melon.shaderPacks.tooltip"),
             #[cfg(feature = "hdr")]
             Self::Hdr => Some("melon.options.hdr.tooltip"),

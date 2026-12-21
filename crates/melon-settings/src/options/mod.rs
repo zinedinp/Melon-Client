@@ -92,6 +92,9 @@ flags! {
         InGameNotification = "inGameNotification", off;
         /// `Options.operatorItemsTab`.
         OperatorItemsTab = "operatorItemsTab", off;
+        /// The render distance goes past vanilla's 32 chunks, to
+        /// [`UNLOCKED_RENDER_DISTANCE_MAX`] (Melon's own).
+        UnlockRenderDistance = "melon.unlockRenderDistance", off;
     }
 }
 
@@ -100,6 +103,8 @@ pub const FOV_RANGE: (u8, u8) = (30, 110);
 pub const FOV_DEFAULT: u8 = 70;
 /// `Options.renderDistance` (the 64-bit Java range) and default, in chunks.
 pub const RENDER_DISTANCE_RANGE: (u8, u8) = (2, 32);
+/// The render distance with [`Toggle::UnlockRenderDistance`]: as far as Pumpkin's view goes.
+pub const UNLOCKED_RENDER_DISTANCE_MAX: u8 = 128;
 pub(crate) const RENDER_DISTANCE_DEFAULT: u8 = 12;
 /// `Options.simulationDistance` (the 64-bit Java range) and default.
 pub const SIMULATION_DISTANCE_RANGE: (u8, u8) = (5, 32);
@@ -225,6 +230,23 @@ impl Config {
     pub fn framerate_limit(&self) -> Option<u32> {
         (self.max_fps < MAX_FPS_RANGE.1).then_some(self.max_fps)
     }
+
+    /// The render distance's range, unlocked or vanilla's.
+    #[must_use]
+    pub fn render_distance_range(&self) -> (u8, u8) {
+        let (min, max) = RENDER_DISTANCE_RANGE;
+        if self.toggles.on(Toggle::UnlockRenderDistance) {
+            (min, UNLOCKED_RENDER_DISTANCE_MAX)
+        } else {
+            (min, max)
+        }
+    }
+
+    /// Puts the render distance back into [`Self::render_distance_range`].
+    pub fn clamp_render_distance(&mut self) {
+        let (min, max) = self.render_distance_range();
+        self.render_distance = self.render_distance.clamp(min, max);
+    }
 }
 
 impl Default for Config {
@@ -323,6 +345,8 @@ impl Config {
                 config.input.binds.set(action, InputBind::parse(value));
             }
         }
+        // The toggle may come after `renderDistance`.
+        config.clamp_render_distance();
         config
     }
 

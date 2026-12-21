@@ -121,7 +121,11 @@ pub fn join(
                     online: matches!(identity, Identity::Online { .. }),
                 },
             })?;
-            let session = crate::join_stream(pipe, identity, client, Box::new(|| {}))?;
+            let client = ClientInfo {
+                unsigned_view: true,
+                ..client.clone()
+            };
+            let session = crate::join_stream(pipe, identity, &client, Box::new(|| {}))?;
             Ok(Joined {
                 session,
                 server: Some(server),

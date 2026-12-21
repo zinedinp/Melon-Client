@@ -19,7 +19,9 @@ use pumpkin::plugin::loader::PluginLoader;
 use pumpkin::plugin::mods::ModHost;
 use pumpkin::serve_java_connection;
 use pumpkin::server::Server;
-use pumpkin_config::{AdvancedConfiguration, BasicConfiguration, TelemetryConfig};
+use pumpkin_config::{
+    AdvancedConfiguration, BasicConfiguration, MAX_VIEW_DISTANCE, TelemetryConfig,
+};
 use pumpkin_data::translation::{bedrock, java};
 use pumpkin_util::text::TextComponent;
 use pumpkin_util::threads::{self, ThreadRole};
@@ -755,7 +757,8 @@ fn advanced_config(options: &Options) -> AdvancedConfiguration {
     networking.java.motd = motd(options);
     networking.bedrock.online_mode = true;
     let distance = |chunks: u8| NonZero::new(chunks.max(2)).unwrap_or(NonZero::<u8>::MIN);
-    networking.java.view_distance = distance(options.view_distance);
+    // As far as this Pumpkin goes; `Server::set_view_distance` clamps the same.
+    networking.java.view_distance = distance(options.view_distance.min(MAX_VIEW_DISTANCE));
     networking.java.simulation_distance = distance(options.simulation_distance);
 
     config.commands.use_console = false;
