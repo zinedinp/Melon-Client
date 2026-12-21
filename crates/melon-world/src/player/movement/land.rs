@@ -97,7 +97,7 @@ impl PlayerState {
     /// ground less; in the air the flying speed.
     pub(super) fn friction_speed(&self, friction: f32, flying: bool) -> f32 {
         if self.flags.on(PlayerFlag::OnGround) {
-            let speed = self.movement_speed();
+            let speed = self.speed;
             if friction > 0.6 {
                 speed * (GROUND_ACCELERATION / (friction * friction * friction))
             } else {

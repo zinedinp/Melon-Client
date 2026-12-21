@@ -205,6 +205,10 @@ pub struct PlayerState {
     /// This tick's input as a horizontal world direction.
     intent: DVec3,
     no_jump_delay: u32,
+    /// `LivingEntity.speed`: the movement speed as of the end of the last
+    /// tick (`Player.aiStep` sets it after `travel`), so a sprint begun
+    /// this tick speeds the walk up only from the next.
+    speed: f32,
     /// What the server set (`Attributes`); defaults are vanilla's.
     attributes: PlayerAttributes,
     /// `Entity.stuckSpeedMultiplier`: set by cobwebs and the like, spent by the next move.
@@ -300,6 +304,7 @@ impl PlayerState {
 
             intent: DVec3::ZERO,
             no_jump_delay: 0,
+            speed: 0.0,
             attributes: PlayerAttributes::default(),
 
             stuck: DVec3::ZERO,
@@ -1144,6 +1149,45 @@ mod tests {
             y += v;
             assert!((t.1 - y).abs() < 1e-6, "{trail:?}");
         }
+    }
+
+    #[test]
+    fn a_sprint_jump_from_standing_pushes_its_boost_on_last_tick_s_walking_speed() {
+        let level = flat_world(false);
+        let standing = || {
+            let mut player = PlayerState::new(DVec3::new(0.5, 64.0, 0.5));
+            for _ in 0..5 {
+                player.tick(MoveInput::default(), &level, 20, SPRINT_WINDOW_DEFAULT);
+            }
+            player
+        };
+        let (mut sprinter, mut walker) = (standing(), standing());
+        let jump = |sprint| MoveInput {
+            jump: true,
+            ..forward(sprint)
+        };
+        sprinter.tick(jump(true), &level, 20, SPRINT_WINDOW_DEFAULT);
+        walker.tick(jump(false), &level, 20, SPRINT_WINDOW_DEFAULT);
+        assert!(sprinter.sprinting());
+        // 0.2 of sprint jump plus 0.98 input × 0.1, the speed before the sprint.
+        let step = (sprinter.feet.z - 0.5).abs();
+        assert!((step - (0.2 + 0.098)).abs() < 1e-6, "{step}");
+        assert!(((walker.feet.z - 0.5).abs() - 0.098).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_crouch_follows_the_sneak_key_a_tick_late() {
+        let level = flat_world(false);
+        let mut player = PlayerState::new(DVec3::new(0.5, 64.0, 0.5));
+        let sneak = MoveInput {
+            sneak: true,
+            ..MoveInput::default()
+        };
+        player.tick(MoveInput::default(), &level, 20, SPRINT_WINDOW_DEFAULT);
+        player.tick(sneak, &level, 20, SPRINT_WINDOW_DEFAULT);
+        assert!(!player.crouching());
+        player.tick(sneak, &level, 20, SPRINT_WINDOW_DEFAULT);
+        assert!(player.crouching());
     }
 
     #[test]

@@ -49,6 +49,7 @@ impl PlayerState {
         self.update_bob();
         let before = self.bounding_box();
         self.travel(input, level, food, sprint_window);
+        self.speed = self.movement_speed();
         self.apply_block_effects(level, input.sneak);
         self.flight_clock
             .count_glide(self.flags.on(PlayerFlag::Gliding));
@@ -167,7 +168,8 @@ impl PlayerState {
                 && !self.flags.on(PlayerFlag::Spectator)
                 && !self.flags.on(PlayerFlag::Swimming)
                 && fits_crouched
-                && (input.sneak || !can_stand),
+                // `isShiftKeyDown` before `input.tick`: last tick's key.
+                && (self.flags.on(PlayerFlag::HadSneak) || !can_stand),
         );
         self.update_sprint(input, self.fed_enough(food), sprint_window);
 
@@ -222,6 +224,7 @@ impl PlayerState {
         // `updateSwimming`: a passenger never swims.
         self.flags.set(PlayerFlag::Swimming, false);
         self.update_sprint(input, vehicle_can_sprint, sprint_window);
+        self.speed = self.movement_speed();
         self.flags
             .set(PlayerFlag::WasGliding, self.flags.on(PlayerFlag::Gliding));
     }
@@ -425,13 +428,15 @@ impl PlayerState {
             );
         }
 
-        let speed_factor = if self.abilities.flags.on(Ability::Flying) {
-            1.0
-        } else {
-            let factor = self.block_factor(level, true, crate::block_motion::speed_multiplier);
-            let efficiency = self.attributes.movement_efficiency();
-            f64::from(factor + (1.0 - factor) * efficiency)
-        };
+        // `Player.getBlockSpeedFactor`.
+        let speed_factor =
+            if self.abilities.flags.on(Ability::Flying) || self.flags.on(PlayerFlag::Gliding) {
+                1.0
+            } else {
+                let factor = self.block_factor(level, true, crate::block_motion::speed_multiplier);
+                let efficiency = self.attributes.movement_efficiency();
+                f64::from(factor + (1.0 - factor) * efficiency)
+            };
         self.velocity.x *= speed_factor;
         self.velocity.z *= speed_factor;
     }
@@ -450,7 +455,7 @@ impl PlayerState {
 
     /// `Player.isAboveGround`.
     fn is_above_ground(&self, level: &Level, aabb: Aabb) -> bool {
-        let step = f64::from(self.attributes.step_height().nearest_as::<f32>());
+        let step = self.attributes.step_height();
         self.flags.on(PlayerFlag::OnGround)
             || (self.fall_distance < step
                 && !physics::can_fall_at_least(

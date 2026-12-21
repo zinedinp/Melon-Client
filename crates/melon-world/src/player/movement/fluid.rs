@@ -96,7 +96,7 @@ impl PlayerState {
         let mut acceleration = WATER_ACCELERATION;
         if efficiency > 0.0 {
             slow_down += (0.546_000_06 - slow_down) * efficiency;
-            acceleration += (self.movement_speed() - acceleration) * efficiency;
+            acceleration += (self.speed - acceleration) * efficiency;
         }
         if self.flags.on(PlayerFlag::DolphinsGrace) {
             slow_down = DOLPHINS_GRACE_DRAG;

@@ -187,8 +187,9 @@ impl PlayerAttributes {
     }
 
     #[must_use]
+    /// `LivingEntity.maxUpStep`: a float.
     pub fn step_height(&self) -> f64 {
-        self.value(A::STEP_HEIGHT.id, 0.6)
+        f64::from(self.value(A::STEP_HEIGHT.id, 0.6).nearest_as::<f32>())
     }
     pub(crate) fn jump_strength(&self) -> f32 {
         self.value(A::JUMP_STRENGTH.id, f64::from(0.42_f32))
@@ -292,7 +293,7 @@ mod tests {
     #[test]
     fn unset_attributes_read_as_vanilla_defaults() {
         let a = PlayerAttributes::default();
-        assert_eq!(a.step_height(), 0.6);
+        assert_eq!(a.step_height(), f64::from(0.6_f32));
         assert_eq!(a.gravity(), 0.08);
         assert_eq!(a.scale(), 1.0);
         assert!(a.movement_speed().is_none());
