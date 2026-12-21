@@ -393,8 +393,9 @@ pub(crate) fn owner_index(kind: EntityKind) -> Option<u8> {
 type ApplyData = fn(&mut Appearance, EntityKind, u8, &DataValue) -> bool;
 
 impl Appearance {
-    /// Takes in one synced value of an entity of `kind`.
-    pub fn apply(&mut self, kind: EntityKind, index_: u8, value: &DataValue) {
+    /// Takes in one synced value of an entity of `kind`; `living`: a `LivingEntity`, whose
+    /// data takes indices other entities use for their own.
+    pub fn apply(&mut self, (kind, living): (EntityKind, bool), index_: u8, value: &DataValue) {
         let i = index_;
         let byte = || value.byte();
         let int = || value.int();
@@ -430,15 +431,15 @@ impl Appearance {
                     self.pose = p;
                 }
             }
-            _ if i == index(living_entity::DATA_LIVING_ENTITY_FLAGS) => {
+            _ if living && i == index(living_entity::DATA_LIVING_ENTITY_FLAGS) => {
                 if let Some(b) = byte() {
                     self.living_flags = b;
                 }
             }
-            _ if i == SLEEPING_POS_INDEX && value.block_pos().is_some() => {
+            _ if living && i == SLEEPING_POS_INDEX && value.block_pos().is_some() => {
                 self.sleeping_pos = value.block_pos().flatten();
             }
-            _ if i == index(living_entity::DATA_HEALTH_ID) => {
+            _ if living && i == index(living_entity::DATA_HEALTH_ID) => {
                 if let Some(h) = value.float() {
                     self.health = h;
                 }
@@ -1147,16 +1148,16 @@ mod tests {
     #[test]
     fn reads_wool_baby_and_variant_by_kind() {
         let mut a = Appearance::default();
-        a.apply(EntityKind::Sheep, 18, &DataValue::Byte(0x15));
+        a.apply((EntityKind::Sheep, true), 18, &DataValue::Byte(0x15));
         assert!(a.sheared());
         assert_eq!(a.wool_color(), DyeColor::Lime);
-        a.apply(EntityKind::Sheep, 16, &DataValue::Bool(true));
+        a.apply((EntityKind::Sheep, true), 16, &DataValue::Bool(true));
         assert!(a.flags.on(AppearanceFlag::Baby));
         let mut pig = Appearance::default();
-        pig.apply(EntityKind::Pig, 19, &DataValue::Int(0));
+        pig.apply((EntityKind::Pig, true), 19, &DataValue::Int(0));
         assert_eq!(pig.variant, 0);
         let mut creeper = Appearance::default();
-        creeper.apply(EntityKind::Creeper, 16, &DataValue::Int(1));
+        creeper.apply((EntityKind::Creeper, true), 16, &DataValue::Int(1));
         assert_eq!((creeper.swell_dir, creeper.variant), (1, 1));
     }
 
@@ -1212,7 +1213,7 @@ mod tests {
         for (kind, at) in table {
             assert!(kind.can_be_baby(), "{kind:?}");
             let mut a = Appearance::default();
-            a.apply(kind, at, &DataValue::Bool(true));
+            a.apply((kind, true), at, &DataValue::Bool(true));
             assert!(a.flags.on(AppearanceFlag::Baby), "{kind:?} at {at}");
         }
     }
@@ -1221,8 +1222,15 @@ mod tests {
     fn health_at_zero_is_dying() {
         let mut a = Appearance::default();
         assert!(!a.dying());
-        a.apply(EntityKind::Zombie, 9, &DataValue::Float(0.0));
+        a.apply((EntityKind::Zombie, true), 9, &DataValue::Float(0.0));
         assert!(a.dying());
+    }
+
+    #[test]
+    fn a_rocket_takes_its_holder_at_the_index_of_health() {
+        let mut a = Appearance::default();
+        a.apply((EntityKind::FireworkRocket, false), 9, &DataValue::Int(2));
+        assert_eq!(a.thing.attached_to, Some(1));
     }
 }
 

@@ -2187,3 +2187,37 @@ fn a_changed_render_distance_reaches_the_running_server() {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
 }
+
+/// `FireworkRocketItem.use` while gliding: the rocket comes attached to the
+/// player (`DATA_ATTACHED_TO_TARGET`), so it boosts and is never drawn.
+#[test]
+#[ignore = "starts an integrated server"]
+fn a_rocket_used_while_gliding_comes_attached() {
+    use melon_net::play::game::PlayerCommand;
+    use melon_world::entity::kind::EntityKind;
+    use melon_world::player::hands::Hand;
+
+    let mut mobs = MobWorld::open("rocket", "Glider");
+    let own = mobs.world.session.info.entity_id;
+    let (x, y, z) = mobs.world.spawn.pos;
+    let session = &mobs.world.session;
+    session.send_command("item replace entity @s armor.chest with minecraft:elytra");
+    session.send_command("give @s minecraft:firework_rocket 4");
+    session.send_command(&format!("tp @s {x} {} {z}", y + 40.0));
+    mobs.wait("the rocket given", |_| true);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    mobs.wait("teleported", |_| true);
+    let session = &mobs.world.session;
+    session.send_position((x, y + 39.5, z), 0.0, 0.0, false, false);
+    session.send_player_command(PlayerCommand::StartFallFlying);
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    mobs.world.session.send_use_item(Hand::Main, 1, 0.0, 0.0);
+    let attached = |r: &&melon_world::entity::tracker::ClientEntity| {
+        r.kind == EntityKind::FireworkRocket && r.appearance.thing.attached_to == Some(own)
+    };
+    mobs.wait("a rocket attached to the player", |e| {
+        e.iter().any(|r| attached(&r))
+    });
+    let rocket = mobs.entities.iter().find(attached).unwrap();
+    assert!(!rocket.draws_at_sqr_distance(0.0, 1.0));
+}

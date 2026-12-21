@@ -568,7 +568,8 @@ impl ClientEntity {
             );
         }
         let thing = self.appearance.thing;
-        self.appearance.apply(self.kind, index, value);
+        let living = self.is_living();
+        self.appearance.apply((self.kind, living), index, value);
         self.ride_data_synced(index);
         let now = self.appearance.thing;
         // `AbstractArrow.onSyncedDataUpdated`: it shakes as it sticks.

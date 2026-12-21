@@ -161,7 +161,7 @@ mod tests {
             data: 0,
         })
         .unwrap();
-        let kind = entity.kind;
+        let kind = (entity.kind, entity.is_living());
         entity.appearance.apply(kind, 0, &DataValue::Byte(1 << 5));
         entity
     }
