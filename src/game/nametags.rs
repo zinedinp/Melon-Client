@@ -426,7 +426,7 @@ impl InWorld {
     }
 
     /// `Entity.getScoreboardName`: a player's profile name, else the UUID.
-    fn score_holder(&self, entity: &ClientEntity) -> String {
+    pub(super) fn score_holder(&self, entity: &ClientEntity) -> String {
         if entity.kind == EntityKind::Player
             && let Some(player) = self.players.get(&entity.uuid)
         {
@@ -437,7 +437,8 @@ impl InWorld {
 
     /// `LivingEntityRenderer.shouldShowName` past the sneak range.
     fn living_shows_name(&self, entity: &ClientEntity, viewer_spectator: bool) -> bool {
-        if entity.uuid == self.uuid {
+        // Nor the camera entity's.
+        if entity.uuid == self.uuid || self.camera_entity == Some(entity.id) {
             return false;
         }
         let own = self

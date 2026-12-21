@@ -4,6 +4,7 @@ use glam::IVec3;
 
 use super::view::FrameView;
 use crate::game::InWorld;
+use crate::game::invisibility::DrawnEntities;
 use crate::game::level_meshes::VisibleChunks;
 use crate::game::signs::SignMeshes;
 use crate::game::world_resources::WorldResources;
@@ -144,7 +145,7 @@ impl InWorld {
         &self,
         renderer: &ActiveRenderer,
         (view, culler): (&FrameView, Option<&Culler<'_>>),
-        view_scale: f32,
+        (view_scale, drawn): (f32, &DrawnEntities),
         seen: &[i32],
     ) -> Vec<i32> {
         let (Some(switches), Some(culler)) = (renderer.pack_switches(), culler) else {
@@ -158,6 +159,7 @@ impl InWorld {
             culler,
             (view.partial, view_scale),
             |pos| self.meshes.section_compiled(pos),
+            |e| drawn.keeps(e),
         );
         let mut seen = seen.to_vec();
         seen.sort_unstable();
@@ -223,6 +225,7 @@ impl InWorld {
         self.meshes.wake_cull_helpers();
         let shadow_culler = self.shadow_culler(renderer, view);
         let view_scale = self.view_scale(config);
+        let drawn = self.drawn_entities();
         let camera = &view.camera;
         let min_y = self.level.height().0;
         let culler = self.camera_culler(renderer, view, aspect, config);
@@ -277,6 +280,7 @@ impl InWorld {
             &culler,
             (view.partial, view_scale),
             |pos| self.meshes.section_compiled(pos),
+            |e| drawn.keeps(e),
         );
         let leads = crate::game::leads::visible_leads(
             &self.entities,
@@ -293,7 +297,7 @@ impl InWorld {
         let shadow_entities = self.shadow_entities(
             renderer,
             (view, shadow_culler.as_ref()),
-            view_scale,
+            (view_scale, &drawn),
             &entities,
         );
         Culled {

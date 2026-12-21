@@ -9,6 +9,7 @@ use super::crystal_beams::Beam;
 use super::entity_models::{BackWearer, DrawStyle, PlayerLook, WingsPose};
 use super::entity_sprites;
 use super::held_items::Held;
+use super::invisibility::BodyLook;
 use super::shadows::{OWN, ShadowScene};
 use super::world_resources::WorldResources;
 use crate::render::ActiveRenderer;
@@ -53,6 +54,8 @@ pub(super) struct Avatar<'a> {
     pub overlay: f32,
     /// Its wings' angles and cape's swing.
     pub back: BackPose,
+    /// Whether its skin is drawn, see-through or left out (`isInvisible`).
+    pub body: BodyLook,
 }
 
 /// The entities' own meshes beside their models, refilled every frame.
@@ -521,7 +524,7 @@ impl InWorld {
                 look.cape.elytra = assets.mobs.texture(elytra);
             }
         }
-        let avatar = remote_avatar(
+        let mut avatar = remote_avatar(
             entity,
             look,
             placed,
@@ -530,6 +533,7 @@ impl InWorld {
             upside_down,
             self.entities.is_fishing(entity.id),
         );
+        avatar.body = self.body_look(entity);
         submit_avatar(assets, &avatar, origin, RenderLayer::Entities, out);
         spectator
     }
@@ -1060,6 +1064,7 @@ impl InWorld {
             light,
             overlay: mobs::hurt_overlay(self.body.hurt > 0 || self.body.death > 0),
             back,
+            body: self.own_body_look(),
         };
         let first = out.len();
         submit_avatar(assets, &avatar, origin, RenderLayer::Entities, out);
@@ -1095,7 +1100,8 @@ impl InWorld {
                 };
             }
         }
-        if !spectator {
+        // `extractShadow`: none while invisible.
+        if !spectator && !self.effects.invisible() {
             // `LivingEntityRenderer.getShadowRadius`: times the `scale`
             // attribute.
             let scene = ShadowScene {
@@ -1120,7 +1126,7 @@ impl InWorld {
 }
 
 /// `LivingEntityRenderer`.
-fn shows_when_invisible(entity: &melon_world::entity::tracker::ClientEntity) -> bool {
+pub(super) fn shows_when_invisible(entity: &melon_world::entity::tracker::ClientEntity) -> bool {
     !entity.appearance.invisible()
         || (mobs::wears_armor(entity.kind) && !entity.equipment.is_empty())
 }
@@ -1132,16 +1138,17 @@ pub(super) fn from_block(point: DVec3, origin: IVec3) -> Vec3 {
     (point - origin.as_dvec3()).as_vec3()
 }
 
-/// The tracked entities Melon draws that the camera can see, by id.
+/// The tracked entities Melon draws (`drawn`) that the camera can see, by id.
 pub(super) fn visible_entities(
     entities: &Entities,
     culler: &Culler,
     (partial, view_scale): (f32, f32),
     compiled: impl Fn(SectionPos) -> bool,
+    drawn: impl Fn(&ClientEntity) -> bool,
 ) -> Vec<i32> {
     entities
         .iter()
-        .filter(|e| e.kind != EntityKind::Other && shows_when_invisible(e))
+        .filter(|e| e.kind != EntityKind::Other && drawn(e))
         .filter(|e| {
             let (min, max) = e.bounds(partial);
             e.in_draw_range(culler.eye(), partial, view_scale)
@@ -1216,6 +1223,7 @@ fn remote_avatar<'a>(
         armor: entity.equipment.armor(),
         light: placed.light,
         overlay: mobs::overlay(entity, &input.living, partial),
+        body: BodyLook::Shown,
     }
 }
 
@@ -1244,16 +1252,14 @@ pub(super) fn submit_avatar(
         overlay: avatar.overlay,
         glint: Glint::None,
     };
-    avatar
-        .look
-        .model
-        .meshes
-        .draws_inner(&matrices, origin, style, &overlay_parts, out);
-    avatar
-        .look
-        .model
-        .meshes
-        .draws_overlay(&matrices, origin, style, &overlay_parts, out);
+    // `isBodyVisible`: the skin alone; armor, wings and items still show.
+    if avatar.body != BodyLook::Hidden {
+        let first = out.len();
+        let meshes = &avatar.look.model.meshes;
+        meshes.draws_inner(&matrices, origin, style, &overlay_parts, out);
+        meshes.draws_overlay(&matrices, origin, style, &overlay_parts, out);
+        avatar.body.restyle(&mut out[first..]);
+    }
     if avatar.state.spectator {
         return;
     }

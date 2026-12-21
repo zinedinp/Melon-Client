@@ -30,6 +30,7 @@ mod fishing;
 mod flames;
 pub mod held_items;
 mod interaction;
+mod invisibility;
 pub mod keys;
 mod kinetic;
 mod leads;
@@ -257,6 +258,8 @@ pub struct InWorld {
     ride: riding::RideState,
     keys: Keys,
     camera_mode: CameraMode,
+    /// `Minecraft.getCameraEntity` when it is a tracked entity; `None` is the player.
+    camera_entity: Option<i32>,
     fov: camera::FovState,
     debug: DebugOverlay,
     /// F3+B and F3+G: what is drawn into the world.
@@ -529,6 +532,7 @@ impl InWorld {
             ride: riding::RideState::default(),
             keys: Keys::default(),
             camera_mode: CameraMode::default(),
+            camera_entity: None,
             debug,
             debug_view,
             fps: FpsCounter::new(),

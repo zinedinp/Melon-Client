@@ -143,6 +143,8 @@ impl InWorld {
     /// the server of slot 0 when it held another.
     fn new_local_player(&mut self, keep_entity_data: bool, keep_attributes: bool) {
         self.player.respawned(keep_entity_data, keep_attributes);
+        // `handleRespawn`: `setCameraEntity(newPlayer)`.
+        self.camera_entity = None;
         self.post_effects.clear();
         self.hands.using = None;
         self.item_cooldowns = melon_world::player::cooldowns::ItemCooldowns::default();
@@ -284,7 +286,8 @@ impl InWorld {
             | GameEvent::AddEntityMotion { .. }
             | GameEvent::MoveVehicle { .. }
             | GameEvent::PlayerRotation { .. }
-            | GameEvent::LookAt(_) => {}
+            | GameEvent::LookAt(_)
+            | GameEvent::SetCamera(_) => {}
         }
     }
 
@@ -390,6 +393,7 @@ impl InWorld {
                 relative_pitch,
             } => self.rotate_player((yaw, relative_yaw), (pitch, relative_pitch)),
             GameEvent::LookAt(look) => self.look_at(&look),
+            GameEvent::SetCamera(id) => self.set_camera_entity(id),
 
             other => return Some(other),
         }

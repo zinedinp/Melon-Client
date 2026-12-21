@@ -11,6 +11,7 @@ use image::RgbaImage;
 use super::InWorld;
 use super::entities::{Avatar, submit_avatar};
 use super::entity_models::DrawStyle;
+use super::invisibility::BodyLook;
 use super::world_resources::WorldResources;
 use crate::render::ActiveRenderer;
 use melon_base::gfx::TextureId;
@@ -285,6 +286,7 @@ impl InWorld {
             light: [1.0; 3],
             overlay: mobs::hurt_overlay(self.body.hurt > 0 || self.body.death > 0),
             back,
+            body: self.own_body_look(),
         };
         submit_avatar(assets, &avatar, IVec3::ZERO, RenderLayer::Entities, out);
         preview.view(scale, height)
@@ -451,17 +453,19 @@ impl InWorld {
             .and_then(|(model, ..)| model.overlay())
             .into_iter()
             .collect();
-        let mut layers = vec![
-            PreviewLayer {
+        let mut layers = Vec::new();
+        // The skin only when opaque: the CPU can't blend a see-through body in order.
+        if self.own_body_look() == BodyLook::Shown {
+            layers.push(PreviewLayer {
                 skip: &overlay,
                 share_depth: false,
                 ..over(&player.model, &pose, root, look.image)
-            },
-            PreviewLayer {
+            });
+            layers.push(PreviewLayer {
                 only: Some(&overlay),
                 ..over(&player.model, &pose, root, look.image)
-            },
-        ];
+            });
+        }
         for (layer, (mob, armor_pose)) in worn.iter().zip(&armor_posed) {
             let Some(texture) = self
                 .preview

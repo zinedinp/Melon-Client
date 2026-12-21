@@ -379,11 +379,34 @@ impl ClientEntity {
         self.mount().map_or(0.0, |m| m.wobble.angle(partial))
     }
 
-    pub(super) fn eye_height(&self) -> f32 {
+    /// `Entity.getEyeHeight`.
+    #[must_use]
+    pub fn eye_height(&self) -> f32 {
         if self.appearance.sleeping() {
             SLEEPING_SIZE
         } else {
             self.ty.eye_height * self.scale()
+        }
+    }
+
+    /// `getViewYRot` and `getViewXRot`: a living entity's head turn, else its body's.
+    #[must_use]
+    pub fn view_look(&self, partial: f32) -> Look {
+        let yaw = if self.is_living() {
+            rot_lerp(partial, self.prev_head, self.head)
+        } else {
+            self.yaw_degrees(partial)
+        };
+        Look::new(yaw, self.pitch_degrees(partial))
+    }
+
+    /// `Camera.alignWithEntity`'s `getScale` and `CAMERA_DISTANCE`: 1 and 4 for what isn't living.
+    #[must_use]
+    pub fn camera_reach(&self) -> (f32, f32) {
+        if self.is_living() {
+            (self.entity_scale(), self.camera_distance())
+        } else {
+            (1.0, 4.0)
         }
     }
 

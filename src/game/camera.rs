@@ -8,9 +8,11 @@ use super::InWorld;
 use melon_core::math::angle::{self, Rotation};
 use melon_world::bed;
 use melon_world::culling::frustum::Frustum;
+use melon_world::entity::kind::EntityKind;
+use melon_world::entity::tracker::ClientEntity;
 use melon_world::level::Level;
 use melon_world::pick;
-use melon_world::player::PlayerState;
+use melon_world::player::{MoveInput, PlayerState};
 use melon_world::projection::world_projection;
 use miraculix::cast::Cast;
 
@@ -67,7 +69,7 @@ impl Camera {
         }
     }
 
-    /// `Camera.alignWithEntity`: at the eye, or pulled back along (or
+    /// `Camera.alignWithEntity` of the player: at the eye, or pulled back along (or
     /// against) the look by `getMaxZoom`, as far as the blocks allow. Asleep, along the bed.
     ///
     /// `view` is the window's aspect ratio and the FOV option, for the jitter of the collision
@@ -77,29 +79,65 @@ impl Camera {
     pub fn follow(
         player: &PlayerState,
         level: &Level,
-        mode: CameraMode,
-        fov: f32,
-        far: f32,
-        (aspect, option_fov): (f32, f32),
+        (mode, fov, far): (CameraMode, f32, f32),
+        view: (f32, f32),
         mount: Option<(f32, f32)>,
     ) -> Self {
-        let eye = player.camera_eye();
-        let look = player.view_angles();
+        let scale = player.scale().nearest_as::<f32>();
+        let distance = player.attributes().camera_distance().nearest_as::<f32>();
+        let subject = Subject {
+            eye: player.camera_eye(),
+            look: player.view_angles(),
+            distance: reach((scale, distance), mount),
+            bed: player
+                .bed()
+                .map(|bed| bed::orientation(level, bed).map_or(0.0, |bed| bed.y_rot() - 180.0)),
+        };
+        Self::align(&subject, level, (mode, fov, far), view)
+    }
+
+    /// `Camera.alignWithEntity` of a tracked camera entity (`setCameraEntity`): its
+    /// eye `eye_height` blocks over its feet, its `CAMERA_DISTANCE` and its living vehicle's.
+    #[must_use]
+    pub fn follow_entity(
+        entity: &ClientEntity,
+        (eye_height, partial): (f32, f32),
+        level: &Level,
+        (mode, fov, far): (CameraMode, f32, f32),
+        view: (f32, f32),
+        mount: Option<(f32, f32)>,
+    ) -> Self {
+        let subject = Subject {
+            eye: entity.pos(partial) + DVec3::Y * f64::from(eye_height),
+            look: entity.view_look(partial),
+            distance: reach(entity.camera_reach(), mount),
+            bed: None,
+        };
+        Self::align(&subject, level, (mode, fov, far), view)
+    }
+
+    /// `Camera.alignWithEntity` past the entity: mirrored and pulled back when
+    /// detached, or turned along the bed.
+    fn align(
+        subject: &Subject,
+        level: &Level,
+        (mode, fov, far): (CameraMode, f32, f32),
+        (aspect, option_fov): (f32, f32),
+    ) -> Self {
+        let eye = subject.eye;
         let look = match mode {
-            CameraMode::ThirdPersonFront => look.mirrored(),
-            _ => look,
+            CameraMode::ThirdPersonFront => subject.look.mirrored(),
+            _ => subject.look,
         };
         let mut camera = Self::new(eye, look, fov, far);
         if mode != CameraMode::FirstPerson {
             let clip =
                 |from: DVec3, to: DVec3| pick::clip_blocks(level, from, to).map(|h| h.location);
             let jitter = jitter_scale(fov.max(option_fov), aspect);
-            let distance = third_person_distance(player, mount);
-            let zoom = max_zoom(eye, camera.forward(), distance, jitter, clip);
+            let zoom = max_zoom(eye, camera.forward(), subject.distance, jitter, clip);
             camera.position = eye + camera.offset(-zoom, 0.0, 0.0);
-        } else if let Some(bed) = player.bed() {
+        } else if let Some(y_rot) = subject.bed {
             // Looking toward the foot of the bed, a little above the pillow.
-            let y_rot = bed::orientation(level, bed).map_or(0.0, |bed| bed.y_rot() - 180.0);
             camera = Self::new(eye, Look::new(y_rot, 0.0), fov, far);
             camera.position += camera.offset(0.0, 0.15, 0.0);
         }
@@ -177,11 +215,31 @@ impl Camera {
     }
 }
 
-/// `Camera.alignWithEntity`'s distance for `getMaxZoom`: the player's `CAMERA_DISTANCE`
-/// by its scale, or its living vehicle's if that is farther.
-fn third_person_distance(player: &PlayerState, mount: Option<(f32, f32)>) -> f32 {
-    let scale = player.scale().nearest_as::<f32>();
-    let distance = player.attributes().camera_distance().nearest_as::<f32>();
+/// What `Camera.alignWithEntity` follows.
+struct Subject {
+    eye: DVec3,
+    look: Look,
+    /// How far back a detached view goes, before the blocks.
+    distance: f32,
+    /// Asleep: the yaw along the bed (`getBedOrientation`).
+    bed: Option<f32>,
+}
+
+/// `handleSetCamera`: the camera entity after the packet names `id`; `None` is the player
+/// (`own`), and an entity the level lacks (`!tracked`) changes nothing.
+const fn next_camera(current: Option<i32>, id: i32, own: i32, tracked: bool) -> Option<i32> {
+    if id == own {
+        None
+    } else if tracked {
+        Some(id)
+    } else {
+        current
+    }
+}
+
+/// `Camera.alignWithEntity`'s distance for `getMaxZoom`: the scale by `CAMERA_DISTANCE`
+/// of the entity, or of its living vehicle if that is farther.
+fn reach((scale, distance): (f32, f32), mount: Option<(f32, f32)>) -> f32 {
     let (mount_scale, mount_distance) = mount.unwrap_or((scale, distance));
     (scale * distance).max(mount_scale * mount_distance)
 }
@@ -248,6 +306,92 @@ pub struct FovState {
 }
 
 impl InWorld {
+    /// `handleSetCamera`'s `Minecraft.setCameraEntity`: a tracked entity's view, or the
+    /// player's again; an id the level lacks is ignored.
+    pub(super) fn set_camera_entity(&mut self, id: i32) {
+        let own = self.joined.session.info.entity_id;
+        let tracked = self.entities.get(id).is_some();
+        self.camera_entity = next_camera(self.camera_entity, id, own, tracked);
+    }
+
+    /// `Minecraft.getCameraEntity` when it isn't the player.
+    pub(super) fn camera_entity(&self) -> Option<&ClientEntity> {
+        self.entities.get(self.camera_entity?)
+    }
+
+    /// `Camera.tick`'s eye height, easing toward the camera entity's. Once that entity is
+    /// gone the view is the player's again, as the server soon says too.
+    pub(super) fn tick_camera_eye(&mut self) {
+        if self.camera_entity().is_none() {
+            self.camera_entity = None;
+        }
+        match self.camera_entity().map(ClientEntity::eye_height) {
+            Some(height) => self.player.tick_camera_eye_toward(height),
+            None => self.player.tick_camera_eye(),
+        }
+    }
+
+    /// `Camera.alignWithEntity` of the player, or of the camera entity.
+    pub(super) fn follow_camera_entity(
+        &self,
+        lens: (CameraMode, f32, f32),
+        view: (f32, f32),
+        partial: f32,
+    ) -> Camera {
+        let Some(entity) = self.camera_entity() else {
+            let mount = self.entities.own_vehicle_camera();
+            return Camera::follow(&self.player, &self.level, lens, view, mount);
+        };
+        let (old, now) = self.player.camera_eye_heights();
+        let eye_height = old + (now - old) * partial;
+        let mount = entity
+            .vehicle
+            .and_then(|id| self.entities.get(id))
+            .filter(|vehicle| vehicle.is_living())
+            .map(ClientEntity::camera_reach);
+        Camera::follow_entity(
+            entity,
+            (eye_height, partial),
+            &self.level,
+            lens,
+            view,
+            mount,
+        )
+    }
+
+    /// `GameRenderer.checkEntityPostEffect`: in first person, a creeper's, a spider's or an
+    /// enderman's view through its chain.
+    pub(super) fn spectated_post_effect(&self) -> Option<&'static str> {
+        if self.camera_mode != CameraMode::FirstPerson {
+            return None;
+        }
+        match self.camera_entity()?.kind {
+            EntityKind::Creeper => Some("minecraft:creeper"),
+            EntityKind::Spider | EntityKind::CaveSpider => Some("minecraft:spider"),
+            EntityKind::Enderman => Some("minecraft:invert"),
+            _ => None,
+        }
+    }
+
+    /// Whether the player's own body may be drawn: `LevelExtractor` draws the local player
+    /// only as the camera entity.
+    pub(super) fn own_is_camera(&self) -> bool {
+        self.camera_entity.is_none()
+    }
+
+    /// `LocalPlayer.applyInput`: the keys move the player only while it is the camera.
+    pub(super) fn camera_move_input(&self, input: MoveInput) -> MoveInput {
+        if self.own_is_camera() {
+            return input;
+        }
+        MoveInput {
+            forward: 0.0,
+            strafe: 0.0,
+            jump: false,
+            ..input
+        }
+    }
+
     /// `Camera.tickFov`.
     pub(super) fn tick_fov(&mut self, effect_scale: f32) {
         let target = self.target_fov_modifier(effect_scale);
@@ -261,6 +405,10 @@ impl InWorld {
 
     /// `AbstractClientPlayer.getFieldOfViewModifier`.
     fn target_fov_modifier(&self, effect_scale: f32) -> f32 {
+        // `Camera.tickFov`: 1 unless the player is the camera.
+        if !self.own_is_camera() {
+            return 1.0;
+        }
         let mut modifier = self.player.fov_modifier();
         if let Some(using) = self.hands.using {
             if using.item_use.animation == melon_world::player::hands::UseAnimation::Bow {
@@ -367,6 +515,50 @@ mod tests {
         let edge = eye + DVec3::new(2.0, 0.0, 2.0 * (35f64.to_radians().tan() + 0.1));
         let (min, max) = block(edge);
         assert!(!culler.sees_box(min, max));
+    }
+
+    #[test]
+    fn the_camera_packet_switches_the_view_entity_and_back() {
+        let own = 1;
+        let spectated = next_camera(None, 9, own, true);
+        assert_eq!(spectated, Some(9));
+        assert_eq!(
+            next_camera(spectated, 12, own, false),
+            Some(9),
+            "unknown id"
+        );
+        assert_eq!(
+            next_camera(spectated, own, own, false),
+            None,
+            "the player again"
+        );
+
+        let entity = melon_world::entity::tracker::ClientEntity::spawn(
+            &melon_world::entity::wire::AddEntity {
+                id: 9,
+                uuid: uuid::Uuid::nil(),
+                kind: i32::from(pumpkin_data::entity::EntityType::CREEPER.id),
+                pos: [10.0, 64.0, -3.0],
+                velocity: [0.0; 3],
+                pitch: 20.0,
+                yaw: 90.0,
+                head_yaw: 90.0,
+                data: 0,
+            },
+        )
+        .unwrap();
+        let level = Level::default();
+        let lens = (CameraMode::FirstPerson, 70.0, 256.0);
+        let height = entity.eye_height();
+        let camera = Camera::follow_entity(&entity, (height, 1.0), &level, lens, (1.0, 70.0), None);
+        let eye = DVec3::new(10.0, 64.0 + f64::from(height), -3.0);
+        assert!(
+            camera.position.abs_diff_eq(eye, 1e-6),
+            "{}",
+            camera.position
+        );
+        assert!((camera.look().y_rot - 90.0).abs() < 1e-4);
+        assert!((camera.look().x_rot - 20.0).abs() < 1e-4);
     }
 
     #[test]

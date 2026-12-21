@@ -70,8 +70,13 @@ impl PlayerState {
 
     /// `Camera.tick`'s eye height, easing toward the pose's before the entities tick.
     pub fn tick_camera_eye(&mut self) {
+        self.tick_camera_eye_toward(self.eye_height());
+    }
+
+    /// `Camera.tick`'s eye height, easing toward another camera entity's `height`.
+    pub fn tick_camera_eye_toward(&mut self, height: f32) {
         self.camera_eye_old = self.camera_eye;
-        self.camera_eye += (self.eye_height() - self.camera_eye) * 0.5;
+        self.camera_eye += (height - self.camera_eye) * 0.5;
     }
 
     /// `Camera.eyeHeightOld` and `eyeHeight`: the camera outlives the world it shows.

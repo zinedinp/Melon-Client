@@ -6,12 +6,23 @@ use pumpkin_data::{Block, BlockStateId};
 use super::InWorld;
 use super::environment::FrameEnvironment;
 use super::world_resources::WorldResources;
+use melon_core::bits::Bits;
 use melon_core::math::angle;
 use melon_gui::effects::{AtlasSprite, ScreenEffects, Underwater, Vignette};
 use melon_world::fog::FogType;
 use melon_world::level::Level;
 use melon_world::physics::Aabb;
 use miraculix::cast::Cast;
+
+melon_core::bits! {
+    /// The player's shared flags [`EffectState`] keeps.
+    enum SharedFlag {
+        /// `Entity.FLAG_ON_FIRE`.
+        OnFire,
+        /// `Entity.FLAG_INVISIBLE`.
+        Invisible,
+    }
+}
 
 /// What changes from tick to tick.
 #[derive(Clone, Copy, Debug, Default)]
@@ -24,8 +35,8 @@ pub(super) struct EffectState {
     /// `spinningEffectTime` and `spinningEffectSpeed`, in degrees.
     spin_time: f32,
     spin_speed: f32,
-    /// Shared flag 0 (`Entity.FLAG_ON_FIRE`).
-    on_fire: bool,
+    /// The synced shared flags it keeps.
+    flags: Bits<SharedFlag>,
     /// Remaining nausea ticks (`-1` infinite, `0` gone).
     nausea_ticks: i32,
     /// `MobEffectInstance` blend factor, previous tick and now.
@@ -55,11 +66,20 @@ impl EffectState {
 
     /// Whether the player burns (shared flag 0).
     pub(super) fn on_fire(&self) -> bool {
-        self.on_fire
+        self.flags.on(SharedFlag::OnFire)
     }
 
     pub(super) fn set_on_fire(&mut self, on: bool) {
-        self.on_fire = on;
+        self.flags.set(SharedFlag::OnFire, on);
+    }
+
+    /// `Entity.isInvisible` (shared flag 5).
+    pub(super) fn invisible(&self) -> bool {
+        self.flags.on(SharedFlag::Invisible)
+    }
+
+    pub(super) fn set_invisible(&mut self, on: bool) {
+        self.flags.set(SharedFlag::Invisible, on);
     }
 
     pub(super) fn set_nausea_ticks(&mut self, ticks: i32) {
@@ -227,7 +247,7 @@ impl InWorld {
                     v_offset: self.player.pitch() / 64.0,
                 });
             }
-            if look.fog_type == FogType::Lava || state.on_fire {
+            if look.fog_type == FogType::Lava || state.on_fire() {
                 effects.fire = sprite("minecraft:block/fire_1");
             }
         }

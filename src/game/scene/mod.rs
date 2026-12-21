@@ -205,13 +205,13 @@ impl InWorld {
         (scene, stats)
     }
 
-    /// `GameRenderer.update`'s chains: `end_of_frame`, then the player's. The spectated
-    /// entity's (`checkEntityPostEffect`) would follow, but Melon's camera never leaves the
-    /// player yet (no `ClientboundSetCameraPacket`).
+    /// `GameRenderer.update`'s chains: `end_of_frame`, the player's, then the spectated
+    /// entity's (`checkEntityPostEffect`).
     fn requested_post_effects(&self) -> Vec<String> {
-        let mut out = Vec::with_capacity(1 + self.post_effects.len());
+        let mut out = Vec::with_capacity(2 + self.post_effects.len());
         out.push(melon_render::post::load::END_OF_FRAME.to_owned());
         out.extend(self.post_effects.iter().cloned());
+        out.extend(self.spectated_post_effect().map(str::to_owned));
         out
     }
 

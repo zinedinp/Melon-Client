@@ -108,6 +108,7 @@ pub mod id {
     pub(crate) const CB_PLAYER_ABILITIES: i32 = cb::PLAYER_ABILITIES.0;
     pub(crate) const CB_PLAYER_ROTATION: i32 = cb::PLAYER_ROTATION.0;
     pub(crate) const CB_PLAYER_LOOK_AT: i32 = cb::PLAYER_LOOK_AT.0;
+    pub(crate) const CB_SET_CAMERA: i32 = cb::SET_CAMERA.0;
     pub(crate) const CB_PLAYER_INFO_REMOVE: i32 = cb::PLAYER_INFO_REMOVE.0;
     pub(crate) const CB_PLAYER_INFO_UPDATE: i32 = cb::PLAYER_INFO_UPDATE.0;
     pub(crate) const CB_SET_TIME: i32 = cb::SET_TIME.0;

@@ -110,12 +110,13 @@ impl InWorld {
         let mut count = visible.len();
 
         let own_body = self.shows_own_body();
-        if !own_body {
-            // `GameRenderer.renderItemInHand`: not while the HUD is hidden.
-            if !view.spectator && !self.hud_hidden {
-                self.hand_draws(assets, view, config, &mut draws);
-            }
-        } else if own_visible {
+        // `GameRenderer.renderItemInHand`: in first person, awake, not while the HUD is
+        // hidden; whichever entity is the camera.
+        let hand = self.camera_mode == CameraMode::FirstPerson && self.player.bed().is_none();
+        if hand && !view.spectator && !self.hud_hidden {
+            self.hand_draws(assets, view, config, &mut draws);
+        }
+        if own_body && own_visible {
             count += 1;
             self.own_body_draws(renderer, assets, view, config, &mut draws);
         }
@@ -190,7 +191,7 @@ impl InWorld {
         body_drawn: bool,
     ) -> Vec<EntityDraw> {
         let mut out = Vec::new();
-        if shadow_only.own_body && !body_drawn {
+        if shadow_only.own_body && !body_drawn && self.own_is_camera() {
             self.own_body_draws(renderer, assets, view, config, &mut out);
         }
         if !shadow_only.entities.is_empty() {
@@ -214,9 +215,11 @@ impl InWorld {
         out
     }
 
-    /// `LevelExtractor`: the camera's own entity is drawn when detached or asleep.
+    /// `LevelExtractor`: the camera's own entity is drawn when detached or asleep; the local
+    /// player only while it is the camera.
     fn shows_own_body(&self) -> bool {
-        self.camera_mode != CameraMode::FirstPerson || self.player.bed().is_some()
+        self.own_is_camera()
+            && (self.camera_mode != CameraMode::FirstPerson || self.player.bed().is_some())
     }
 
     /// First person: the arms and the items they hold.

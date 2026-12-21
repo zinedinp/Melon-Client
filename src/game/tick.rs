@@ -240,11 +240,11 @@ impl InWorld {
         self.player
             .set_item_use(self.hands.using.map(|using| using.item_use));
         // `GameRenderer.tick`'s `Camera.tick`, also while the level loads.
-        self.player.tick_camera_eye();
+        self.tick_camera_eye();
         self.player.set_dead_or_dying(self.status.health <= 0.0);
         self.start_back_tick();
         if self.loading.is_none() && self.steering().is_none() {
-            self.tick_own_movement(input, ui);
+            self.tick_own_movement(self.camera_move_input(input), ui);
         }
         self.end_back_tick();
         let off = &self.inventory.slots()[melon_world::inventory::OFFHAND_SLOT];
@@ -522,6 +522,10 @@ impl InWorld {
             return;
         }
         self.send_sprinting();
+        // `isControlledCamera`: no moves while another entity is the camera.
+        if !self.own_is_camera() {
+            return;
+        }
         let feet = self.player.feet();
         let yaw = self.player.y_rot();
         let pitch = self.player.pitch();

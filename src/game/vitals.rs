@@ -114,7 +114,7 @@ impl InWorld {
     pub(super) fn own_back_pose(&self, state: &AvatarRenderState) -> BackPose {
         let partial = self.partial_tick();
         let (bob, walk_distance) = self.player.cape_bob_and_walk();
-        self.body.back.pose(
+        let mut pose = self.body.back.pose(
             partial,
             CapeInput {
                 position: self.player.pos(),
@@ -123,7 +123,10 @@ impl InWorld {
                 bob,
                 walk_distance,
             },
-        )
+        );
+        // `CapeLayer`: no cape while invisible.
+        pose.invisible = self.effects.invisible();
+        pose
     }
 
     /// `Player.tick`'s sleep counter, and `Gui.tick`'s chat screen for someone asleep.

@@ -62,18 +62,21 @@ impl InWorld {
     ) -> FrameView {
         self.fps.tick(now);
         let partial = self.partial_tick();
-        let mut camera = Camera::follow(
-            &self.player,
-            &self.level,
-            self.camera_mode,
-            self.fov_with_effects(f32::from(config.fov), partial),
-            camera::far_plane(config.render_distance),
+        let mut camera = self.follow_camera_entity(
+            (
+                self.camera_mode,
+                self.fov_with_effects(f32::from(config.fov), partial),
+                camera::far_plane(config.render_distance),
+            ),
             (aspect, f32::from(config.fov)),
-            self.entities.own_vehicle_camera(),
+            partial,
         );
-        camera.bob = self.hurt_bob(config.damage_tilt_strength.nearest_as::<f32>(), partial);
-        if config.toggles.on(Toggle::BobView) {
-            camera.bob *= self.player.view_bob();
+        // `bobHurt` and `bobView` read the camera entity: the player's sway alone is known.
+        if self.own_is_camera() {
+            camera.bob = self.hurt_bob(config.damage_tilt_strength.nearest_as::<f32>(), partial);
+            if config.toggles.on(Toggle::BobView) {
+                camera.bob *= self.player.view_bob();
+            }
         }
         self.update_rain_fog(&camera, aspect, partial, now);
         let look = self.environment(&camera, aspect, partial, config);

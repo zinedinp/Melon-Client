@@ -126,6 +126,8 @@ pub enum GameEvent {
     },
     /// `ClientboundPlayerLookAtPacket`.
     LookAt(LookAt),
+    /// `ClientboundSetCameraPacket`: the entity id the view follows.
+    SetCamera(i32),
     /// `ClientboundGameEventPacket` `NO_RESPAWN_BLOCK_AVAILABLE`.
     NoRespawnBlock,
     /// `ClientboundGameEventPacket` `IMMEDIATE_RESPAWN`: whether dying shows the death
@@ -482,6 +484,7 @@ fn player_state(pid: i32, r: &mut Reader<'_>) -> Result<Option<GameEvent>> {
             relative_pitch: r.bool()?,
         },
         id::CB_PLAYER_LOOK_AT => GameEvent::LookAt(read_look_at(r)?),
+        id::CB_SET_CAMERA => GameEvent::SetCamera(r.var_int()?),
         id::CB_PLAYER_ABILITIES => GameEvent::Abilities {
             flags: r.u8()?,
             flying_speed: r.f32_be()?,
@@ -914,6 +917,15 @@ mod block_packet_tests {
                 locked: false
             }))
         ));
+    }
+
+    #[test]
+    fn decodes_set_camera() {
+        let Some(GameEvent::SetCamera(id)) = decode(id::CB_SET_CAMERA, &[42]).unwrap() else {
+            panic!("not a set camera");
+        };
+        assert_eq!(id, 42);
+        assert_eq!(id::CB_SET_CAMERA, 96);
     }
 
     #[test]
