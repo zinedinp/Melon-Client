@@ -11,6 +11,7 @@ pub mod equipment_asset;
 pub mod fishing;
 pub mod flame;
 pub mod humanoid;
+pub mod illusion;
 pub mod interact;
 pub mod interaction_box;
 pub mod item_drop;
