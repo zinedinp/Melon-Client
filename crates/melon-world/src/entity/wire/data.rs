@@ -348,8 +348,8 @@ fn read_profile(r: &mut Reader<'_>) -> Result<crate::head_profile::AvatarProfile
         })
     };
     let body = asset(r)?;
-    let _cape = asset(r)?;
-    let _elytra = asset(r)?;
+    let cape = asset(r)?;
+    let elytra = asset(r)?;
     let slim = if r.bool()? { Some(r.bool()?) } else { None };
     let profile = HeadProfile {
         id: id.filter(|id| !id.is_nil()),
@@ -359,7 +359,12 @@ fn read_profile(r: &mut Reader<'_>) -> Result<crate::head_profile::AvatarProfile
     let named = profile.id.is_some() || profile.name.is_some() || profile.textures.is_some();
     Ok(AvatarProfile {
         profile: named.then_some(profile),
-        patch: SkinPatch { body, slim },
+        patch: SkinPatch {
+            body,
+            cape,
+            elytra,
+            slim,
+        },
     })
 }
 

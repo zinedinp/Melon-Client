@@ -123,12 +123,25 @@ impl Teleport {
     }
 }
 
+/// What the connection thread hands the game loop.
+pub(super) enum Incoming {
+    One(WorldEvent),
+    /// `ClientboundBundlePacket`: events the game applies together.
+    Bundle(Vec<WorldEvent>),
+}
+
+/// The connection thread's end of the game loop's queue.
+pub(super) type Outbox = mpsc::Sender<Result<Incoming, DisconnectionDetails>>;
+
+/// `BundlerInfo.BUNDLE_SIZE_LIMIT`.
+const BUNDLE_SIZE_LIMIT: usize = 4096;
+
 /// A joined server.
 pub struct Session {
     pub info: JoinInfo,
     /// What arrived while joining, handed out by the first [`Session::poll`].
     joining: Vec<WorldEvent>,
-    pub events: Receiver<Result<WorldEvent, DisconnectionDetails>>,
+    events: Receiver<Result<Incoming, DisconnectionDetails>>,
     pub writer: Arc<Mutex<WriteHalf>>,
     pub end_reason: Option<DisconnectionDetails>,
     pub close: Option<Box<dyn FnOnce() + Send>>,
@@ -230,7 +243,8 @@ impl Session {
         let joining = out.len();
         while self.end_reason.is_none() {
             match self.events.try_recv() {
-                Ok(Ok(event)) => out.push(event),
+                Ok(Ok(Incoming::One(event))) => out.push(event),
+                Ok(Ok(Incoming::Bundle(events))) => out.extend(events),
                 Ok(Err(reason)) => self.end_reason = Some(reason),
                 Err(TryRecvError::Disconnected) => {
                     self.end_reason = Some(Component::from("connection thread stopped").into());
@@ -1103,15 +1117,34 @@ pub(super) fn read_loop(
     reader: &mut ReadHalf,
     listener: &mut PlayListener,
     writer: &login::SharedWriter,
-    events: &mpsc::Sender<Result<WorldEvent, DisconnectionDetails>>,
+    events: &Outbox,
     stats: &NetStats,
     uuid: uuid::Uuid,
 ) -> Result<Component> {
+    // `PacketBundlePacker`: the open bundle's events and its packet count.
+    let mut bundle: Option<(Vec<WorldEvent>, usize)> = None;
     loop {
         let (pid, body) = reader.read_packet().map_err(timed_out)?;
+        if pid == cb::BUNDLE_DELIMITER.0 {
+            let Some((bundled, _)) = bundle.take() else {
+                bundle = Some((Vec::new(), 0));
+                continue;
+            };
+            if events.send(Ok(Incoming::Bundle(bundled))).is_err() {
+                return Ok("left the world".into());
+            }
+            continue;
+        }
+        if let Some((_, packets)) = &mut bundle {
+            *packets += 1;
+            anyhow::ensure!(
+                *packets <= BUNDLE_SIZE_LIMIT,
+                "Too many packets in a bundle"
+            );
+        }
         if pid == id::CB_PLAY_START_CONFIGURATION {
             let rejoined = reconfigure(reader, listener, writer, events, uuid)?;
-            if events.send(Ok(rejoined)).is_err() {
+            if events.send(Ok(Incoming::One(rejoined))).is_err() {
                 return Ok("left the world".into());
             }
             continue;
@@ -1139,7 +1172,11 @@ pub(super) fn read_loop(
             Play::Nothing => continue,
         };
         stats.sent(matches!(event, WorldEvent::ChunkLoaded(_)));
-        if events.send(Ok(event)).is_err() {
+        if let Some((bundled, _)) = &mut bundle {
+            bundled.push(event);
+            continue;
+        }
+        if events.send(Ok(Incoming::One(event))).is_err() {
             return Ok("left the world".into());
         }
     }
@@ -1150,7 +1187,7 @@ fn reconfigure(
     reader: &mut ReadHalf,
     listener: &mut PlayListener,
     writer: &login::SharedWriter,
-    events: &mpsc::Sender<Result<WorldEvent, DisconnectionDetails>>,
+    events: &Outbox,
     uuid: uuid::Uuid,
 ) -> Result<WorldEvent> {
     {
@@ -1160,7 +1197,7 @@ fn reconfigure(
         writer.write_packet(id::SB_PLAY_CONFIGURATION_ACKNOWLEDGED, |_| Ok(()))?;
         writer.play = false;
     }
-    let _ = events.send(Ok(WorldEvent::Reconfiguring));
+    let _ = events.send(Ok(Incoming::One(WorldEvent::Reconfiguring)));
     let (chat_types, registries, world, commands) = login::configure_loop(reader, writer)
         .map_err(|e| login::failed_after_login(&timed_out(e), login::Phase::Configuration))?;
     let debug = std::mem::take(&mut listener.debug);

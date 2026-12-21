@@ -186,6 +186,7 @@ impl InWorld {
     /// `handleSetEntityPassengersPacket` for the local player getting on:
     /// in a boat it faces the boat's way, and how to get off is shown.
     pub(super) fn mounted(&mut self, kind: EntityKind, yaw: f32) {
+        self.player.start_riding();
         if kind == EntityKind::Boat {
             self.player.set_look(yaw, self.player.pitch());
             self.player.set_old_rot();

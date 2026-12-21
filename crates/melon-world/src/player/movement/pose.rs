@@ -139,4 +139,10 @@ impl PlayerState {
         self.pose == Pose::Swimming
             || (self.pose == Pose::FallFlying && !self.flags.on(PlayerFlag::Gliding))
     }
+
+    /// `LocalPlayer.isMovingSlowly`: crouching, or crawling (`isVisuallyCrawling`).
+    pub(in crate::player) fn moving_slowly(&self) -> bool {
+        self.flags.on(PlayerFlag::Crouching)
+            || (self.pose == Pose::Swimming && !self.flags.on(PlayerFlag::InWater))
+    }
 }

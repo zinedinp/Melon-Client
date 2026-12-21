@@ -36,6 +36,7 @@ const fn index(data: TrackedData) -> u8 {
 const SHARED_ON_FIRE: u8 = 1;
 const SHARED_CROUCHING: u8 = 1 << 1;
 const SHARED_SPRINTING: u8 = 1 << 3;
+const SHARED_SWIMMING: u8 = 1 << 4;
 const SHARED_INVISIBLE: u8 = 1 << 5;
 /// `Entity.FLAG_GLOWING`.
 const SHARED_GLOWING: u8 = 1 << 6;
@@ -971,7 +972,9 @@ impl Appearance {
         self.block_state != 0
     }
 
-    pub(crate) fn stand_small(&self) -> bool {
+    /// `ArmorStand.isSmall`.
+    #[must_use]
+    pub fn stand_small(&self) -> bool {
         self.stand_flags & STAND_SMALL != 0
     }
 
@@ -1077,6 +1080,11 @@ impl Appearance {
     #[must_use]
     pub fn fall_flying(&self) -> bool {
         self.shared_flags & SHARED_FALL_FLYING != 0
+    }
+
+    /// `Entity.isSwimming`.
+    pub(crate) fn swimming(&self) -> bool {
+        self.shared_flags & SHARED_SWIMMING != 0
     }
 
     #[must_use]

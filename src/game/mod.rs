@@ -378,6 +378,9 @@ pub struct Lasting {
     /// `Hud.vignetteBrightness`: `1.0` at game start, so the first world
     /// fades in from a dark vignette.
     pub vignette: f32,
+    /// `PlayerState::camera_eye_heights`: `(0, 0)` at game start, so the first
+    /// world's camera rises from the feet.
+    pub camera_eye: (f32, f32),
 }
 
 impl Default for Lasting {
@@ -385,6 +388,7 @@ impl Default for Lasting {
         Self {
             fov: camera::FovState::default(),
             vignette: 1.0,
+            camera_eye: (0.0, 0.0),
         }
     }
 }
@@ -464,13 +468,14 @@ impl InWorld {
             level,
             meshes,
             level_info,
-            player,
+            mut player,
             game_mode,
             status,
             chat,
             registries,
             end_flashes,
         } = Entered::from_join(&mut joined, game_dir);
+        player.set_camera_eye_heights(lasting.camera_eye);
         let info = &joined.session.info;
         let mut level_settings = melon_world::level_settings::LevelSettings::default();
         level_settings.server_view_distance = Some(info.view_distance);
@@ -574,6 +579,7 @@ impl InWorld {
         Lasting {
             fov: self.fov,
             vignette: self.effects.vignette(),
+            camera_eye: self.player.camera_eye_heights(),
         }
     }
 

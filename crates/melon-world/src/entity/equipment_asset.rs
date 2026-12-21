@@ -16,6 +16,8 @@ struct Layer {
     /// `namespace:name`, under `textures/entity/equipment/<layer type>/`.
     texture: String,
     dyeable: Dye,
+    /// `use_player_texture`: a player's own elytra or cape replaces it.
+    use_player_texture: bool,
 }
 
 /// Whether a layer takes the item's dye (`dyeable`).
@@ -104,9 +106,14 @@ fn parse_layer(json: &serde_json::Value) -> Option<Layer> {
             .map(|c| c.wrapping_as::<u32>() & 0xFF_FFFF)
     });
     let dyeable = dyeable.map_or(Dye::Fixed, Dye::Dyeable);
+    let use_player_texture = json
+        .get("use_player_texture")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
     Some(Layer {
         texture: with_namespace(texture),
         dyeable,
+        use_player_texture,
     })
 }
 
@@ -124,10 +131,12 @@ fn built_in(asset: &str) -> Info {
     let plain = |texture: &str| Layer {
         texture: format!("minecraft:{texture}"),
         dyeable: Dye::Fixed,
+        use_player_texture: texture == "elytra",
     };
     let dyed = |texture: &str, undyed| Layer {
         texture: format!("minecraft:{texture}"),
         dyeable: Dye::Dyeable(undyed),
+        use_player_texture: false,
     };
     let any = match name {
         "leather" => vec![dyed("leather", Some(0xA0_6540)), plain("leather_overlay")],
@@ -162,15 +171,9 @@ pub(crate) fn asset_of(stack: &ItemStack) -> Option<&str> {
 pub(crate) fn each_texture(
     stack: &ItemStack,
     layer_type: &str,
-    each: impl FnMut(Arc<str>, [f32; 3]),
+    mut each: impl FnMut(Arc<str>, [f32; 3]),
 ) {
-    let Some(asset) = asset_of(stack) else {
-        return;
-    };
-    let dye = stack
-        .get_data_component::<DyedColorImpl>()
-        .map(|d| d.rgb.wrapping_as::<u32>() & 0xFF_FFFF);
-    each_asset_texture(asset, layer_type, dye, each);
+    each_layer(stack, layer_type, |texture, tint, _| each(texture, tint));
 }
 
 /// [`each_texture`] of an asset worn without an item (a trader llama's blanket).
@@ -179,6 +182,37 @@ pub(crate) fn each_asset_texture(
     layer_type: &str,
     dye: Option<u32>,
     mut each: impl FnMut(Arc<str>, [f32; 3]),
+) {
+    each_asset_layer(asset, layer_type, dye, |texture, tint, _| {
+        each(texture, tint);
+    });
+}
+
+/// [`each_texture`], with each layer's `use_player_texture`.
+pub(crate) fn each_layer(
+    stack: &ItemStack,
+    layer_type: &str,
+    each: impl FnMut(Arc<str>, [f32; 3], bool),
+) {
+    let Some(asset) = asset_of(stack) else {
+        return;
+    };
+    let dye = stack
+        .get_data_component::<DyedColorImpl>()
+        .map(|d| d.rgb.wrapping_as::<u32>() & 0xFF_FFFF);
+    each_asset_layer(asset, layer_type, dye, each);
+}
+
+/// `CapeLayer.hasLayer`: whether `stack`'s asset has any layer of `layer_type`.
+pub(crate) fn has_layers(stack: &ItemStack, layer_type: &str) -> bool {
+    asset_of(stack).is_some_and(|asset| !info(asset).layers(layer_type).is_empty())
+}
+
+fn each_asset_layer(
+    asset: &str,
+    layer_type: &str,
+    dye: Option<u32>,
+    mut each: impl FnMut(Arc<str>, [f32; 3], bool),
 ) {
     for layer in info(asset).layers(layer_type) {
         let rgb = match layer.dyeable {
@@ -197,6 +231,7 @@ pub(crate) fn each_asset_texture(
         each(
             texture,
             [16, 8, 0].map(|shift| ((rgb >> shift) & 0xFF).nearest_as::<f32>() / 255.0),
+            layer.use_player_texture,
         );
     }
 }

@@ -5,6 +5,8 @@ use melon_gui::hud::StatusFlag;
 use melon_gui::hud::bars::air::MAX_AIR;
 use melon_gui::hud::bars::hearts::HeartKind;
 use melon_net::play::game::DataValue;
+use melon_world::entity::cape::{AvatarBack, BackPose, CapeInput};
+use melon_world::entity::player::AvatarRenderState;
 use melon_world::inventory::ContainerKind;
 use melon_world::player::status_effects::{HUNGER_ID, POISON_ID, REGENERATION_ID, WITHER_ID};
 use miraculix::cast::Cast;
@@ -44,6 +46,8 @@ pub(super) struct OwnBody {
     pub(super) hide_death_screen: bool,
     /// `LivingEntity.lastKineticHitFeedbackTime`, in game time.
     pub(super) kinetic_hit: Option<i64>,
+    /// What turns the own wings and cape.
+    pub(super) back: AvatarBack,
 }
 
 impl OwnBody {
@@ -92,6 +96,36 @@ impl OwnBody {
 }
 
 impl InWorld {
+    /// `AbstractClientPlayer.tick`'s cloak, before the player moves.
+    pub(super) fn start_back_tick(&mut self) {
+        self.body.back.cloak.tick(self.player.feet());
+    }
+
+    /// `LivingEntity.tick`'s `elytraAnimationState.tick`, after the player moved.
+    pub(super) fn end_back_tick(&mut self) {
+        let player = &self.player;
+        self.body
+            .back
+            .elytra
+            .tick(player.gliding(), player.crouching(), player.velocity());
+    }
+
+    /// The own wings' angles and cape's swing, for `state` drawn this frame.
+    pub(super) fn own_back_pose(&self, state: &AvatarRenderState) -> BackPose {
+        let partial = self.partial_tick();
+        let (bob, walk_distance) = self.player.cape_bob_and_walk();
+        self.body.back.pose(
+            partial,
+            CapeInput {
+                position: self.player.pos(),
+                body_yaw: state.body_yaw,
+                fall_flying_time: state.flight.fall_flying.unwrap_or(partial),
+                bob,
+                walk_distance,
+            },
+        )
+    }
+
     /// `Player.tick`'s sleep counter, and `Gui.tick`'s chat screen for someone asleep.
     pub(super) fn tick_sleep(&mut self, no_screen: bool, ui: &super::controls::WorldContext) {
         let asleep = self.player.bed().is_some();

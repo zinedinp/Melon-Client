@@ -80,12 +80,15 @@ impl HeadProfile {
     }
 }
 
-/// `PlayerSkin.Patch`: what a profile's skin is overridden with. Only the
-/// body texture and the arms are drawn; the cape and elytra aren't.
+/// `PlayerSkin.Patch`: what a profile's skin is overridden with.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SkinPatch {
     /// `texture`: an asset id, `minecraft:entity/player/wide/steve`.
     pub body: Option<Box<str>>,
+    /// `cape`: an asset id, as `body`.
+    pub cape: Option<Box<str>>,
+    /// `elytra`: an asset id, as `body`.
+    pub elytra: Option<Box<str>>,
     /// `model`: `true` for slim arms.
     pub slim: Option<bool>,
 }

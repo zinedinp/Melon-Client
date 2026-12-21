@@ -239,9 +239,14 @@ impl InWorld {
         // item taken into use moves the player this very tick.
         self.player
             .set_item_use(self.hands.using.map(|using| using.item_use));
+        // `GameRenderer.tick`'s `Camera.tick`, also while the level loads.
+        self.player.tick_camera_eye();
+        self.player.set_dead_or_dying(self.status.health <= 0.0);
+        self.start_back_tick();
         if self.loading.is_none() && self.steering().is_none() {
             self.tick_own_movement(input, ui);
         }
+        self.end_back_tick();
         let off = &self.inventory.slots()[melon_world::inventory::OFFHAND_SLOT];
         self.hands
             .tick(self.inventory.selected_stack(), off, self.attack_delay());

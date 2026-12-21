@@ -3,22 +3,28 @@
 use std::collections::HashMap;
 use std::sync::mpsc::{self, Receiver, Sender};
 
-use glam::Mat4;
+use glam::{Mat4, Vec3};
 use image::RgbaImage;
+use pumpkin_data::item_stack::ItemStack;
 
 use crate::render::ActiveRenderer;
 use melon_assets::assets::Assets;
-use melon_base::auth::skin::DownloadedSkin;
+use melon_base::auth::skin::ProfileTextures;
 use melon_base::gfx::TextureId;
 use melon_render::{EntityDraw, Glint, MeshId, RenderLayer};
 use melon_world::block_entity::models::SkullType;
+use melon_world::entity::cape::{self, BackPose, CapeState, PlayerCapeModel};
+use melon_world::entity::humanoid::HumanoidFlag;
 use melon_world::entity::mobs::villager::Hat;
 use melon_world::entity::mobs::{MobModel, ModelId};
 use melon_world::entity::model::Model;
+use melon_world::entity::model::ModelPose;
 use melon_world::entity::player::{
-    DEFAULT_SKINS, PlayerModel, PlayerModelType, default_skin, default_skin_texture,
+    AvatarRenderState, DEFAULT_SKINS, PlayerModel, PlayerModelPart, PlayerModelType, default_skin,
+    default_skin_texture,
 };
 use melon_world::entity::skull::SkullModel;
+use melon_world::entity::wings::{self, ElytraModel, PlayerTexture, WingLayer, WingTexture};
 use melon_world::head_profile::HeadProfile;
 
 /// A model's parts on the GPU, by part index; `None` for parts without boxes.
@@ -200,8 +206,21 @@ pub struct PlayerModels {
     skins: Vec<(TextureId, RgbaImage)>,
     /// Skins of profiles asked for.
     fetched: HashMap<uuid::Uuid, Option<FetchedSkin>>,
-    sender: Sender<(uuid::Uuid, Option<DownloadedSkin>)>,
-    arrived: Receiver<(uuid::Uuid, Option<DownloadedSkin>)>,
+    /// The capes and elytras of the profiles that have one (`PlayerSkin.cape`, `elytra`).
+    capes: HashMap<uuid::Uuid, ProfileCape>,
+    /// `ElytraModel`, adult and baby.
+    pub wings: WingsMeshes,
+    /// `PlayerCapeModel`.
+    pub cape: CapeMeshes,
+    sender: Sender<(uuid::Uuid, Option<ProfileTextures>)>,
+    arrived: Receiver<(uuid::Uuid, Option<ProfileTextures>)>,
+}
+
+/// A profile's cape and elytra textures on the GPU.
+#[derive(Clone, Copy, Default)]
+pub struct ProfileCape {
+    pub cape: Option<TextureId>,
+    pub elytra: Option<TextureId>,
 }
 
 struct FetchedSkin {
@@ -216,6 +235,7 @@ pub struct PlayerLook<'a> {
     pub texture: TextureId,
     pub image: &'a RgbaImage,
     pub model: &'a PlayerModelMeshes,
+    pub cape: ProfileCape,
 }
 
 impl PlayerModels {
@@ -238,6 +258,9 @@ impl PlayerModels {
             head: HeadMeshes::load(renderer)?,
             skins,
             fetched: HashMap::new(),
+            capes: HashMap::new(),
+            wings: WingsMeshes::load(renderer)?,
+            cape: CapeMeshes::load(renderer)?,
             sender,
             arrived,
         })
@@ -247,12 +270,18 @@ impl PlayerModels {
     pub fn adopt_fetched(&mut self, old: &mut PlayerModels) {
         self.fetched = std::mem::take(&mut old.fetched);
         self.fetched.retain(|_, skin| skin.is_some());
+        self.capes = std::mem::take(&mut old.capes);
     }
 
-    /// Frees the fetched skins (the default ones are the caller's).
+    /// Frees the fetched skins and capes (the default ones are the caller's).
     pub fn release_fetched(&mut self, renderer: &mut ActiveRenderer) {
         for skin in self.fetched.drain().filter_map(|(_, s)| s) {
             renderer.free_texture(skin.texture);
+        }
+        for cape in self.capes.drain().map(|(_, c)| c) {
+            for texture in [cape.cape, cape.elytra].into_iter().flatten() {
+                renderer.free_texture(texture);
+            }
         }
     }
 
@@ -272,21 +301,37 @@ impl PlayerModels {
         let sender = self.sender.clone();
         let textures = textures.map(str::to_owned);
         std::thread::spawn(move || {
-            let skin = match textures {
-                Some(textures) => melon_base::auth::skin::skin_from_textures(&textures),
-                None => melon_base::auth::skin::fetch_skin(&uuid.simple().to_string()),
+            let found = match textures {
+                Some(textures) => melon_base::auth::skin::textures_from_property(&textures),
+                None => melon_base::auth::skin::fetch_textures(&uuid.simple().to_string()),
             };
-            let skin = skin
+            let found = found
                 .map_err(|e| melon_base::warn!("Skin of {uuid} not loaded: {e:#}"))
                 .ok();
-            let _ = sender.send((uuid, skin));
+            let _ = sender.send((uuid, found));
         });
     }
 
     /// Uploads the skins that arrived since the last call.
     pub fn poll(&mut self, renderer: &mut ActiveRenderer) {
-        while let Ok((uuid, skin)) = self.arrived.try_recv() {
-            let Some(skin) = skin else {
+        while let Ok((uuid, found)) = self.arrived.try_recv() {
+            let Some(found) = found else {
+                continue;
+            };
+            let mut upload = |image: Option<RgbaImage>| {
+                renderer
+                    .load_texture(&image?)
+                    .map_err(|e| melon_base::warn!("Cape of {uuid} not uploaded: {e:#}"))
+                    .ok()
+            };
+            let cape = ProfileCape {
+                cape: upload(found.cape),
+                elytra: upload(found.elytra),
+            };
+            if cape.cape.is_some() || cape.elytra.is_some() {
+                self.capes.insert(uuid, cape);
+            }
+            let Some(skin) = found.skin else {
                 continue;
             };
             match renderer.load_texture(&skin.image) {
@@ -326,7 +371,12 @@ impl PlayerModels {
                 std::thread::spawn(move || {
                     let skin = melon_base::auth::skin::fetch_skin_by_name(&name)
                         .map_err(|e| melon_base::warn!("Skin of {name} not loaded: {e:#}"))
-                        .ok();
+                        .ok()
+                        .map(|skin| ProfileTextures {
+                            skin: Some(skin),
+                            cape: None,
+                            elytra: None,
+                        });
                     let _ = sender.send((key, skin));
                 });
             }
@@ -362,20 +412,27 @@ impl PlayerModels {
             texture: *texture,
             image,
             model: self.model(DEFAULT_SKINS[index].1),
+            cape: ProfileCape::default(),
         }
     }
 
-    /// The profile's own skin once fetched, else the default skin it gets by UUID.
+    /// The profile's own skin once fetched, else the default skin it gets by UUID; its cape
+    /// and elytra either way.
     #[must_use]
     pub fn for_profile(&self, uuid: uuid::Uuid) -> PlayerLook<'_> {
+        let cape = self.capes.get(&uuid).copied().unwrap_or_default();
         if let Some(Some(skin)) = self.fetched.get(&uuid) {
             return PlayerLook {
                 texture: skin.texture,
                 image: &skin.image,
                 model: self.model(skin.model),
+                cape,
             };
         }
-        self.default_look(default_skin(uuid))
+        PlayerLook {
+            cape,
+            ..self.default_look(default_skin(uuid))
+        }
     }
 }
 
@@ -412,6 +469,172 @@ impl PlayerModels {
             });
         }
         look
+    }
+}
+
+/// `ElytraModel`, adult and baby, on the GPU: both sides drawn (`armorCutoutNoCull`).
+pub struct WingsMeshes {
+    adult: (ElytraModel, ModelMeshes),
+    baby: (ElytraModel, ModelMeshes),
+}
+
+/// How a wearer holds its wings this frame.
+#[derive(Clone, Copy, Debug)]
+pub struct WingsPose {
+    pub baby: bool,
+    pub crouching: bool,
+    /// `elytraRotX/Y/Z`.
+    pub rot: Vec3,
+}
+
+impl WingsMeshes {
+    fn load(renderer: &mut ActiveRenderer) -> anyhow::Result<Self> {
+        let mut load = |baby| {
+            let model = ElytraModel::new(baby);
+            let meshes = ModelMeshes::upload_sided(renderer, model.model(), true)?;
+            anyhow::Ok((model, meshes))
+        };
+        Ok(Self {
+            adult: load(false)?,
+            baby: load(true)?,
+        })
+    }
+
+    /// `WingsLayer.submit` of `chest`; `own` names the player's elytra and cape textures
+    /// and whether its cape shows; `root` is the wearer's model space.
+    pub fn draws(
+        &self,
+        (mobs, chest): (&MobModels, &ItemStack),
+        own: Option<(ProfileCape, bool)>,
+        pose: WingsPose,
+        (root, origin): (Mat4, glam::IVec3),
+        (layer, light): (RenderLayer, Option<[f32; 3]>),
+        out: &mut Vec<EntityDraw>,
+    ) {
+        let player = own.and_then(|(cape, shown)| {
+            PlayerTexture::of(cape.elytra.is_some(), cape.cape.is_some(), shown)
+        });
+        let mut layers: Vec<WingLayer> = Vec::new();
+        wings::wing_layers(chest, player, &mut layers);
+        if layers.is_empty() {
+            return;
+        }
+        let (model, meshes) = if pose.baby { &self.baby } else { &self.adult };
+        let at = root * Mat4::from_translation(Vec3::new(0.0, 0.0, wings::BACK_OFFSET));
+        let matrices = model
+            .model()
+            .part_matrices(&model.pose(pose.rot, pose.crouching), at);
+        let cape = own.map_or_default(|(cape, _)| cape);
+        for wing in layers {
+            let texture = match &wing.texture {
+                WingTexture::Asset(id) => mobs.texture(id),
+                WingTexture::Player(PlayerTexture::Elytra) => cape.elytra,
+                WingTexture::Player(PlayerTexture::Cape) => cape.cape,
+            };
+            let Some(texture) = texture else {
+                continue;
+            };
+            let tint = wing.tint;
+            let light = light.map(|light| std::array::from_fn(|i| light[i] * tint[i]));
+            let style = DrawStyle {
+                light,
+                glint: Glint::armor(wing.foil),
+                ..DrawStyle::new(texture, layer)
+            };
+            meshes.draws(&matrices, origin, style, out);
+        }
+    }
+}
+
+/// `PlayerCapeModel` on the GPU.
+pub struct CapeMeshes {
+    model: PlayerCapeModel,
+    meshes: ModelMeshes,
+}
+
+impl CapeMeshes {
+    fn load(renderer: &mut ActiveRenderer) -> anyhow::Result<Self> {
+        let model = PlayerCapeModel::new();
+        let meshes = ModelMeshes::upload(renderer, model.model())?;
+        Ok(Self { model, meshes })
+    }
+
+    /// The cape swung by `cape`, hung from the body's matrix `body`.
+    pub fn draws(
+        &self,
+        cape: CapeState,
+        body: Mat4,
+        origin: glam::IVec3,
+        style: DrawStyle,
+        out: &mut Vec<EntityDraw>,
+    ) {
+        let matrices = self
+            .model
+            .model()
+            .part_matrices(&self.model.pose(cape), body);
+        self.meshes.draws(&matrices, origin, style, out);
+    }
+}
+
+/// An avatar as its back layers see it.
+pub struct BackWearer<'a> {
+    pub player: &'a PlayerModel,
+    pub pose: &'a ModelPose,
+    pub root: Mat4,
+    pub state: &'a AvatarRenderState,
+    pub back: BackPose,
+    pub look: PlayerLook<'a>,
+    pub chest: &'a ItemStack,
+}
+
+impl PlayerModels {
+    /// `CapeLayer` and `WingsLayer` of an avatar; `style` gives the layer and light.
+    pub fn back_draws(
+        &self,
+        mobs: &MobModels,
+        wearer: &BackWearer<'_>,
+        origin: glam::IVec3,
+        style: DrawStyle,
+        out: &mut Vec<EntityDraw>,
+    ) {
+        let shown = wearer.state.shown.shows(PlayerModelPart::Cape);
+        let cape = wearer.look.cape;
+        if let Some(texture) = cape.cape
+            && shown
+            && !wearer.back.invisible
+            && !wings::chest_has_layers(wearer.chest, "wings")
+        {
+            let shift = if wings::chest_has_layers(wearer.chest, "humanoid") {
+                cape::OVER_ARMOR
+            } else {
+                Vec3::ZERO
+            };
+            let body = wearer.player.model.part_transform(
+                wearer.pose,
+                wearer.player.humanoid.body,
+                wearer.root * Mat4::from_translation(shift),
+            );
+            let style = DrawStyle {
+                texture,
+                overlay: 0.0,
+                glint: Glint::None,
+                ..style
+            };
+            self.cape.draws(wearer.back.cape, body, origin, style, out);
+        }
+        let pose = WingsPose {
+            baby: false,
+            crouching: wearer.state.humanoid.flags.on(HumanoidFlag::Crouching),
+            rot: wearer.back.elytra_rot,
+        };
+        self.wings.draws(
+            (mobs, wearer.chest),
+            Some((cape, shown)),
+            pose,
+            (wearer.root, origin),
+            (style.layer, style.light),
+            out,
+        );
     }
 }
 

@@ -177,6 +177,8 @@ melon_core::bits! {
         /// Seated on a vehicle (`isPassenger`), and the turn of its body, last tick's and this
         /// tick's.
         Riding,
+        /// `LivingEntity.isDeadOrDying`: no health left.
+        DeadOrDying,
     }
 }
 
@@ -307,8 +309,9 @@ impl PlayerState {
             pose: Pose::Standing,
             fall_distance: 0.0,
             landed_fall: None,
-            camera_eye: EYE_HEIGHT,
-            camera_eye_old: EYE_HEIGHT,
+            // `Camera.eyeHeight` starts at the feet.
+            camera_eye: 0.0,
+            camera_eye_old: 0.0,
             support: crate::physics::Support::default(),
             walk: crate::entity::walk::WalkAnimation::default(),
             yaw_bob: 0.0,
@@ -659,7 +662,6 @@ impl PlayerState {
 
     /// `LocalPlayer.rideTick`, with `baseTick`'s old look.
     pub fn ride_tick(&mut self, seat_feet: DVec3, body: Option<RideBody>) {
-        self.tick_camera_eye();
         self.flags.set(PlayerFlag::Riding, true);
         self.ride_body = body;
         self.set_old_rot();
@@ -682,6 +684,16 @@ impl PlayerState {
         self.flight_clock
             .count_glide(self.flags.on(PlayerFlag::Gliding));
         self.update_ride_pose();
+    }
+
+    /// `LivingEntity.isDeadOrDying`, from the health the server sent.
+    pub fn set_dead_or_dying(&mut self, dead: bool) {
+        self.flags.set(PlayerFlag::DeadOrDying, dead);
+    }
+
+    /// `Entity.startRiding`'s `setPose(STANDING)`; a glide goes on until the server's flag ends it.
+    pub fn start_riding(&mut self) {
+        self.pose = Pose::Standing;
     }
 
     /// Off the vehicle: walking again from where the server puts the player.
@@ -807,8 +819,7 @@ impl PlayerState {
         let flying = self.abilities.flags.on(Ability::Flying);
         // `isEyeInFluid(SWIMMABLE)`.
         let eye_in_fluid = self.flags.on(PlayerFlag::EyeInWater);
-        let moving_slowly = self.flags.on(PlayerFlag::Crouching)
-            || (self.pose == Pose::Swimming && !self.flags.on(PlayerFlag::InWater));
+        let moving_slowly = self.moving_slowly();
         let can_start = !self.flags.on(PlayerFlag::Sprinting)
             && forward_impulse
             && self.sprinting_possible(fed, flying)
@@ -933,6 +944,21 @@ mod tests {
     }
 
     #[test]
+    fn crawling_out_of_water_slows_the_input_like_sneaking() {
+        let mut player = PlayerState::new(DVec3::ZERO);
+        let forward = MoveInput {
+            forward: 1.0,
+            ..MoveInput::default()
+        };
+        player.pose = Pose::Swimming;
+        let (crawl, _) = player.movement_input(forward);
+        assert!((crawl - 0.98 * 0.3).abs() < 1e-6, "{crawl}");
+        player.flags.set(PlayerFlag::InWater, true);
+        let (swim, _) = player.movement_input(forward);
+        assert!((swim - 0.98).abs() < 1e-6, "{swim}");
+    }
+
+    #[test]
     fn the_servers_sprint_flag_leaves_the_speed_modifier() {
         let mut player = PlayerState::new(DVec3::ZERO);
         player.set_sprinting(true);
@@ -1042,21 +1068,28 @@ mod tests {
     fn ducking_glides_the_camera_while_the_true_eye_drops_at_once() {
         let level = flat_world(false);
         let mut player = PlayerState::new(DVec3::new(0.5, 64.0, 0.5));
-        for _ in 0..3 {
-            player.tick(MoveInput::default(), &level, 20, SPRINT_WINDOW_DEFAULT);
+        let step = |player: &mut PlayerState, input: MoveInput| {
+            player.tick_camera_eye();
+            player.tick(input, &level, 20, SPRINT_WINDOW_DEFAULT);
+        };
+        // `Camera.eyeHeight` rises from the feet on the first ticks.
+        step(&mut player, MoveInput::default());
+        assert_eq!(player.camera_eye_heights(), (0.0, EYE_HEIGHT * 0.5));
+        for _ in 0..30 {
+            step(&mut player, MoveInput::default());
         }
         let sneak = MoveInput {
             sneak: true,
             ..MoveInput::default()
         };
-        player.tick(sneak, &level, 20, SPRINT_WINDOW_DEFAULT);
-        player.tick(sneak, &level, 20, SPRINT_WINDOW_DEFAULT);
+        step(&mut player, sneak);
+        step(&mut player, sneak);
         player.update_render(1.0, 0.05);
         let half = EYE_HEIGHT + (CROUCH_EYE_HEIGHT - EYE_HEIGHT) * 0.5;
         assert!((player.eye().y - player.feet.y - f64::from(CROUCH_EYE_HEIGHT)).abs() < 1e-5);
         assert!((player.camera_eye().y - player.feet.y - f64::from(half)).abs() < 1e-5);
         for _ in 0..12 {
-            player.tick(sneak, &level, 20, SPRINT_WINDOW_DEFAULT);
+            step(&mut player, sneak);
         }
         player.update_render(1.0, 0.05);
         assert!((player.camera_eye().y - player.eye().y).abs() < 1e-3);

@@ -6,7 +6,7 @@ use pumpkin_data::item_stack::ItemStack;
 
 use super::InWorld;
 use super::crystal_beams::Beam;
-use super::entity_models::{DrawStyle, PlayerLook};
+use super::entity_models::{BackWearer, DrawStyle, PlayerLook, WingsPose};
 use super::entity_sprites;
 use super::held_items::Held;
 use super::shadows::{OWN, ShadowScene};
@@ -21,6 +21,7 @@ use melon_world::culling::Culler;
 use melon_world::culling::occlusion::SectionPos;
 use melon_world::entity::appearance::ThingFlag;
 use melon_world::entity::appearance::{AppearanceFlag, SLEEPING_POS_INDEX};
+use melon_world::entity::cape::BackPose;
 use melon_world::entity::humanoid::{self, ArmPose, HumanoidParts};
 use melon_world::entity::item_drop;
 use melon_world::entity::kind::EntityKind;
@@ -50,6 +51,8 @@ pub(super) struct Avatar<'a> {
     pub armor: [&'a ItemStack; 4],
     pub light: [f32; 3],
     pub overlay: f32,
+    /// Its wings' angles and cape's swing.
+    pub back: BackPose,
 }
 
 /// The entities' own meshes beside their models, refilled every frame.
@@ -295,6 +298,7 @@ impl InWorld {
         for layer in &own {
             assets.mobs.prepare_texture(renderer, &layer.texture);
         }
+        prepare_wings(renderer, assets, self.own_armor()[1]);
     }
 
     /// `entity`'s skins and its layers' textures; `layers` is scratch.
@@ -305,11 +309,18 @@ impl InWorld {
         entity: &ClientEntity,
         layers: &mut Vec<LayerSpec>,
     ) {
+        if mobs::wears_armor(entity.kind) {
+            prepare_wings(renderer, assets, entity.equipment.armor()[1]);
+        }
         if entity.kind.is_avatar() {
             match entity.mannequin.as_deref() {
                 Some(mannequin) => {
                     if let Some(profile) = &mannequin.profile.profile {
                         assets.players.request_head(profile);
+                    }
+                    let patch = &mannequin.profile.patch;
+                    for id in [&patch.cape, &patch.elytra].into_iter().flatten() {
+                        assets.mobs.prepare_texture(renderer, id);
                     }
                 }
                 None => assets
@@ -497,10 +508,19 @@ impl InWorld {
                 AvatarRenderState::wants_upside_down(&p.name, entity.appearance.shown)
             }),
         };
-        let look = match &entity.mannequin {
+        let mut look = match &entity.mannequin {
             Some(mannequin) => assets.players.for_avatar(&mannequin.profile),
             None => assets.players.for_profile(entity.uuid),
         };
+        // `PlayerSkin.with(patch)`: a patched cape or elytra is an asset texture.
+        if let Some(patch) = entity.mannequin.as_deref().map(|m| &m.profile.patch) {
+            if let Some(cape) = patch.cape.as_deref() {
+                look.cape.cape = assets.mobs.texture(cape);
+            }
+            if let Some(elytra) = patch.elytra.as_deref() {
+                look.cape.elytra = assets.mobs.texture(elytra);
+            }
+        }
         let avatar = remote_avatar(
             entity,
             look,
@@ -1030,6 +1050,7 @@ impl InWorld {
             )
         });
         let spectator = state.spectator;
+        let back = self.own_back_pose(&state);
         let avatar = Avatar {
             state,
             look: assets.players.for_profile(self.uuid),
@@ -1038,6 +1059,7 @@ impl InWorld {
             armor: self.own_armor(),
             light,
             overlay: mobs::hurt_overlay(self.body.hurt > 0 || self.body.death > 0),
+            back,
         };
         let first = out.len();
         submit_avatar(assets, &avatar, origin, RenderLayer::Entities, out);
@@ -1178,8 +1200,10 @@ fn remote_avatar<'a>(
     if upside_down {
         state.turn_upside_down(entity.size().1);
     }
+    let back = entity.back_pose(partial, state.body_yaw, state.flight);
     Avatar {
         state,
+        back,
         look,
         main_arm,
         hands: Hand::ALL.map(|hand| {
@@ -1255,6 +1279,18 @@ pub(super) fn submit_avatar(
         },
         out,
     );
+    let wearer = BackWearer {
+        player,
+        pose: &pose,
+        root,
+        state: &avatar.state,
+        back: avatar.back,
+        look: avatar.look,
+        chest: avatar.armor[1],
+    };
+    assets
+        .players
+        .back_draws(&assets.mobs, &wearer, origin, style, out);
     for (hand, (stack, using)) in Hand::ALL.into_iter().zip(avatar.hands) {
         if stack.is_empty() {
             continue;
@@ -1629,6 +1665,9 @@ fn submit_mob(
     {
         submit_mushrooms(assets, model, root, *head, placed, overlay, out);
     }
+    if mobs::wears_armor(entity.kind) {
+        submit_mob_wings(assets, entity, partial, (root, placed), out);
+    }
     let Some((mob, pose)) = body.or(last.map(|(_, mob, pose)| (mob, pose))) else {
         return;
     };
@@ -1640,6 +1679,45 @@ fn submit_mob(
         tint,
         out,
     );
+}
+
+/// `WingsLayer` of a humanoid mob or an armor stand.
+fn submit_mob_wings(
+    assets: &WorldResources,
+    entity: &ClientEntity,
+    partial: f32,
+    (root, placed): (Mat4, Placed),
+    out: &mut Vec<EntityDraw>,
+) {
+    let a = &entity.appearance;
+    let pose = WingsPose {
+        baby: if entity.kind == EntityKind::ArmorStand {
+            a.stand_small()
+        } else {
+            a.flags.on(AppearanceFlag::Baby)
+        },
+        crouching: a.crouching_pose(),
+        rot: entity.elytra_rot(partial),
+    };
+    assets.players.wings.draws(
+        (&assets.mobs, entity.equipment.armor()[1]),
+        None,
+        pose,
+        (root, placed.origin),
+        (placed.layer, Some(placed.light)),
+        out,
+    );
+}
+
+/// The chest item's wing textures, loaded.
+fn prepare_wings(renderer: &mut ActiveRenderer, assets: &mut WorldResources, chest: &ItemStack) {
+    let mut layers = Vec::new();
+    melon_world::entity::wings::wing_layers(chest, None, &mut layers);
+    for layer in layers {
+        if let melon_world::entity::wings::WingTexture::Asset(id) = layer.texture {
+            assets.mobs.prepare_texture(renderer, &id);
+        }
+    }
 }
 
 /// A mob layer's draws: its texture and light, the water mask, the glint,

@@ -1410,4 +1410,6 @@ fn a_rocket_on_a_gliding_player_trails_from_beside_its_hand() {
     assert_eq!(trail[0].pos, holder.pos + hand);
     assert!((trail[0].aux.y + 0.2).abs() < 1e-12);
     assert_eq!(entities.get(9).unwrap().tick_pos(), holder.pos + hand);
+    // `FireworkRocketEntity.shouldRender`: an attached rocket is never drawn.
+    assert!(!entities.get(9).unwrap().draws_at_sqr_distance(0.0, 1.0));
 }

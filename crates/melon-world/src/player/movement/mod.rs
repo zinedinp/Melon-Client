@@ -40,7 +40,6 @@ impl PlayerState {
         self.prev_feet = self.feet;
         self.flight_clock.start_tick(self.velocity);
         self.walk_dist_old = self.walk_dist;
-        self.tick_camera_eye();
         if !level.is_loaded_at(
             self.feet.x.floor().saturating_as::<i32>(),
             self.feet.z.floor().saturating_as::<i32>(),
@@ -70,15 +69,29 @@ impl PlayerState {
     }
 
     /// `Camera.tick`'s eye height, easing toward the pose's before the entities tick.
-    pub(in crate::player) fn tick_camera_eye(&mut self) {
+    pub fn tick_camera_eye(&mut self) {
         self.camera_eye_old = self.camera_eye;
         self.camera_eye += (self.eye_height() - self.camera_eye) * 0.5;
     }
 
+    /// `Camera.eyeHeightOld` and `eyeHeight`: the camera outlives the world it shows.
+    #[must_use]
+    pub const fn camera_eye_heights(&self) -> (f32, f32) {
+        (self.camera_eye_old, self.camera_eye)
+    }
+
+    /// Carries [`camera_eye_heights`](Self::camera_eye_heights) over from the last world.
+    pub const fn set_camera_eye_heights(&mut self, (old, now): (f32, f32)) {
+        self.camera_eye_old = old;
+        self.camera_eye = now;
+    }
+
     /// `AbstractClientPlayer.updateBob`: the view bobs with the speed on
-    /// the ground.
+    /// the ground, alive.
     fn update_bob(&mut self) {
-        let target = if self.flags.on(PlayerFlag::OnGround) && !self.flags.on(PlayerFlag::Swimming)
+        let target = if self.flags.on(PlayerFlag::OnGround)
+            && !self.flags.on(PlayerFlag::DeadOrDying)
+            && !self.flags.on(PlayerFlag::Swimming)
         {
             let v = self.velocity;
             ((v.x * v.x + v.z * v.z).sqrt().nearest_as::<f32>()).min(0.1)
@@ -253,7 +266,7 @@ impl PlayerState {
     }
 
     /// `LocalPlayer.modifyInput`: the key vector, normalised, damped, slowed
-    /// by sneaking and item use, then stretched to the square's edge.
+    /// by item use and by sneaking or crawling, then stretched to the square's edge.
     pub(super) fn movement_input(&self, input: MoveInput) -> (f32, f32) {
         let (mut x, mut z) = (-input.strafe, input.forward);
         let len = (x * x + z * z).sqrt();
@@ -262,14 +275,14 @@ impl PlayerState {
         }
         x /= len;
         z /= len;
-        let slow = if self.flags.on(PlayerFlag::Crouching) {
+        let slow = if self.moving_slowly() {
             self.attributes.sneaking_speed()
         } else {
             1.0
         };
         let using = self.item_use.map_or(1.0, |item_use| item_use.speed);
-        x *= INPUT_DAMPING * using * slow;
-        z *= INPUT_DAMPING * using * slow;
+        x = x * INPUT_DAMPING * using * slow;
+        z = z * INPUT_DAMPING * using * slow;
 
         let len = (x * x + z * z).sqrt();
         let (ax, az) = ((x / len).abs(), (z / len).abs());

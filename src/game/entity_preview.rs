@@ -270,6 +270,7 @@ impl InWorld {
         out: &mut Vec<EntityDraw>,
     ) -> Mat4 {
         let (state, height) = self.preview_avatar_state(config, preview);
+        let back = self.own_back_pose(&state);
         let hands = Hand::ALL.map(|hand| {
             let stack = self.hand_stack(hand);
             let using = self.hands.using_in(hand).is_some();
@@ -283,6 +284,7 @@ impl InWorld {
             armor: self.own_armor(),
             light: [1.0; 3],
             overlay: mobs::hurt_overlay(self.body.hurt > 0 || self.body.death > 0),
+            back,
         };
         submit_avatar(assets, &avatar, IVec3::ZERO, RenderLayer::Entities, out);
         preview.view(scale, height)

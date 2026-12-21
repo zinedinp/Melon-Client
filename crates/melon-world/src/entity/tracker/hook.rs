@@ -4,6 +4,7 @@
 use super::{Aabb, ClientEntity, DVec3, EntityKind, EntityMark, Level, Placement, physics};
 use crate::border::WorldBorder;
 use crate::entity::avatar_rotations::FlightClock;
+use crate::entity::cape::AvatarBack;
 use crate::entity::movement::fishing_hook::{
     self, FishingHook, HookBody, HookState, HookStep, Placed,
 };
@@ -53,6 +54,8 @@ pub(super) struct Gear {
     pub kinetic_since: i64,
     /// Its elytra glide's ticks and the movement it rolls by, for an avatar's pose.
     pub flight: FlightClock,
+    /// What turns its wings and an avatar's cape.
+    pub back: AvatarBack,
 }
 
 impl Gear {

@@ -82,6 +82,16 @@ struct Textures {
 struct Skins {
     #[serde(rename = "SKIN")]
     skin: Option<Skin>,
+    #[serde(rename = "CAPE")]
+    cape: Option<Texture>,
+    #[serde(rename = "ELYTRA")]
+    elytra: Option<Texture>,
+}
+
+/// `MinecraftProfileTexture` without metadata: a cape's or an elytra's.
+#[derive(Deserialize)]
+struct Texture {
+    url: String,
 }
 
 #[derive(Deserialize)]
@@ -99,6 +109,16 @@ struct SkinMetadata {
 pub struct DownloadedSkin {
     pub image: RgbaImage,
     pub slim: bool,
+}
+
+/// `PlayerSkin`'s downloaded textures: each `None` when the profile has none or it could not
+/// be had.
+pub struct ProfileTextures {
+    pub skin: Option<DownloadedSkin>,
+    /// `PlayerSkin.cape`, as the file has it (no legacy fix-up).
+    pub cape: Option<RgbaImage>,
+    /// `PlayerSkin.elytra`, likewise.
+    pub elytra: Option<RgbaImage>,
 }
 
 /// The head ([`head_from_skin`]) of the skin `fetch_skin_from` gets from a given service.
@@ -220,6 +240,61 @@ pub fn skin_from_textures(value: &str) -> anyhow::Result<DownloadedSkin> {
     skin_from_textures_of(&source(), value)
 }
 
+/// The skin, cape and elytra of the account `uuid` (with or without dashes), from the service
+/// skins come from.
+///
+/// # Errors
+///
+/// When the profile can't be fetched or its `textures` property doesn't decode.
+pub fn fetch_textures(uuid: &str) -> anyhow::Result<ProfileTextures> {
+    let source = source();
+    let value =
+        fetch_textures_property(&source, uuid)?.context("profile without a textures property")?;
+    textures_of(&source, &value)
+}
+
+/// [`fetch_textures`] for a `textures` property a server sent.
+///
+/// # Errors
+///
+/// When the property doesn't decode.
+pub fn textures_from_property(value: &str) -> anyhow::Result<ProfileTextures> {
+    textures_of(&source(), value)
+}
+
+/// `SkinManager.registerTextures`: each texture the property names, downloaded on its own so a
+/// cape that fails keeps the skin.
+fn textures_of(source: &SkinSource, value: &str) -> anyhow::Result<ProfileTextures> {
+    let textures = decode_textures(value)?.textures;
+    let skin = match textures.skin {
+        Some(skin) => {
+            let texture = checked_skin(source, skin)?;
+            decode_skin(&download(&texture.url)?)
+                .map(|image| DownloadedSkin {
+                    image,
+                    slim: texture.slim,
+                })
+                .map_err(|e| crate::warn!("Skin at {} not loaded: {e:#}", texture.url))
+                .ok()
+        }
+        None => None,
+    };
+    let extra = |texture: Option<Texture>| {
+        let url = checked_url(source, &texture?.url)
+            .map_err(|e| crate::warn!("{e:#}"))
+            .ok()?;
+        download(&url)
+            .and_then(|bytes| Ok(image::load_from_memory(&bytes)?.to_rgba8()))
+            .map_err(|e| crate::warn!("Texture at {url} not loaded: {e:#}"))
+            .ok()
+    };
+    Ok(ProfileTextures {
+        skin,
+        cape: extra(textures.cape),
+        elytra: extra(textures.elytra),
+    })
+}
+
 fn download(url: &str) -> anyhow::Result<Vec<u8>> {
     let mut response = http::check("Skin", http::get(url).call())?;
     Ok(response.body_mut().read_to_vec()?)
@@ -238,31 +313,47 @@ fn skin_from_textures_of(source: &SkinSource, value: &str) -> anyhow::Result<Dow
 /// The skin a `textures` property names, its URL checked against the hosts `source` allows;
 /// `None` when it names no skin.
 fn skin_texture_of(source: &SkinSource, value: &str) -> anyhow::Result<Option<cache::SkinTexture>> {
+    match decode_textures(value)?.textures.skin {
+        Some(skin) => checked_skin(source, skin).map(Some),
+        None => Ok(None),
+    }
+}
+
+/// The Base64 JSON of a `textures` property.
+fn decode_textures(value: &str) -> anyhow::Result<Textures> {
     let decoded = crate::util::base64::decode(value).context("textures property is not base64")?;
-    let textures: Textures = serde_json::from_slice(&decoded).with_context(|| {
+    serde_json::from_slice(&decoded).with_context(|| {
         let start: String = String::from_utf8_lossy(&decoded).chars().take(60).collect();
         format!("textures property unreadable, starts with {start:?}")
-    })?;
-    let Some(skin) = textures.textures.skin else {
-        return Ok(None);
-    };
+    })
+}
+
+/// `skin`'s URL checked, and its arms.
+fn checked_skin(source: &SkinSource, skin: Skin) -> anyhow::Result<cache::SkinTexture> {
     let slim = skin
         .metadata
         .and_then(|m| m.model)
         .is_some_and(|model| model == "slim");
+    Ok(cache::SkinTexture {
+        url: checked_url(source, &skin.url)?,
+        slim,
+    })
+}
+
+/// A texture's URL as it is loaded, refused when its host isn't allowed.
+fn checked_url(source: &SkinSource, url: &str) -> anyhow::Result<String> {
     // Mojang's links go over https; a service's are loaded as it hands them out (skins are
     // public, and a local server may have no https at all).
-    let url = if allowed_texture_url(&skin.url, &source.domains) {
-        skin.url.clone()
+    let checked = if allowed_texture_url(url, &source.domains) {
+        url.to_owned()
     } else {
-        skin.url.replacen("http://", "https://", 1)
+        url.replacen("http://", "https://", 1)
     };
     anyhow::ensure!(
-        allowed_texture_url(&url, &source.domains),
-        "skin from a host that is not allowed: {}",
-        skin.url
+        allowed_texture_url(&checked, &source.domains),
+        "texture from a host that is not allowed: {url}"
     );
-    Ok(Some(cache::SkinTexture { url, slim }))
+    Ok(checked)
 }
 
 /// A downloaded skin file as `SkinTextureDownloader` reads it: decoded, then
@@ -535,6 +626,22 @@ mod tests {
         assert_eq!(skin.get_pixel(23, 52)[0], 9);
         assert_eq!(skin.get_pixel(40, 8)[3], 0);
         assert_eq!(skin.get_pixel(20, 20)[3], 255);
+    }
+
+    #[test]
+    fn a_textures_property_names_the_cape_and_elytra() {
+        let json = r#"{"textures":{"SKIN":{"url":"https://textures.minecraft.net/texture/a","metadata":{"model":"slim"}},"CAPE":{"url":"http://textures.minecraft.net/texture/b"},"ELYTRA":{"url":"https://textures.minecraft.net/texture/c"}}}"#;
+        let decoded: Textures = serde_json::from_str(json).unwrap();
+        let skins = decoded.textures;
+        let skin = checked_skin(&SkinSource::mojang(), skins.skin.unwrap()).unwrap();
+        assert!(skin.slim);
+        let cape = checked_url(&SkinSource::mojang(), &skins.cape.unwrap().url).unwrap();
+        assert_eq!(cape, "https://textures.minecraft.net/texture/b");
+        assert_eq!(
+            skins.elytra.unwrap().url,
+            "https://textures.minecraft.net/texture/c"
+        );
+        assert!(checked_url(&SkinSource::mojang(), "https://evil.example/x").is_err());
     }
 
     #[test]

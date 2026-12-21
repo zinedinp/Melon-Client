@@ -6,10 +6,29 @@ use super::{
     sniffer, tick_head_turn, warden, wrap_degrees,
 };
 use crate::entity::appearance::AppearanceFlag;
+use crate::entity::cape;
 use crate::entity::tracker::EntityMark;
 use miraculix::cast::Cast;
 
 impl ClientEntity {
+    /// `AbstractClientPlayer.updateBob` (`resetBob` riding; a mannequin's never bobs) and
+    /// `elytraAnimationState.tick`.
+    fn tick_back(&mut self) {
+        let a = &self.appearance;
+        let back = &mut self.gear.back;
+        if self.kind == EntityKind::Player {
+            if self.vehicle.is_some() {
+                back.cloak.reset_bob();
+            } else {
+                let target =
+                    cape::bob_target(self.on_ground, a.dying(), a.swimming(), self.velocity);
+                back.cloak.update_bob(target);
+            }
+        }
+        back.elytra
+            .tick(a.fall_flying(), a.crouching_pose(), self.velocity);
+    }
+
     /// The client-side tick; the server's moves play `speed` times as fast.
     pub(super) fn tick(&mut self, speed: f32) {
         self.prev_pos = self.pos;
@@ -18,6 +37,9 @@ impl ClientEntity {
         self.prev_head = self.head;
         self.prev_body = self.body;
         self.gear.flight.start_tick(self.velocity);
+        if self.kind.is_avatar() {
+            self.gear.back.cloak.tick(self.pos);
+        }
         self.age = self.age.wrapping_add(1);
         self.arrow_shake = (self.arrow_shake - 1).max(0);
         if let Some(life) = &mut self.fangs_life {
@@ -43,6 +65,7 @@ impl ClientEntity {
             self.gear.flight.step_motion(&mut self.velocity);
         }
         self.gear.flight.count_glide(self.appearance.fall_flying());
+        self.tick_back();
 
         let moved = self.pos - self.prev_pos;
         let side = moved.x * moved.x + moved.z * moved.z;

@@ -7,6 +7,7 @@ use super::{
 use crate::entity::appearance::AppearanceFlag;
 use crate::entity::appearance::ThingFlag;
 use crate::entity::avatar_rotations::Flight;
+use crate::entity::cape::{BackPose, CapeInput};
 use crate::entity::tracker::EntityMark;
 use melon_core::math::euler::Look;
 use miraculix::cast::Cast;
@@ -117,6 +118,30 @@ impl ClientEntity {
     /// `getDeltaMovement`, per tick.
     pub fn velocity(&self) -> DVec3 {
         self.velocity
+    }
+
+    /// `elytraRotX/Y/Z` at `partial`.
+    pub fn elytra_rot(&self, partial: f32) -> glam::Vec3 {
+        self.gear.back.elytra.rot(partial)
+    }
+
+    /// Its wings' angles and cape's swing; `body_yaw` and `flight` as its pose has them.
+    /// Only the local player walks (`addWalkedDistance`), so no stride flaps it.
+    pub fn back_pose(&self, partial: f32, body_yaw: f32, flight: Flight) -> BackPose {
+        let back = &self.gear.back;
+        BackPose {
+            invisible: self.appearance.invisible(),
+            ..back.pose(
+                partial,
+                CapeInput {
+                    position: self.pos(partial),
+                    body_yaw,
+                    fall_flying_time: flight.fall_flying.unwrap_or(partial),
+                    bob: back.cloak.bob(partial),
+                    walk_distance: 0.0,
+                },
+            )
+        }
     }
 
     /// `Entity.blocksBuilding`.

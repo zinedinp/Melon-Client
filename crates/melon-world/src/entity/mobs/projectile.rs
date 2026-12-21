@@ -376,7 +376,7 @@ pub(crate) fn setup_anim(model: &Model, parts: ThingParts, pose: &mut ModelPose,
 }
 
 /// `ModelPart.rotateBy`: the part's angles turned further by `rotation`.
-fn rotate_by(pose: &mut Pose, rotation: Quat) {
+pub(crate) fn rotate_by(pose: &mut Pose, rotation: Quat) {
     let m = Mat3::euler_zyx(pose.rotation) * Mat3::from_quat(rotation);
     // `Matrix3f.getEulerAnglesZYX`.
     pose.rotation = Vec3::new(

@@ -165,6 +165,16 @@ impl PlayerState {
         }
     }
 
+    /// `ClientAvatarState.getInterpolatedBob` and `getInterpolatedWalkDistance`, for the cape.
+    #[must_use]
+    pub fn cape_bob_and_walk(&self) -> (f32, f32) {
+        let partial = self.partial;
+        (
+            self.bob_old + (self.bob - self.bob_old) * partial,
+            self.walk_dist_old + (self.walk_dist - self.walk_dist_old) * partial,
+        )
+    }
+
     /// World matrix for the bare first-person arm, lowered by `lowered`
     #[must_use]
     pub fn first_person_arm_transform(
