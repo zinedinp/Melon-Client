@@ -228,9 +228,17 @@ impl InWorld {
                 }
             }
             GameEvent::BlockChangedAck(sequence) => self.end_predictions_up_to(sequence),
-            GameEvent::BlockEntityData { pos, head, sign } => {
+            GameEvent::BlockEntityData {
+                pos,
+                head,
+                sign,
+                vault_item,
+            } => {
                 self.level.set_head(pos, head);
                 self.level.set_sign(pos, sign);
+                if let Some(shown) = vault_item {
+                    self.level.set_vault_item(pos, shown);
+                }
             }
             GameEvent::OpenSignEditor { pos, side } => self.open_sign_editor(pos, side, lang),
             GameEvent::BlockEvent { pos, action, param } => {

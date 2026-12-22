@@ -10,6 +10,7 @@ use melon_world::chunk::{
 use melon_world::dimension::Height;
 use melon_world::head_profile::{HeadProfile, is_player_head};
 use melon_world::sign::{Sign, is_sign};
+use melon_world::ticker::{is_vault, vault_display_item};
 use miraculix::cast::Cast;
 use pumpkin_protocol::ser::NetworkReadSliceExt;
 use std::sync::Arc;
@@ -184,7 +185,8 @@ fn read_block_entities(r: &mut Reader, chunk: &mut Chunk) -> Result<()> {
         ];
         let state = chunk.block_state(pos);
         let sign = state.is_some_and(is_sign);
-        if !sign && !state.is_some_and(is_player_head) {
+        let vault = state.is_some_and(is_vault);
+        if !sign && !vault && !state.is_some_and(is_player_head) {
             skip_optional_nbt(r)?;
             continue;
         }
@@ -192,7 +194,11 @@ fn read_block_entities(r: &mut Reader, chunk: &mut Chunk) -> Result<()> {
             .remaining()
             .get_nbt(&pumpkin_data::packet::CURRENT_MC_VERSION)
             .map_err(|e| anyhow::anyhow!("block entity NBT: {e}"))?;
-        if sign {
+        if vault {
+            if tag.as_ref().and_then(vault_display_item) == Some(true) {
+                chunk.scan.vault_items.push(pos);
+            }
+        } else if sign {
             let sign = tag.as_ref().map_or_default(Sign::from_nbt);
             chunk.scan.signs.push((pos, sign));
         } else if let Some(profile) = tag.as_ref().and_then(head_of_tag) {

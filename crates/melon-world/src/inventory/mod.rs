@@ -252,6 +252,21 @@ mod tests {
     }
 
     #[test]
+    fn a_bundle_on_the_crafting_result_only_predicts_the_sound() {
+        let mut inv = Inventory::default();
+        inv.slots[RESULT_SLOT] = stack(4, &Item::STICK).into();
+        let mut bundle = stack(1, &Item::BUNDLE);
+        bundle.set_data_component(pumpkin_data::data_component_impl::BundleContentsImpl::new(
+            Vec::new(),
+        ));
+        inv.set_carried(bundle);
+        let result = click(&mut inv, 0, 0, ClickType::Pickup);
+        assert_eq!(result.sound, Some(BundleSound::Insert));
+        assert_eq!(result.changed, [] as [i16; 0]);
+        assert_eq!(inv.slots[RESULT_SLOT].item_count, 4);
+    }
+
+    #[test]
     fn right_click_takes_half_and_places_one() {
         let mut inv = Inventory::default();
         inv.slots[10] = stack(5, &Item::DIRT).into();

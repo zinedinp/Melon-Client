@@ -549,7 +549,7 @@ mod tests {
             for z in -1..=1 {
                 let mut sections: Vec<Section> = (0..4).map(|_| Section::empty()).collect();
                 sections[1].set(0, blocks);
-                chunks.insert((x, z), LoadedChunk::new(Chunk::new(x, z, sections)));
+                chunks.insert((x, z), LoadedChunk::new(Chunk::new(x, z, sections), 0));
             }
         }
         chunks
@@ -634,7 +634,7 @@ mod tests {
         let tints = crate::block_tint::TintSettings::plains();
         let column = |x, z| {
             let sections = (0..4).map(|_| Section::empty()).collect();
-            LoadedChunk::new(Chunk::new(x, z, sections))
+            LoadedChunk::new(Chunk::new(x, z, sections), 0)
         };
         let mut chunks = Chunks::default();
         let mut queue = MeshQueue::default();

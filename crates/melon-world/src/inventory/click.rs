@@ -82,9 +82,12 @@ impl Inventory {
             return None;
         }
         let index = usize::try_from(slot).ok()?;
-        // The result slot's `safeTake` crafts: left to the server.
-        if index >= SLOT_COUNT || index == RESULT_SLOT {
+        if index >= SLOT_COUNT {
             return None;
+        }
+        // The result slot's `safeTake` crafts: left to the server.
+        if index == RESULT_SLOT {
+            return bundle::result_click(&self.slots[index], &self.carried, button, Some(true));
         }
         let stack = &mut self.slots[index];
         let carried = &mut self.carried;

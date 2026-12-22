@@ -43,9 +43,44 @@ pub(super) fn click(
     button: i8,
     rules: impl Fn(&ItemStack) -> Option<u8>,
 ) -> Override {
+    click_with(slot, carried, button, rules, true)
+}
+
+/// `tryItemClickBehaviourOverride` on a result slot, whose `mayPlace` is
+/// false. Its `safeTake` runs `onTake` (crafting), so only the sound is
+/// predicted and the slots stay as they are. `may_pickup` is
+/// `Slot.mayPickup`, `None` when unknown.
+pub(super) fn result_click(
+    slot: &ItemStack,
+    carried: &ItemStack,
+    button: i8,
+    may_pickup: Option<bool>,
+) -> Option<BundleSound> {
+    let sound = |may_pickup| {
+        let (mut slot, mut carried) = (slot.clone(), carried.clone());
+        match click_with(&mut slot, &mut carried, button, |_| None, may_pickup) {
+            Override::Done(sound) => sound,
+            Override::Pass => None,
+        }
+    };
+    match may_pickup {
+        Some(may_pickup) => sound(may_pickup),
+        // Only a sound both answers agree on.
+        None => Some(sound(true)).filter(|&s| s == sound(false)).flatten(),
+    }
+}
+
+/// [`click`] with `Slot.mayPickup`.
+fn click_with(
+    slot: &mut ItemStack,
+    carried: &mut ItemStack,
+    button: i8,
+    rules: impl Fn(&ItemStack) -> Option<u8>,
+    may_pickup: bool,
+) -> Override {
     // `ClickAction`: button 0 is `PRIMARY`, anything else `SECONDARY`.
     let primary = button == 0;
-    let done = stacked_on_other(carried, slot, primary, &rules);
+    let done = stacked_on_other(carried, slot, primary, &rules, may_pickup);
     if done != Override::Pass {
         return done;
     }
@@ -78,16 +113,19 @@ fn stacked_on_other(
     slot: &mut ItemStack,
     primary: bool,
     rules: &impl Fn(&ItemStack) -> Option<u8>,
+    may_pickup: bool,
 ) -> Override {
     let Some(mut contents) = contents(bundle) else {
         return Override::Pass;
     };
     let sound = if primary && !slot.is_empty() {
-        Some(if try_transfer(&mut contents, slot, rules) > 0 {
-            BundleSound::Insert
-        } else {
-            BundleSound::InsertFail
-        })
+        Some(
+            if may_pickup && try_transfer(&mut contents, slot, rules) > 0 {
+                BundleSound::Insert
+            } else {
+                BundleSound::InsertFail
+            },
+        )
     } else if !primary && slot.is_empty() {
         contents.try_extract().and_then(|removed| {
             let mut rest = safe_insert(slot, removed, rules);
@@ -127,7 +165,8 @@ fn stacked_on_me(
             BundleSound::InsertFail
         })
     } else if carried.is_empty() {
-        match contents.try_extract().filter(|_| allow) {
+        // `removeOne` only runs when `allowModification`.
+        match allow.then(|| contents.try_extract()).flatten() {
             Some(removed) => {
                 *carried = removed;
                 Some(BundleSound::RemoveOne)
@@ -167,7 +206,7 @@ fn try_insert(contents: &mut BundleContentsImpl, stack: &mut ItemStack) -> u8 {
 }
 
 /// `BundleContents.Mutable.tryTransfer`: the slot's stack, as much as fits,
-/// through `Slot.safeTake`.
+/// through `Slot.safeTake`; `Slot.mayPickup` is checked by the caller.
 fn try_transfer(
     contents: &mut BundleContentsImpl,
     slot: &mut ItemStack,
@@ -314,6 +353,43 @@ mod tests {
         assert_eq!(click(&mut slot, &mut cursor, 1, ANY), Override::Pass);
         let mut dirt = ItemStack::new(1, &Item::DIRT);
         assert_eq!(click(&mut dirt, &mut cursor, 0, ANY), Override::Pass);
+    }
+
+    #[test]
+    fn a_cursor_bundle_on_a_result_slot_takes_all_or_fails() {
+        let cursor = bundle(vec![ItemStack::new(32, &Item::DIRT)]);
+        let sticks = ItemStack::new(4, &Item::STICK);
+        let sound = result_click(&sticks, &cursor, 0, Some(true));
+        assert_eq!(sound, Some(BundleSound::Insert));
+        // `allowModification` is false: no partial take.
+        let planks = ItemStack::new(40, &Item::OAK_PLANKS);
+        let sound = result_click(&planks, &cursor, 0, Some(true));
+        assert_eq!(sound, Some(BundleSound::InsertFail));
+        let sound = result_click(&sticks, &cursor, 0, Some(false));
+        assert_eq!(sound, Some(BundleSound::InsertFail));
+        // Unknown `mayPickup`: only a sound both answers share.
+        assert_eq!(result_click(&sticks, &cursor, 0, None), None);
+        let sound = result_click(&planks, &cursor, 0, None);
+        assert_eq!(sound, Some(BundleSound::InsertFail));
+        // Nothing is dropped into it; the plain pickup is the server's.
+        assert_eq!(result_click(&empty(), &cursor, 1, Some(true)), None);
+        assert_eq!(result_click(&sticks, &cursor, 1, Some(true)), None);
+    }
+
+    #[test]
+    fn a_result_slot_bundle_fails_on_a_left_click_and_keeps_its_contents() {
+        let slot = bundle(vec![ItemStack::new(3, &Item::STONE)]);
+        let dirt = ItemStack::new(10, &Item::DIRT);
+        let sound = result_click(&slot, &dirt, 0, Some(true));
+        assert_eq!(sound, Some(BundleSound::InsertFail));
+        assert_eq!(result_click(&slot, &empty(), 1, Some(true)), None);
+        // A locked slot's `removeOne` is skipped, not dropped.
+        let mut slot = slot;
+        let mut cursor = empty();
+        let done = click(&mut slot, &mut cursor, 1, |_| None);
+        assert_eq!(done, Override::Done(None));
+        assert!(cursor.is_empty());
+        assert_eq!(items(&slot), [(Item::STONE.id, 3)]);
     }
 
     #[test]

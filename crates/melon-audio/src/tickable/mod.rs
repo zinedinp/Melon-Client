@@ -15,6 +15,7 @@ pub(crate) use sources::{Looping, Pitched};
 
 use crate::AudioEngine;
 use crate::source::SoundSource;
+use melon_core::util::random::JavaRandom;
 use std::borrow::Cow;
 
 /// `SoundEngine.soundDeleteTime`: ticks a channel is kept at least.
@@ -50,6 +51,9 @@ pub struct TickableSound {
     /// `RandomSource.create(seed)` picks the variant; `None` for
     /// `SoundInstance.createUnseededRandom`.
     pub seed: Option<i64>,
+    /// Handed the level's random (`DirectionalSoundInstance`): the variant is
+    /// drawn from it as the sound starts, `seed` unused.
+    pub drawn_from_level: bool,
     stopped: bool,
 }
 
@@ -68,6 +72,7 @@ impl TickableSound {
             attenuation: Attenuation::Linear,
             relative: false,
             seed: None,
+            drawn_from_level: false,
             stopped: false,
         }
     }
@@ -271,8 +276,9 @@ impl<T: TickableSoundInstance> TickingSounds<T> {
     }
 
     /// Starts on `audio` what was played since the last call; what does
-    /// not start is dropped, as vanilla never ticks it.
-    pub fn start(&mut self, audio: &AudioEngine) {
+    /// not start is dropped, as vanilla never ticks it. `level` is the
+    /// level's random, for the sounds [`TickableSound::drawn_from_level`].
+    pub fn start(&mut self, audio: &AudioEngine, level: &mut JavaRandom) {
         self.ticking.retain_mut(|entry| {
             let Handle::Starting(initial) = &entry.handle else {
                 return true;
@@ -281,7 +287,7 @@ impl<T: TickableSoundInstance> TickingSounds<T> {
             if sound.is_stopped() {
                 return false;
             }
-            let Some(channel) = audio.play_tickable(initial, entry.instance.can_start_silent())
+            let Some(channel) = audio.play_tickable(initial, entry.instance.can_start_silent(), level)
             else {
                 return false;
             };

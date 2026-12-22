@@ -142,16 +142,22 @@ impl Channel {
 
 impl AudioEngine {
     /// `SoundEngine.play` for a tickable sound as it was when played;
-    /// `None` when it does not start (`PlayResult.NOT_STARTED`).
+    /// `None` when it does not start (`PlayResult.NOT_STARTED`). `level`
+    /// picks the variant of a sound [`TickableSound::drawn_from_level`].
     pub(crate) fn play_tickable(
         &self,
         instance: &TickableSound,
         can_start_silent: bool,
+        level: &mut JavaRandom,
     ) -> Option<Channel> {
-        let mut random = instance
-            .seed
-            .map_or_else(JavaRandom::create, JavaRandom::new);
-        let sound = self.events.pick(&instance.event, &mut random)?;
+        let sound = if instance.drawn_from_level {
+            self.events.pick(&instance.event, level)?
+        } else {
+            let mut random = instance
+                .seed
+                .map_or_else(JavaRandom::create, JavaRandom::new);
+            self.events.pick(&instance.event, &mut random)?
+        };
         let instance_volume = instance.volume * sound.volume;
         let attenuation_distance = instance_volume.max(1.0) * sound.attenuation_distance;
         let range = instance.range(attenuation_distance);

@@ -38,7 +38,7 @@ impl Level {
                 }),
                 _ => None,
             };
-            loaded.block_changed([x, y, z], old, state);
+            loaded.block_changed([x, y, z], (old, state), self.game_time);
             if emptied == Some(true) {
                 status_changed = true;
             }
@@ -141,6 +141,20 @@ impl Level {
         }
         if !self.furnished.contains(&key) {
             self.furnished.push(key);
+        }
+    }
+
+    /// `ClientboundBlockEntityDataPacket` for a vault: whether its
+    /// `shared_data` shows an item (`VaultSharedData.hasDisplayItem`).
+    pub fn set_vault_item(&mut self, [x, y, z]: [i32; 3], shown: bool) {
+        if !self.block_state(x, y, z).is_some_and(crate::ticker::is_vault) {
+            return;
+        }
+        let Some(loaded) = self.chunks.get_mut(&(section_coord(x), section_coord(z))) else {
+            return;
+        };
+        if let Some(vault) = loaded.tickers.iter_mut().find(|t| t.pos == [x, y, z]) {
+            vault.display_item = shown;
         }
     }
 

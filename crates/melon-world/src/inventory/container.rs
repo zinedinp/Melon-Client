@@ -310,7 +310,7 @@ impl OpenContainer {
         }
         let mut sound = None;
         match kind {
-            ClickType::Pickup => sound = self.pickup(slot, button, carried),
+            ClickType::Pickup => sound = self.pickup(slot, button, creative, carried),
             ClickType::QuickMove => {
                 if let Some(index) = index {
                     self.quick_move(index);
@@ -361,16 +361,26 @@ impl OpenContainer {
     }
 
     /// `doClick`'s `ContainerInput.PICKUP`: a bundle click's sound.
-    fn pickup(&mut self, slot: i16, button: i8, carried: &mut ItemStack) -> Option<BundleSound> {
+    fn pickup(
+        &mut self,
+        slot: i16,
+        button: i8,
+        creative: bool,
+        carried: &mut ItemStack,
+    ) -> Option<BundleSound> {
         if slot == OUTSIDE {
             let count = if button == 0 { carried.item_count } else { 1 };
             shrink(carried, count);
             return None;
         }
         let index = usize::try_from(slot).ok()?;
-        // A result slot's `safeTake` crafts: left to the server.
-        if index >= self.slots.len() || self.kind.is_result(index) {
+        if index >= self.slots.len() {
             return None;
+        }
+        // A result slot's `safeTake` crafts: left to the server.
+        if self.kind.is_result(index) {
+            let may_pickup = self.result_may_pickup(creative);
+            return bundle::result_click(&self.slots[index], carried, button, may_pickup);
         }
         let stack = &mut self.slots[index];
         // The menus' own `mayPlace` rules aren't known here.
@@ -404,6 +414,16 @@ impl OpenContainer {
             std::mem::swap(&mut **stack, carried);
         }
         None
+    }
+
+    /// The result slot's `Slot.mayPickup`, `None` when unknown: the anvil's
+    /// `AnvilMenu.mayPickup` needs the player's level unless creative.
+    fn result_may_pickup(&self, creative: bool) -> Option<bool> {
+        if self.kind != ContainerKind::Anvil {
+            return Some(true);
+        }
+        let cost = self.data(0);
+        (creative || cost <= 0).then_some(cost > 0)
     }
 
     fn swap(&mut self, index: usize, button: i8) {
@@ -584,6 +604,7 @@ mod tests {
     use super::*;
     use crate::inventory::{Inventory, empty};
     use melon_assets::text::{StyledText, colors};
+    use pumpkin_data::data_component_impl::BundleContentsImpl;
     use pumpkin_data::item::Item;
     use pumpkin_data::item_stack::ItemStack;
 
@@ -684,6 +705,33 @@ mod tests {
         let click = furnace.click(3, 0, ClickType::QuickMove, false, &mut empty());
         assert_eq!(click.changed, [] as [i16; 0]);
         assert_eq!(furnace.slots[3].item_count, 3);
+    }
+
+    #[test]
+    fn a_bundle_on_a_result_slot_only_predicts_the_sound() {
+        let bundle = || {
+            let mut stack = ItemStack::new(1, &Item::BUNDLE);
+            stack.set_data_component(BundleContentsImpl::new(Vec::new()));
+            stack
+        };
+        let mut menu = OpenContainer::new(1, ContainerKind::Furnace, String::new());
+        menu.slots[2] = ItemStack::new(5, &Item::IRON_INGOT).into();
+        let mut carried = bundle();
+        let click = menu.click(2, 0, ClickType::Pickup, false, &mut carried);
+        assert_eq!(click.sound, Some(BundleSound::Insert));
+        assert_eq!(click.changed, [] as [i16; 0]);
+        assert_eq!(menu.slots[2].item_count, 5);
+        assert!(stacks_equal(&carried, &bundle()));
+        // The anvil's `mayPickup` needs a cost, and the level unless creative.
+        let mut anvil = OpenContainer::new(1, ContainerKind::Anvil, String::new());
+        anvil.slots[2] = ItemStack::new(1, &Item::IRON_SWORD).into();
+        let click = anvil.click(2, 0, ClickType::Pickup, false, &mut carried);
+        assert_eq!(click.sound, Some(BundleSound::InsertFail));
+        anvil.set_data(0, 3);
+        let click = anvil.click(2, 0, ClickType::Pickup, false, &mut carried);
+        assert_eq!(click.sound, None);
+        let click = anvil.click(2, 0, ClickType::Pickup, true, &mut carried);
+        assert_eq!(click.sound, Some(BundleSound::Insert));
     }
 
     #[test]

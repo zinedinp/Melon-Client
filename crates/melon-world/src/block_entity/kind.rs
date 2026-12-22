@@ -214,11 +214,13 @@ impl KindStates {
 }
 
 /// The states of the blocks whose client ticker Melon runs though nothing is drawn:
-/// `TrialSpawnerBlock`'s `tickClient`.
+/// `TrialSpawnerBlock`'s `tickClient`, `VaultBlockEntity.Client.tick` and
+/// `PotentSulfurBlock.getTicker`'s.
 pub static TICKER_STATES: LazyLock<KindStates> = LazyLock::new(|| {
+    let ticking = [Block::TRIAL_SPAWNER.id, Block::VAULT.id, Block::POTENT_SULFUR.id];
     let mut bits = vec![0u64; usize::from(BlockStateId::COUNT).div_ceil(64)];
     for i in 0..BlockStateId::COUNT {
-        if BlockStateId::new(i).is_some_and(|id| id.to_block_id() == Block::TRIAL_SPAWNER.id) {
+        if BlockStateId::new(i).is_some_and(|id| ticking.contains(&id.to_block_id())) {
             let i = usize::from(i);
             bits[i / 64] |= 1 << (i % 64);
         }

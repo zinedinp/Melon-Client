@@ -47,6 +47,8 @@ pub struct Level {
     cardinal: [f32; 6],
     /// Biome colours and the blend radius, for the mesh workers.
     tints: TintSettings,
+    /// `Level.getGameTime`, which the block entities made now remember.
+    game_time: i64,
 }
 
 impl Default for Level {
@@ -61,6 +63,7 @@ impl Default for Level {
             has_skylight: true,
             cardinal: [1.0; 6],
             tints: TintSettings::plains(),
+            game_time: 0,
         }
     }
 }

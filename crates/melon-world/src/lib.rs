@@ -68,6 +68,7 @@ pub mod sort_state;
 pub mod special_dates;
 pub mod terrain;
 pub mod texture_animation;
+pub mod ticker;
 pub mod translucent_quad;
 pub mod transparency;
 pub mod use_on;

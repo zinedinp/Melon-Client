@@ -10,6 +10,7 @@ use crate::dimension::DimensionType;
 use crate::head_profile::{HeadProfile, is_player_head};
 use crate::particle::client::block_name;
 use crate::sign::Sign;
+use crate::ticker::Ticker;
 use miraculix::cast::Cast;
 
 pub(super) struct LoadedChunk {
@@ -23,21 +24,31 @@ pub(super) struct LoadedChunk {
     pub(super) heads: Vec<([i32; 3], HeadProfile)>,
     /// The signs the server told of, by world position.
     pub(super) signs: Vec<([i32; 3], Sign)>,
-    /// World positions of the blocks with a client ticker but nothing drawn.
-    pub(super) tickers: Vec<[i32; 3]>,
+    /// The blocks with a client ticker but nothing drawn.
+    pub(super) tickers: Vec<Ticker>,
 }
 
 impl LoadedChunk {
-    /// Takes the chunk's [`ChunkScan`](crate::chunk::ChunkScan).
-    pub(super) fn new(mut chunk: Chunk) -> Self {
+    /// Takes the chunk's [`ChunkScan`](crate::chunk::ChunkScan); its block
+    /// entities are made at game time `now`.
+    pub(super) fn new(mut chunk: Chunk, now: i64) -> Self {
         let scan = std::mem::take(&mut chunk.scan);
+        let tickers = scan
+            .tickers
+            .iter()
+            .map(|&pos| Ticker {
+                pos,
+                since: now,
+                display_item: scan.vault_items.contains(&pos),
+            })
+            .collect();
         Self {
             visibility: vec![VisibilitySet::ALL; chunk.sections.len()],
             chunk: Arc::new(chunk),
             block_entities: scan.block_entities,
             heads: scan.heads,
             signs: scan.signs,
-            tickers: scan.tickers,
+            tickers,
         }
     }
 
@@ -49,8 +60,9 @@ impl LoadedChunk {
             || !self.tickers.is_empty()
     }
 
-    /// Keeps the block entity positions up to date for one block that changed.
-    pub(super) fn block_changed(&mut self, pos: [i32; 3], old: u16, new: u16) {
+    /// Keeps the block entity positions up to date for one block that
+    /// changed at game time `now`.
+    pub(super) fn block_changed(&mut self, pos: [i32; 3], (old, new): (u16, u16), now: i64) {
         if block_entity::kind_of(old).is_some() {
             self.block_entities.retain(|&p| p != pos);
         }
@@ -64,12 +76,17 @@ impl LoadedChunk {
         if block_entity::kind_of(new).is_some() {
             self.block_entities.push(pos);
         }
+        // `LevelChunk.setBlockState`: the same block keeps its block entity.
         let tickers = &*block_entity::TICKER_STATES;
-        if tickers.contains(old) {
-            self.tickers.retain(|&p| p != pos);
+        if tickers.contains(old) && block_name(old) != block_name(new) {
+            self.tickers.retain(|t| t.pos != pos);
         }
-        if tickers.contains(new) {
-            self.tickers.push(pos);
+        if tickers.contains(new) && !self.tickers.iter().any(|t| t.pos == pos) {
+            self.tickers.push(Ticker {
+                pos,
+                since: now,
+                display_item: false,
+            });
         }
     }
 }
@@ -86,7 +103,7 @@ impl Level {
         let key = (chunk.x, chunk.z);
         self.remove(key.0, key.1);
         let sections = chunk.sections.len();
-        let loaded = LoadedChunk::new(chunk);
+        let loaded = LoadedChunk::new(chunk, self.game_time);
         if loaded.furnished() {
             self.furnished.push(key);
         }

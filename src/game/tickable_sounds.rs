@@ -643,9 +643,12 @@ struct DirectionalSound {
 }
 
 impl DirectionalSound {
+    /// Handed `ClientLevel.random`: its variant is drawn from the level's
+    /// random when `playDelayed` starts it.
     fn new(event: &'static str, source: SoundSource, (x_angle, y_angle): (f32, f32)) -> Self {
         let mut sound = TickableSound::new(event, source);
         sound.attenuation = Attenuation::None;
+        sound.drawn_from_level = true;
         Self {
             sound,
             offset: direction_from_rotation(x_angle, y_angle) * 10.0,

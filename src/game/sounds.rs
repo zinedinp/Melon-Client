@@ -291,7 +291,7 @@ impl InWorld {
         for sound in std::mem::take(&mut self.audio.drawn_from_level) {
             audio.play_drawing(&sound, &mut self.randoms.level);
         }
-        self.audio.ticking.start(audio);
+        self.audio.ticking.start(audio, &mut self.randoms.level);
     }
 
     /// Whether the level changed since the last call, so that every sound

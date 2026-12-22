@@ -5,6 +5,7 @@ use crate::chunk::Section;
 use crate::dimension::Height;
 use crate::head_profile::HeadProfile;
 use crate::sign::Sign;
+use crate::ticker::Ticker;
 use melon_core::math::section_coord;
 use miraculix::cast::Cast;
 
@@ -54,9 +55,20 @@ impl Level {
 
     /// The blocks with a client ticker but nothing drawn
     /// ([`crate::block_entity::TICKER_STATES`]).
-    pub fn tickers(&self) -> impl Iterator<Item = [i32; 3]> + '_ {
+    pub fn tickers(&self) -> impl Iterator<Item = Ticker> + '_ {
         self.furnished_chunks()
             .flat_map(|loaded| loaded.tickers.iter().copied())
+    }
+
+    /// The game time as the game last told ([`Self::set_game_time`]).
+    #[must_use]
+    pub fn game_time(&self) -> i64 {
+        self.game_time
+    }
+
+    /// `Level.getGameTime`, for the block entities made from now on.
+    pub fn set_game_time(&mut self, time: i64) {
+        self.game_time = time;
     }
 
     #[must_use]
