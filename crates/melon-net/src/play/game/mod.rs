@@ -8,7 +8,7 @@ pub mod scores;
 mod serverbound;
 pub mod sound;
 
-pub use decode::{GameEvent, LookAt, PlayerInfoUpdate, decode};
+pub use decode::{Feedback, GameEvent, LookAt, PlayerInfoUpdate, decode};
 
 /// `ClientboundRespawnPacket.KEEP_ATTRIBUTE_MODIFIERS`.
 pub const KEEP_ATTRIBUTE_MODIFIERS: u8 = 1;

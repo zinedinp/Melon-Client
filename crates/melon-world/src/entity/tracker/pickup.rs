@@ -1,6 +1,7 @@
 //! `ClientboundTakeItemEntityPacket`.
 
-use super::{DVec3, Entities, EntityKind, ItemStack};
+use super::{ClientEntity, DVec3, Entities, EntityKind, ItemStack};
+use crate::entity::appearance::AppearanceFlag;
 use miraculix::cast::Cast;
 
 /// `ItemPickupParticle`: it lives this many ticks.
@@ -35,22 +36,37 @@ impl Pickup {
 /// `ITEM_PICKUP` or `EXPERIENCE_ORB_PICKUP`, to be played.
 pub struct PickupSound {
     pub at: DVec3,
-    /// A random draw in `0..1`, for the pitch's jitter.
-    pub jitter: f32,
+    /// An experience orb's (`EXPERIENCE_ORB_PICKUP`), not an item's.
+    pub orb: bool,
 }
 
 impl Entities {
-    /// `ClientPacketListener.handleTakeItemEntity`.
+    /// `ClientPacketListener.handleTakeItemEntity`: nothing without the
+    /// taker; silent with a silent one or a silent taken entity. An orb
+    /// stays until the server removes it (its count may be more than one).
     pub(super) fn take_item(&mut self, item: i32, taker: i32, amount: i32) {
+        let silent = |e: &ClientEntity| e.appearance.flags.on(AppearanceFlag::Silent);
+        let taker_silent = if taker == self.own_id {
+            Some(false)
+        } else {
+            self.by_id.get(&taker).map(silent)
+        };
+        let Some(taker_silent) = taker_silent else {
+            return;
+        };
         let Some(entity) = self.by_id.get_mut(&item) else {
             return;
         };
-        self.pickup_sounds.push(PickupSound {
-            at: entity.pos,
-            jitter: ((entity.age.nearest_as::<f32>() * 0.618 + item.nearest_as::<f32>() * 0.37)
-                .fract())
-            .abs(),
-        });
+        let orb = entity.kind == EntityKind::ExperienceOrb;
+        if !taker_silent && !silent(entity) {
+            self.pickup_sounds.push(PickupSound {
+                at: entity.pos,
+                orb,
+            });
+        }
+        if orb {
+            return;
+        }
         if entity.kind != EntityKind::Item {
             self.remove(item);
             return;

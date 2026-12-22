@@ -239,11 +239,21 @@ impl InWorld {
             }
         });
         for sound in self.entities.take_pickup_sounds() {
-            let mut instance = melon_audio::SoundInstance::of("entity.item.pickup")
-                .at([sound.at.x, sound.at.y, sound.at.z]);
-            instance.volume = 0.2;
-            instance.pitch = (sound.jitter - 0.5) * 1.4 + 2.0;
-            self.audio.push(instance);
+            // `handleTakeItemEntity`: the listener's random, then `playLocalSound`.
+            let random = &mut self.randoms.listener;
+            let spread = random.next_float() - random.next_float();
+            let (event, volume, pitch) = if sound.orb {
+                ("entity.experience_orb.pickup", 0.1, spread * 0.35 + 0.9)
+            } else {
+                ("entity.item.pickup", 0.2, spread * 1.4 + 2.0)
+            };
+            let instance = melon_audio::SoundInstance::of(event)
+                .on(melon_audio::source::SoundSource::Players)
+                .volume(volume)
+                .pitch(pitch)
+                .at(sound.at.to_array())
+                .seeded(self.randoms.level.next_long());
+            self.play_local(instance, false);
         }
     }
 

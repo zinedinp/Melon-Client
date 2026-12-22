@@ -153,6 +153,8 @@ pub(super) struct Randoms {
     /// `LocalPlayer.random` (`Entity.random`): its voice, swimming,
     /// eating and chimes.
     player: JavaRandom,
+    /// `ClientPacketListener.random`: the pickup sounds' pitch.
+    listener: JavaRandom,
 }
 
 impl Default for Randoms {
@@ -161,14 +163,20 @@ impl Default for Randoms {
             level: JavaRandom::create(),
             thread_safe: JavaRandom::create(),
             player: JavaRandom::create(),
+            listener: JavaRandom::create(),
         }
     }
 }
 
 impl Randoms {
-    /// A new `ClientLevel`, and with it a new `LocalPlayer`.
+    /// A new `ClientLevel`, and with it a new `LocalPlayer`; the
+    /// connection's listener stays.
     fn new_level(&mut self) {
-        *self = Self::default();
+        let listener = std::mem::replace(&mut self.listener, JavaRandom::create());
+        *self = Self {
+            listener,
+            ..Self::default()
+        };
     }
 
     /// A new `LocalPlayer` in the same level.

@@ -21,8 +21,11 @@ const GAME_EVENT_NO_RESPAWN_BLOCK: u8 = 0;
 /// Tells the client to skip the death screen's delay; the screen has none.
 const GAME_EVENT_IMMEDIATE_RESPAWN: u8 = 11;
 const GAME_EVENT_LEVEL_CHUNKS_LOAD_START: u8 = 13;
-/// Win game, demo, arrow hit, puffer sting, elder guardian, limited crafting: not shown.
-const GAME_EVENT_UNSHOWN: [u8; 6] = [4, 5, 6, 9, 10, 12];
+/// Win game, demo, limited crafting: not shown.
+const GAME_EVENT_UNSHOWN: [u8; 3] = [4, 5, 12];
+const GAME_EVENT_ARROW_HIT_PLAYER: u8 = 6;
+const GAME_EVENT_PUFFER_FISH_STING: u8 = 9;
+const GAME_EVENT_GUARDIAN_ELDER_EFFECT: u8 = 10;
 const GAME_EVENT_START_RAINING: u8 = 1;
 const GAME_EVENT_STOP_RAINING: u8 = 2;
 const GAME_EVENT_CHANGE_GAME_MODE: u8 = 3;
@@ -133,6 +136,9 @@ pub enum GameEvent {
     /// `ClientboundGameEventPacket` `IMMEDIATE_RESPAWN`: whether dying shows the death
     /// screen (`setShowDeathScreen(value == 0)`).
     ShowDeathScreen(bool),
+    /// `ClientboundGameEventPacket` `PLAY_ARROW_HIT_SOUND`, `PUFFER_FISH_STING`
+    /// and `GUARDIAN_ELDER_EFFECT`: what hit the local player.
+    Feedback(Feedback),
     /// A packet Melon reads and has no use for yet.
     Ignored,
     /// `ClientboundBossEventPacket`.
@@ -765,6 +771,16 @@ fn block_entity_data(r: &mut Reader<'_>) -> Result<GameEvent> {
     })
 }
 
+/// A game event about the local player itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Feedback {
+    /// The player's arrow hit a player.
+    ArrowHit,
+    PufferFishSting,
+    /// An elder guardian's curse; `curse` with its sound.
+    ElderGuardian { curse: bool },
+}
+
 /// `ClientboundGameEventPacket`: `None` for an unknown event.
 fn game_event(r: &mut Reader<'_>) -> Result<Option<GameEvent>> {
     let event = r.u8()?;
@@ -774,6 +790,12 @@ fn game_event(r: &mut Reader<'_>) -> Result<Option<GameEvent>> {
         GAME_EVENT_IMMEDIATE_RESPAWN => GameEvent::ShowDeathScreen(value == 0.0),
         GAME_EVENT_LEVEL_CHUNKS_LOAD_START => GameEvent::Ignored,
         e if GAME_EVENT_UNSHOWN.contains(&e) => GameEvent::Ignored,
+        GAME_EVENT_ARROW_HIT_PLAYER => GameEvent::Feedback(Feedback::ArrowHit),
+        GAME_EVENT_PUFFER_FISH_STING => GameEvent::Feedback(Feedback::PufferFishSting),
+        // `Mth.floor(value + 0.5) == 1`: with the curse's sound.
+        GAME_EVENT_GUARDIAN_ELDER_EFFECT => GameEvent::Feedback(Feedback::ElderGuardian {
+            curse: (value + 0.5).floor() == 1.0,
+        }),
         GAME_EVENT_START_RAINING => GameEvent::RainLevel(0.0),
         GAME_EVENT_STOP_RAINING => GameEvent::RainLevel(1.0),
         GAME_EVENT_CHANGE_GAME_MODE => {
@@ -899,6 +921,24 @@ mod tests {
         };
         assert!(matches!(read(1.0), Some(GameEvent::ShowDeathScreen(false))));
         assert!(matches!(read(0.0), Some(GameEvent::ShowDeathScreen(true))));
+    }
+
+    /// `GUARDIAN_ELDER_EFFECT` curses aloud only at `floor(value + 0.5) == 1`.
+    #[test]
+    fn the_elder_guardian_curses_aloud_at_one() {
+        let read = |value: f32| {
+            let mut body = vec![GAME_EVENT_GUARDIAN_ELDER_EFFECT];
+            body.extend_from_slice(&value.to_be_bytes());
+            game_event(&mut Reader::new(&body)).unwrap()
+        };
+        let curse = |value| match read(value) {
+            Some(GameEvent::Feedback(Feedback::ElderGuardian { curse })) => Some(curse),
+            _ => None,
+        };
+        assert_eq!(curse(1.0), Some(true));
+        assert_eq!(curse(0.6), Some(true));
+        assert_eq!(curse(0.0), Some(false));
+        assert_eq!(curse(2.0), Some(false));
     }
 
     /// `HugoSMP` auction items put Latin-1 umlauts in protocol strings.

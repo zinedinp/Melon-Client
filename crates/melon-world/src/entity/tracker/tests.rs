@@ -1111,6 +1111,26 @@ fn dropped(id: i32, at: [f64; 3], count: u8) -> Entities {
     entities
 }
 
+/// `handleTakeItemEntity`: an orb chimes as an orb and stays until the
+/// server removes it; an unknown taker takes nothing, quietly.
+#[test]
+fn a_taken_orb_stays_and_sounds_like_one() {
+    let mut entities = Entities::default();
+    entities.apply(add(7, &EntityType::EXPERIENCE_ORB, [8.0, 70.0, 8.0]), 1);
+    let take = |taker| EntityPacket::Take {
+        item: 7,
+        taker,
+        amount: 1,
+    };
+    entities.apply(take(99), 1);
+    assert!(entities.take_pickup_sounds().is_empty());
+    entities.apply(take(1), 1);
+    let sounds = entities.take_pickup_sounds();
+    assert!(sounds.len() == 1 && sounds[0].orb);
+    assert!(entities.get(7).is_some());
+    assert!(entities.pickups().is_empty());
+}
+
 #[test]
 fn a_dropped_item_holds_the_stack_its_data_names() {
     let entities = dropped(5, [8.0, 70.0, 8.0], 12);
