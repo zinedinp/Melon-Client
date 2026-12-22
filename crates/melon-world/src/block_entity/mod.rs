@@ -14,7 +14,7 @@ use textures::{
     chest_texture,
 };
 
-pub use kind::{KIND_STATES, Kind, Placement, kind_of};
+pub use kind::{KIND_STATES, Kind, Placement, TICKER_STATES, kind_of};
 pub use render::{at_rest, skull_transform};
 pub use textures::atlas_textures;
 

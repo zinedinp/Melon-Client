@@ -4,11 +4,11 @@ use pumpkin_data::dye_color::DyeColor;
 use pumpkin_data::tracked_data::{
     TrackedData, abstract_piglin, ageable_mob, allay, armadillo, armor_stand, avatar, axolotl, bat,
     bee, boat, bogged, camel, camel_husk, cat, chicken, copper_golem, cow, creaking, creeper,
-    donkey, enderman, entity, evoker, fox, frog, ghast, glow_squid, goat, guardian, hoglin, horse,
-    illusioner, living_entity, llama, mob, mooshroom, mule, panda, parrot, phantom, pig, piglin,
-    pillager, polar_bear, primed_tnt, pufferfish, rabbit, salmon, sheep, shulker, skeleton, slime,
-    sniffer, snow_golem, strider, trader_llama, tropical_fish, turtle, vex, villager, vindicator,
-    warden, wither, wolf, zombie, zombie_villager,
+    donkey, ender_dragon, enderman, entity, evoker, fox, frog, ghast, glow_squid, goat, guardian,
+    hoglin, horse, illusioner, living_entity, llama, mob, mooshroom, mule, panda, parrot, phantom,
+    pig, piglin, pillager, polar_bear, primed_tnt, pufferfish, rabbit, salmon, sheep, shulker,
+    skeleton, slime, sniffer, snow_golem, strider, trader_llama, tropical_fish, turtle, vex,
+    villager, vindicator, warden, wither, wolf, zombie, zombie_villager,
 };
 use pumpkin_data::tracked_data::{
     abstract_arrow, abstract_minecart, abstract_nautilus, arrow, cushion, end_crystal,
@@ -46,6 +46,8 @@ const SHARED_FALL_FLYING: u8 = 1 << 7;
 const MOB_LEFT_HANDED: u8 = 1 << 1;
 const MOB_AGGRESSIVE: u8 = 1 << 2;
 const MOB_NO_AI: u8 = 1 << 0;
+/// `EnderDragonPhase.HOVERING`'s id, `DATA_PHASE`'s default.
+const DRAGON_HOVERING: i32 = 10;
 /// `Sheep`'s wool byte: colour in the low bits, sheared above.
 const TAMABLE_SITTING: u8 = 1;
 const TAMABLE_TAME: u8 = 4;
@@ -106,6 +108,8 @@ melon_core::bits! {
         Powered,
         Ignited,
         Creepy,
+        /// `Enderman.DATA_STARED_AT`.
+        StaredAt,
         /// `Ghast.isCharging`: it shows its fiery face.
         Charging,
         /// `SnowGolem.hasPumpkin`.
@@ -228,6 +232,12 @@ pub struct Appearance {
     pub parrot_variant: i32,
     /// `Sniffer.DATA_STATE`.
     pub sniffer_state: i32,
+    /// `Enderman.onSyncedDataUpdated`'s `playStareSound` calls so far, wrapping.
+    pub stares: u8,
+    /// `EnderDragon.DATA_PHASE`: an `EnderDragonPhase` id.
+    pub dragon_phase: i32,
+    /// `Guardian.DATA_ID_ATTACK_TARGET`: the beam's target, 0 for none.
+    pub guardian_target: i32,
     /// `Shulker.DATA_PEEK_ID`.
     pub shulker_peek: u8,
     /// `Shulker.DATA_COLOR_ID`, 16 for the default purple.
@@ -339,6 +349,9 @@ impl Default for Appearance {
             panda_flags: 0,
             parrot_variant: 0,
             sniffer_state: 0,
+            stares: 0,
+            dragon_phase: DRAGON_HOVERING,
+            guardian_target: 0,
             shulker_peek: 0,
             shulker_color: 16,
             attach_face: 1,
@@ -801,6 +814,19 @@ impl Appearance {
                 self.read_flag(F::ChargingCrossbow, value);
             }
             K::Piglin if i == index(piglin::DATA_IS_DANCING) => self.read_flag(F::Dancing, value),
+            // `Enderman.onSyncedDataUpdated`: a `DATA_CREEPY` update while stared at.
+            K::Enderman if i == index(enderman::DATA_CREEPY) => {
+                if self.flags.on(F::StaredAt) {
+                    self.stares = self.stares.wrapping_add(1);
+                }
+                self.read_flag(F::Creepy, value);
+            }
+            K::Enderman if i == index(enderman::DATA_STARED_AT) => {
+                self.read_flag(F::StaredAt, value);
+            }
+            K::EnderDragon if i == index(ender_dragon::DATA_PHASE) => {
+                self.dragon_phase = value.int().unwrap_or(self.dragon_phase);
+            }
             _ => return false,
         }
         true
@@ -936,7 +962,6 @@ impl Appearance {
             K::PrimedTnt if i == index(primed_tnt::DATA_BLOCK_STATE_ID) => {
                 self.block_state = value.int().and_then(|s| u16::try_from(s).ok()).unwrap_or(0);
             }
-            K::Enderman if i == index(enderman::DATA_CREEPY) => self.read_flag(F::Creepy, value),
             K::Ghast if i == index(ghast::DATA_IS_CHARGING) => self.read_flag(F::Charging, value),
             K::Axolotl if i == index(axolotl::DATA_VARIANT) => {
                 self.axolotl_variant = value.int().unwrap_or(self.axolotl_variant);
@@ -948,6 +973,9 @@ impl Appearance {
             K::Turtle if i == index(turtle::LAYING_EGG) => self.read_flag(F::LayingEgg, value),
             K::Guardian | K::ElderGuardian if i == index(guardian::DATA_ID_MOVING) => {
                 self.read_flag(F::GuardianMoving, value);
+            }
+            K::Guardian | K::ElderGuardian if i == index(guardian::DATA_ID_ATTACK_TARGET) => {
+                self.guardian_target = value.int().unwrap_or(self.guardian_target);
             }
             K::Salmon if i == index(salmon::DATA_TYPE) => {
                 self.salmon_variant = value.int().unwrap_or(self.salmon_variant);
@@ -1039,6 +1067,12 @@ impl Appearance {
         dimension_zombifies
             && !self.flags.on(AppearanceFlag::ImmuneToZombification)
             && self.mob_flags & MOB_NO_AI == 0
+    }
+
+    /// `Mob.isNoAi`.
+    #[must_use]
+    pub fn no_ai(&self) -> bool {
+        self.mob_flags & MOB_NO_AI != 0
     }
 
     /// `LivingEntityRenderer.isShaking`.

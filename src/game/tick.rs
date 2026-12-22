@@ -170,13 +170,14 @@ impl InWorld {
         self.tick_footsteps();
     }
 
-    /// `ClientLevel.tickEntities`: the tracked entities, then what the rockets attached to the
-    /// player push it by.
+    /// `ClientLevel.tickEntities`: the tracked entities and the sounds they play, then what
+    /// the rockets attached to the player push it by.
     fn tick_entities(&mut self, runs: bool) {
         self.entities
             .set_piglins_zombify(self.level_info.dimension_type.piglins_zombify());
         self.entities.tick_rate = self.level_settings.tick_rate;
         self.entities.tick(runs);
+        self.tick_entity_sounds();
         if runs {
             self.boost_by_rockets();
         }
@@ -283,6 +284,7 @@ impl InWorld {
         if runs {
             // `Level.tickBlockEntities` runs its tickers only then.
             self.block_entities.tick(&self.level, feet);
+            self.tick_block_entity_sounds();
         }
         self.tick_entities(runs);
         self.tick_tickable_sounds();

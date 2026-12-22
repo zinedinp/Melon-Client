@@ -639,6 +639,9 @@ pub struct ChunkScan {
     pub heads: Vec<([i32; 3], crate::head_profile::HeadProfile)>,
     /// The signs, with their text.
     pub signs: Vec<([i32; 3], crate::sign::Sign)>,
+    /// World positions of the blocks with a client ticker but nothing drawn
+    /// ([`crate::block_entity::TICKER_STATES`]).
+    pub tickers: Vec<[i32; 3]>,
 }
 
 impl ChunkScan {
@@ -657,22 +660,28 @@ impl ChunkScan {
     /// the decoded section (`Section::copy_to`) or its packed indices.
     pub fn add_section(&mut self, x: i32, z: i32, min_y: i32, s: usize, section: &Section) {
         let kinds = &*crate::block_entity::KIND_STATES;
-        if !section.may_hold(|id| kinds.contains(id)) {
+        let tickers = &*crate::block_entity::TICKER_STATES;
+        if !section.may_hold(|id| kinds.contains(id) || tickers.contains(id)) {
             return;
         }
         for (i, id) in section.iter().enumerate() {
-            if kinds.contains(id) {
-                let (lx, ly, lz) = (
-                    i.wrapping_as::<i32>() & 15,
-                    i.wrapping_as::<i32>() >> 8,
-                    i.wrapping_as::<i32>() >> 4 & 15,
-                );
-                self.block_entities.push([
-                    x * 16 + lx,
-                    min_y + s.wrapping_as::<i32>() * 16 + ly,
-                    z * 16 + lz,
-                ]);
-            }
+            let list = if kinds.contains(id) {
+                &mut self.block_entities
+            } else if tickers.contains(id) {
+                &mut self.tickers
+            } else {
+                continue;
+            };
+            let (lx, ly, lz) = (
+                i.wrapping_as::<i32>() & 15,
+                i.wrapping_as::<i32>() >> 8,
+                i.wrapping_as::<i32>() >> 4 & 15,
+            );
+            list.push([
+                x * 16 + lx,
+                min_y + s.wrapping_as::<i32>() * 16 + ly,
+                z * 16 + lz,
+            ]);
         }
     }
 }

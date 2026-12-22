@@ -396,7 +396,9 @@ impl InWorld {
             client::animate_tick(engine, &mut self.randoms.level, &world, center, &ambient);
         engine.tick(&world);
         let fireworks = engine.take_firework_sounds();
+        let popped = engine.take_sounds();
         self.play_local_sounds(sounds);
+        self.play_particle_sounds(popped);
         self.rain_sound(rain_spot, &mut weather_random);
         for sound in fireworks {
             // `playLocalSound(.., AMBIENT, 20, pitch, true)`.

@@ -72,6 +72,15 @@ impl EntityBox {
     }
 }
 
+/// A sound a particle played (`ClientLevel.playLocalSound` on `BLOCKS`, pitch 1, not
+/// delayed); the game seeds it from the level's random.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ParticleSound {
+    pub event: &'static str,
+    pub at: DVec3,
+    pub volume: f32,
+}
+
 /// The item an entity has in a slot, by registry id.
 pub(crate) type EquipmentAt<'a> =
     &'a dyn Fn(i32, crate::entity::wire::EquipmentSlot) -> Option<u16>;
@@ -245,6 +254,8 @@ pub struct ParticleEngine {
     fireworks: Vec<firework::Starter>,
     /// What they played since [`Self::take_firework_sounds`].
     firework_sounds: Vec<firework::FireworkSound>,
+    /// What particles played since [`Self::take_sounds`].
+    sounds: Vec<ParticleSound>,
 }
 
 impl Default for ParticleEngine {
@@ -262,6 +273,7 @@ impl Default for ParticleEngine {
             explosions: server::explosion::ExplosionTracker::default(),
             fireworks: Vec::new(),
             firework_sounds: Vec::new(),
+            sounds: Vec::new(),
         }
     }
 }
@@ -312,6 +324,11 @@ impl ParticleEngine {
         std::mem::take(&mut self.firework_sounds)
     }
 
+    /// The sounds particles played since the last call.
+    pub fn take_sounds(&mut self) -> Vec<ParticleSound> {
+        std::mem::take(&mut self.sounds)
+    }
+
     /// Everything gone, for a new level or dimension.
     pub fn clear(&mut self) {
         self.quads.clear();
@@ -322,6 +339,7 @@ impl ParticleEngine {
         self.explosions = server::explosion::ExplosionTracker::default();
         self.fireworks.clear();
         self.firework_sounds.clear();
+        self.sounds.clear();
     }
 
     /// `calculateParticleLevel`.
@@ -407,7 +425,8 @@ impl ParticleEngine {
         let mut born = Vec::new();
         for group in [&mut self.quads, &mut self.hidden] {
             for p in group.iter_mut() {
-                behavior::tick(p, &ctx, &mut self.rng, &mut spawned, &mut born);
+                let sounds = &mut self.sounds;
+                behavior::tick(p, &ctx, &mut self.rng, &mut spawned, &mut born, sounds);
                 if p.look.animated && !p.flags.on(ParticleFlag::Removed) {
                     p.look.uv = ctx.sprites.at_age(p.kind, p.age, p.lifetime);
                 }

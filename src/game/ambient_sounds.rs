@@ -1,14 +1,18 @@
 //! The sounds the client makes up itself, with no packet asking for them.
 
 use super::InWorld;
+use super::tickable_sounds::{Queued, Ticking};
 use glam::{DVec3, IVec3};
 use melon_audio::SoundInstance;
 use melon_audio::source::SoundSource;
+use melon_audio::tickable::{TickableSound, TickableSoundInstance};
 use melon_core::music::{self, Music};
 use melon_core::util::random::JavaRandom;
 use melon_world::game_mode::Ability;
 use melon_world::physics::eye_in_water;
 use miraculix::cast::Cast;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
 /// `UnderwaterAmbientSoundHandler`'s chances per tick.
 const ULTRA_RARE: f32 = 1.0e-4;
@@ -27,6 +31,14 @@ pub(super) struct Ambient {
     /// `BiomeAmbientSoundsHandler.moodiness`: how near the next mood sound
     /// is, 0 to 1.
     moodiness: f32,
+    /// `BiomeAmbientSoundsHandler.loopSounds`: each loop's fade, by event.
+    loops: Vec<(String, Rc<Cell<LoopFade>>)>,
+    /// `BiomeAmbientSoundsHandler.previousLoopSound`.
+    previous_loop: Option<String>,
+    /// `LocalPlayer.ridingSoundId`.
+    pub(super) riding_sound_id: u32,
+    /// What a tickable sound queued as it ticked (`queueTickingSound`).
+    pub(super) queued: RefCell<Vec<Queued>>,
 }
 
 impl Ambient {
@@ -35,13 +47,174 @@ impl Ambient {
     pub(super) fn respawned(&mut self) {
         *self = Self {
             rain_time: self.rain_time,
+            queued: std::mem::take(&mut self.queued),
             ..Self::default()
         };
+    }
+
+    /// `LocalPlayer.isUnderWater`.
+    pub(super) fn under_water(&self) -> bool {
+        self.under_water
+    }
+
+    /// `BiomeAmbientSoundsHandler.tick`'s loop: on a change of `wanted`,
+    /// every loop fades out and the wanted one, new or not, fades in.
+    fn tick_loop(&mut self, wanted: Option<&str>, ticking: &mut Ticking) {
+        self.loops.retain(|(_, fade)| !fade.get().stopped);
+        if wanted == self.previous_loop.as_deref() {
+            return;
+        }
+        self.previous_loop = wanted.map(str::to_owned);
+        for (_, fade) in &self.loops {
+            fade.set(fade.get().fade_out());
+        }
+        let Some(wanted) = wanted else {
+            return;
+        };
+        let fade = if let Some((_, fade)) = self.loops.iter().find(|(e, _)| e == wanted) {
+            Rc::clone(fade)
+        } else {
+            let fade = Rc::new(Cell::new(LoopFade::default()));
+            self.loops.push((wanted.to_owned(), Rc::clone(&fade)));
+            ticking.play(Box::new(LoopSound::new(
+                wanted.to_owned(),
+                Rc::clone(&fade),
+            )));
+            fade
+        };
+        fade.set(fade.get().fade_in());
     }
 
     /// A new `ClientLevel`: its `rainSoundTime` starts over.
     pub(super) fn new_level(&mut self) {
         self.rain_time = 0;
+    }
+}
+
+/// `BiomeAmbientSoundsHandler.LOOP_SOUND_CROSS_FADE_TIME` and
+/// `UnderLiquidAmbientSoundInstance.FADE_DURATION`.
+const FADE_TICKS: i32 = 40;
+
+/// `BiomeAmbientSoundsHandler.LoopSoundInstance`'s `fade` and
+/// `fadeDirection`, shared with the handler, and whether it stopped.
+#[derive(Clone, Copy, Default)]
+struct LoopFade {
+    fade: i32,
+    direction: i32,
+    stopped: bool,
+}
+
+impl LoopFade {
+    /// `LoopSoundInstance.tick`: stopped once faded out, yet still
+    /// counting; and the volume.
+    fn tick(&mut self) -> f32 {
+        if self.fade < 0 {
+            self.stopped = true;
+        }
+        self.fade = self.fade.saturating_add(self.direction);
+        (self.fade.nearest_as::<f32>() / 40.0).clamp(0.0, 1.0)
+    }
+
+    /// `LoopSoundInstance.fadeOut`.
+    fn fade_out(self) -> Self {
+        Self {
+            fade: self.fade.min(FADE_TICKS),
+            direction: -1,
+            ..self
+        }
+    }
+
+    /// `LoopSoundInstance.fadeIn`.
+    fn fade_in(self) -> Self {
+        Self {
+            fade: self.fade.max(0),
+            direction: 1,
+            ..self
+        }
+    }
+}
+
+/// `BiomeAmbientSoundsHandler.LoopSoundInstance`: a biome's loop, with the
+/// listener.
+struct LoopSound {
+    sound: TickableSound,
+    fade: Rc<Cell<LoopFade>>,
+}
+
+impl LoopSound {
+    fn new(event: String, fade: Rc<Cell<LoopFade>>) -> Self {
+        Self {
+            sound: listener_loop(event),
+            fade,
+        }
+    }
+}
+
+/// A looping `AMBIENT` sound at the listener, at volume 1.
+fn listener_loop(event: impl Into<std::borrow::Cow<'static, str>>) -> TickableSound {
+    let mut sound = TickableSound::new(event, SoundSource::Ambient);
+    sound.looping = true;
+    sound.delay = 0;
+    sound.relative = true;
+    sound
+}
+
+impl TickableSoundInstance for LoopSound {
+    type Context = InWorld;
+
+    fn sound(&self) -> &TickableSound {
+        &self.sound
+    }
+
+    fn tick(&mut self, _: &InWorld) {
+        let mut fade = self.fade.get();
+        self.sound.volume = fade.tick();
+        if fade.stopped {
+            self.sound.stop();
+        }
+        self.fade.set(fade);
+    }
+}
+
+/// `UnderLiquidAmbientSoundInstance.underwater`: the loop heard under
+/// water, fading in while the player is and out twice as fast after.
+struct UnderLiquidSound {
+    sound: TickableSound,
+    /// The `LocalPlayer` it is bound to ([`super::sounds::SoundState::life`]).
+    life: u32,
+    fade: i32,
+}
+
+impl UnderLiquidSound {
+    fn new(life: u32) -> Self {
+        Self {
+            sound: listener_loop("ambient.underwater.loop"),
+            life,
+            fade: 0,
+        }
+    }
+}
+
+/// `UnderLiquidAmbientSoundInstance.tick`'s fade after a tick under water
+/// or not.
+fn under_liquid_fade(fade: i32, under: bool) -> i32 {
+    if under { fade + 1 } else { fade - 2 }.min(FADE_TICKS)
+}
+
+impl TickableSoundInstance for UnderLiquidSound {
+    type Context = InWorld;
+
+    fn sound(&self) -> &TickableSound {
+        &self.sound
+    }
+
+    fn tick(&mut self, world: &InWorld) {
+        if world.audio.life != self.life || self.fade < 0 {
+            self.sound.stop();
+            return;
+        }
+        self.fade = under_liquid_fade(self.fade, world.ambient.under_water);
+        self.sound.volume = (self.fade.nearest_as::<f32>() / 40.0).clamp(0.0, 1.0);
     }
 }
 
@@ -113,13 +286,16 @@ impl InWorld {
         self.ambient.moodiness
     }
 
-    /// `BiomeAmbientSoundsHandler.tick`, but for the loop: the additions and
-    /// the mood sound of dark places.
+    /// `BiomeAmbientSoundsHandler.tick`: the loop, the additions and the
+    /// mood sound of dark places.
     fn tick_biome_ambient(&mut self) {
+        let feet = self.player.feet();
+        let wanted = ambient_sounds_at(&self.level, &self.level_info, feet)
+            .and_then(|ambient| ambient.loop_sound.as_deref());
+        self.ambient.tick_loop(wanted, &mut self.audio.ticking);
         let mut moodiness = self.ambient.moodiness;
         let mut played = Vec::new();
         let mut drawn = Vec::new();
-        let feet = self.player.feet();
         if let Some(ambient) = ambient_sounds_at(&self.level, &self.level_info, feet) {
             let random = &mut self.randoms.level;
             for addition in &ambient.additions {
@@ -189,6 +365,10 @@ impl InWorld {
                         .at(self.player.feet().to_array())
                         .seeded(seed),
                 );
+                if now {
+                    let sound = UnderLiquidSound::new(self.audio.life);
+                    self.audio.ticking.play(Box::new(sound));
+                }
             }
             self.ambient.under_water = now;
         }
@@ -285,6 +465,34 @@ mod tests {
         }
         assert!((5990..=6010).contains(&ticks), "{ticks}");
         assert_eq!(mood, 0.0);
+    }
+
+    #[test]
+    fn a_loop_crossfades_over_two_seconds_and_stops_once_faded_out() {
+        let mut fade = LoopFade::default().fade_in();
+        let volumes: Vec<f32> = (0..41).map(|_| fade.tick()).collect();
+        assert_eq!((volumes[0], volumes[19], volumes[40]), (0.025, 0.5, 1.0));
+        // Back after a while away: from its fade, held at most at 40.
+        let mut fade = fade.fade_out().fade_in();
+        assert_eq!(fade.fade, 40);
+        fade = fade.fade_out();
+        for _ in 0..41 {
+            fade.tick();
+        }
+        assert!(!fade.stopped);
+        assert_eq!(fade.tick(), 0.0);
+        assert!(fade.stopped);
+    }
+
+    #[test]
+    fn the_underwater_loop_fades_out_twice_as_fast_as_in() {
+        let mut fade = 0;
+        for _ in 0..50 {
+            fade = under_liquid_fade(fade, true);
+        }
+        assert_eq!(fade, FADE_TICKS);
+        fade = under_liquid_fade(fade, false);
+        assert_eq!(fade, 38);
     }
 
     #[test]

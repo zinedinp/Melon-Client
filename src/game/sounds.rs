@@ -74,6 +74,8 @@ pub(super) struct SoundState {
     pub(super) jukeboxes: rustc_hash::FxHashMap<[i32; 3], u32>,
     /// The serial of the last song started.
     pub(super) jukebox_serial: u32,
+    /// What entities keep between ticks for the sounds they play themselves.
+    pub(super) entity_clocks: super::entity_sounds::EntityClocks,
 }
 
 impl SoundState {
@@ -249,7 +251,7 @@ fn special_level_sound(
 
 /// The `block_sound_set` of a state, mod blocks' included; a state
 /// that doesn't exist sounds like air: nothing.
-fn sound_type(state: u16) -> SoundType {
+pub(super) fn sound_type(state: u16) -> SoundType {
     let set = BlockStateId::new(state).map_or(&pumpkin_data::block_state::SoundType::EMPTY, |id| {
         id.to_state().get_sound_type()
     });
@@ -355,6 +357,26 @@ impl InWorld {
                     .seeded(sound.seed),
             );
         }
+    }
+
+    /// What particles played (`BubbleColumnUpParticle`'s pop, a drip landing):
+    /// `playLocalSound` on `BLOCKS`, seeded from the level's random.
+    pub(super) fn play_particle_sounds(
+        &mut self,
+        sounds: Vec<melon_world::particle::ParticleSound>,
+    ) {
+        let sounds = sounds
+            .into_iter()
+            .map(|sound| LocalSound {
+                event: sound.event,
+                channel: SoundChannel::Blocks,
+                at: Some(sound.at),
+                volume: sound.volume,
+                pitch: 1.0,
+                seed: self.randoms.level.next_long(),
+            })
+            .collect();
+        self.play_local_sounds(sounds);
     }
 
     /// Queues the sound of a block the player used, heard from where it is.

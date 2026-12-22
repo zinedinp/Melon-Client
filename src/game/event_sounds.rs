@@ -3,20 +3,33 @@
 
 use super::InWorld;
 use super::particles::equipped_stack;
+use super::tickable_sounds::{Held, entity_source, float_position};
 use glam::DVec3;
 use melon_audio::SoundInstance;
 use melon_audio::source::SoundSource;
+use melon_audio::tickable::{Attenuation, TickableSound, TickableSoundInstance};
 use melon_core::util::random::JavaRandom;
 use melon_net::play::game::Feedback;
 use melon_world::entity::appearance::AppearanceFlag;
 use melon_world::entity::kind::EntityKind;
+use melon_world::entity::tracker::ClientEntity;
 use melon_world::particle::server::entity_event::broken_slot;
 use melon_world::player::hands::{break_sound, consume_sound, food_sounds};
+use miraculix::cast::Cast;
 
 /// `EntityEvent.USE_ITEM_COMPLETE`.
 const USE_ITEM_COMPLETE: u8 = 9;
 /// `EntityEvent.TALISMAN_ACTIVATE`.
 const TOTEM: u8 = 35;
+/// `EntityEvent.GUARDIAN_ATTACK_SOUND`.
+const GUARDIAN_ATTACK: u8 = 21;
+/// `EntityEvent.SNIFFER_DIGGING_SOUND`.
+const SNIFFER_DIGGING: u8 = 63;
+/// `Guardian.getAttackDuration`.
+const GUARDIAN_ATTACK_TICKS: i32 = 80;
+/// `Sniffer.State.SEARCHING` and `DIGGING`.
+const SNIFFER_SEARCHING: i32 = 4;
+const SNIFFER_DIGGING_STATE: i32 = 5;
 /// `LivingEntity.handleEntityEvent`'s `breakItem` events: the hands, the
 /// armour, the body and the saddle.
 const ITEM_BREAKS: [u8; 8] = [47, 48, 49, 50, 51, 52, 65, 68];
@@ -42,6 +55,18 @@ impl InWorld {
         let Some(entity) = self.entities.get(id) else {
             return;
         };
+        // `ClientPacketListener.handleEntityEvent`'s tickable sounds.
+        let looped: Option<super::tickable_sounds::Queued> = match (event, entity.kind) {
+            (GUARDIAN_ATTACK, EntityKind::Guardian | EntityKind::ElderGuardian) => {
+                Some(Box::new(GuardianAttackSound::new(entity)))
+            }
+            (SNIFFER_DIGGING, EntityKind::Sniffer) => Some(Box::new(SnifferSound::new(entity))),
+            _ => None,
+        };
+        if let Some(sound) = looped {
+            self.play_tickable(sound);
+            return;
+        }
         let at = entity.tick_pos();
         let heard = Heard {
             kind: entity.kind,
@@ -49,8 +74,7 @@ impl InWorld {
             eye_y: at.y + f64::from(entity.eye_height()),
             silent: entity.appearance.flags.on(AppearanceFlag::Silent),
             living: entity.is_living(),
-            source: SoundSource::from_name(entity.sound_source().to_name())
-                .unwrap_or(SoundSource::Neutral),
+            source: entity_source(entity),
         };
         if ITEM_BREAKS.contains(&event) && heard.living {
             self.item_break_sound(id, event, &heard);
@@ -229,5 +253,131 @@ impl InWorld {
                 .at(at.to_array())
                 .seeded(seed),
         );
+    }
+}
+
+/// `GuardianAttackSoundInstance`: a guardian's beam charging, louder and
+/// higher as it does, heard everywhere. `Guardian.getTarget` is always
+/// `null` on the client, so only the guardian's removal stops it.
+struct GuardianAttackSound {
+    sound: TickableSound,
+    guardian: Held,
+    /// `Guardian.clientSideAttackTime`, kept here as the guardian ticks,
+    /// and the `DATA_ID_ATTACK_TARGET` it last saw, whose change resets it.
+    attack_time: i32,
+    target: i32,
+}
+
+impl GuardianAttackSound {
+    fn new(guardian: &ClientEntity) -> Self {
+        let mut sound = TickableSound::new("entity.guardian.attack", SoundSource::Hostile);
+        sound.attenuation = Attenuation::None;
+        sound.looping = true;
+        sound.delay = 0;
+        Self {
+            sound,
+            guardian: Held::of(guardian),
+            attack_time: 0,
+            target: guardian.appearance.guardian_target,
+        }
+    }
+}
+
+/// `GuardianAttackSoundInstance.tick`'s volume and pitch at
+/// `getAttackAnimationScale(0)`.
+fn guardian_volume_and_pitch(attack_time: i32) -> (f32, f32) {
+    let scale = attack_time.nearest_as::<f32>() / GUARDIAN_ATTACK_TICKS.nearest_as::<f32>();
+    (0.0 + 1.0 * scale * scale, 0.7 + 0.5 * scale)
+}
+
+impl TickableSoundInstance for GuardianAttackSound {
+    type Context = InWorld;
+
+    fn sound(&self) -> &TickableSound {
+        &self.sound
+    }
+
+    fn tick(&mut self, world: &InWorld) {
+        let Some(guardian) = self.guardian.get(world) else {
+            self.sound.stop();
+            return;
+        };
+        // `onSyncedDataUpdated` and `aiStep`'s count while it aims.
+        let target = guardian.appearance.guardian_target;
+        if target != self.target {
+            (self.target, self.attack_time) = (target, 0);
+        }
+        if target != 0
+            && self.attack_time < GUARDIAN_ATTACK_TICKS
+            && world.level_settings.runs_normally()
+        {
+            self.attack_time += 1;
+        }
+        self.sound.position = float_position(guardian.tick_pos());
+        (self.sound.volume, self.sound.pitch) = guardian_volume_and_pitch(self.attack_time);
+    }
+
+    fn can_play_sound(&self, world: &InWorld) -> bool {
+        self.guardian.audible(world)
+    }
+}
+
+/// `SnifferSoundInstance`: a sniffer's digging, played once at the origin
+/// until its first tick places it, cut short when it stops.
+struct SnifferSound {
+    sound: TickableSound,
+    sniffer: Held,
+}
+
+impl SnifferSound {
+    fn new(sniffer: &ClientEntity) -> Self {
+        let mut sound = TickableSound::new("entity.sniffer.digging", SoundSource::Neutral);
+        sound.attenuation = Attenuation::Linear;
+        sound.looping = false;
+        sound.delay = 0;
+        Self {
+            sound,
+            sniffer: Held::of(sniffer),
+        }
+    }
+}
+
+impl TickableSoundInstance for SnifferSound {
+    type Context = InWorld;
+
+    fn sound(&self) -> &TickableSound {
+        &self.sound
+    }
+
+    fn tick(&mut self, world: &InWorld) {
+        // `canPlayDiggingSound`; `getTarget` is always `null` on the client.
+        let Some(sniffer) = self.sniffer.get(world).filter(|sniffer| {
+            matches!(
+                sniffer.appearance.sniffer_state,
+                SNIFFER_SEARCHING | SNIFFER_DIGGING_STATE
+            )
+        }) else {
+            self.sound.stop();
+            return;
+        };
+        self.sound.position = float_position(sniffer.tick_pos());
+        self.sound.volume = 1.0;
+        self.sound.pitch = 1.0;
+    }
+
+    fn can_play_sound(&self, world: &InWorld) -> bool {
+        self.sniffer.audible(world)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_guardians_beam_swells_as_it_charges() {
+        assert_eq!(guardian_volume_and_pitch(0), (0.0, 0.7));
+        assert_eq!(guardian_volume_and_pitch(40), (0.25, 0.95));
+        assert_eq!(guardian_volume_and_pitch(80), (1.0, 1.2));
     }
 }

@@ -5,7 +5,7 @@ use glam::DVec3;
 use super::base::Particle;
 use super::motion::{self, emitter::Emitter};
 use super::options::{ParticleSpec, PositionSource};
-use super::{Kind, Spawn, TickCtx};
+use super::{Kind, ParticleSound, Spawn, TickCtx};
 use crate::fluid::FluidKind;
 use crate::particle::base::ParticleFlag;
 use crate::physics;
@@ -34,6 +34,9 @@ pub struct Drip {
     pub next: Option<Kind>,
     /// `CoolingDripHangParticle`: lava drops darken from white-hot.
     pub cooling: bool,
+    /// `DripstoneFallAndLandParticle` and `HoneyFallAndLandParticle`: what it plays
+    /// where it lands.
+    pub land_sound: Option<&'static str>,
 }
 
 /// `GeyserPlumeParticle`'s own fields.
@@ -204,13 +207,14 @@ impl Behavior {
 /// One tick of `p`, spawning into `out` what it gives off.
 ///
 /// `born` takes what is made whole at once rather than asked for
-/// (`engine.add`: a spark's trail).
+/// (`engine.add`: a spark's trail); `sounds` what it plays.
 pub fn tick(
     p: &mut Particle,
     ctx: &TickCtx,
     rng: &mut JavaRandom,
     out: &mut Vec<Spawn>,
     born: &mut Vec<Particle>,
+    sounds: &mut Vec<ParticleSound>,
 ) {
     match p.behavior {
         Behavior::Default | Behavior::Lava | Behavior::Animated { .. } | Behavior::Spark { .. } => {
@@ -272,10 +276,10 @@ pub fn tick(
         }
         Behavior::Freezing { rot_speed, landed } => freezing(p, ctx, rot_speed, landed),
         Behavior::Spell { alpha } => spell(p, ctx, alpha),
-        Behavior::Drip(drip) => tick_drip(p, drip, ctx, out),
+        Behavior::Drip(drip) => tick_drip(p, drip, ctx, rng, (out, sounds)),
         Behavior::DustTransition { .. } => p.base_tick(ctx),
         Behavior::BubbleColumnUp { pop_chance } => {
-            bubble_column_up(p, ctx, rng, pop_chance, out);
+            bubble_column_up(p, ctx, rng, pop_chance, (out, sounds));
         }
         Behavior::CurrentDown { angle, radius } => current_down(p, ctx, angle, radius),
         Behavior::SulfurBubble {
@@ -341,17 +345,16 @@ fn spell(p: &mut Particle, ctx: &TickCtx, alpha: f32) {
     }
 }
 
-/// A particle gone out of water.
-/// `BubbleColumnUpParticle.tick`: gone out of water, then a pop at `pop_chance`.
+/// `BubbleColumnUpParticle.tick`: gone out of water, then a pop and its
+/// `bubble_column.bubble_pop` at `pop_chance`.
 ///
-/// Vanilla also plays `bubble_column.bubble_pop` there; Melon plays no ambient block sounds
-/// from particles.
+/// Vanilla rolls the level's random; this is the engine's, like the rest of the tick.
 fn bubble_column_up(
     p: &mut Particle,
     ctx: &TickCtx,
     rng: &mut JavaRandom,
     pop_chance: f32,
-    out: &mut Vec<Spawn>,
+    (out, sounds): (&mut Vec<Spawn>, &mut Vec<ParticleSound>),
 ) {
     p.base_tick(ctx);
     let cell = p.pos().floor().as_ivec3();
@@ -361,6 +364,11 @@ fn bubble_column_up(
         p.flags.set(ParticleFlag::Removed, true);
         if rng.next_float() < pop_chance {
             out.push(Spawn::simple(Kind::BubblePop, p.pos(), DVec3::ZERO).always_show(true));
+            sounds.push(ParticleSound {
+                event: "block.bubble_column.bubble_pop",
+                at: p.pos(),
+                volume: 1.0,
+            });
         }
     }
 }
@@ -730,8 +738,15 @@ pub(crate) fn surface_at(ctx: &TickCtx, cell: glam::IVec3, pos: DVec3) -> f64 {
     shape.max(f64::from(fluid))
 }
 
-/// `DripParticle.tick` with its stage's `preMoveUpdate` and `postMoveUpdate`.
-fn tick_drip(p: &mut Particle, drip: Drip, ctx: &TickCtx, out: &mut Vec<Spawn>) {
+/// `DripParticle.tick` with its stage's `preMoveUpdate` and `postMoveUpdate`, and the
+/// sound a fall-and-land drip plays where it lands (`Mth.randomBetween(random, 0.3, 1)`).
+fn tick_drip(
+    p: &mut Particle,
+    drip: Drip,
+    ctx: &TickCtx,
+    rng: &mut JavaRandom,
+    (out, sounds): (&mut Vec<Spawn>, &mut Vec<ParticleSound>),
+) {
     p.begin_tick();
     if drip.cooling {
         p.color[0] = 1.0;
@@ -757,6 +772,14 @@ fn tick_drip(p: &mut Particle, drip: Drip, ctx: &TickCtx, out: &mut Vec<Spawn>) 
             p.flags.set(ParticleFlag::Removed, true);
             if let Some(next) = drip.next {
                 out.push(Spawn::new(ParticleSpec::simple(next), p.pos(), DVec3::ZERO));
+            }
+            if let Some(event) = drip.land_sound {
+                let volume = rng.next_float() * 0.7 + 0.3;
+                sounds.push(ParticleSound {
+                    event,
+                    at: p.pos(),
+                    volume,
+                });
             }
         }
         _ => {}
@@ -830,7 +853,14 @@ mod tests {
                     continue;
                 };
                 for _ in 0..40 {
-                    tick(&mut p, ctx, &mut rng, &mut out, &mut Vec::new());
+                    tick(
+                        &mut p,
+                        ctx,
+                        &mut rng,
+                        &mut out,
+                        &mut Vec::new(),
+                        &mut Vec::new(),
+                    );
                 }
             }
         });
@@ -844,12 +874,26 @@ mod tests {
             let mut p = provider::create(&geyser, DVec3::ZERO, DVec3::ZERO, ctx, &mut rng).unwrap();
             assert!(!p.behavior.drawn());
             let mut out = Vec::new();
-            tick(&mut p, ctx, &mut rng, &mut out, &mut Vec::new());
+            tick(
+                &mut p,
+                ctx,
+                &mut rng,
+                &mut out,
+                &mut Vec::new(),
+                &mut Vec::new(),
+            );
             assert_eq!(out.len(), 5);
             assert!(out.iter().all(|s| s.spec.kind == Kind::GeyserPlume));
             out.clear();
             for _ in 0..9 {
-                tick(&mut p, ctx, &mut rng, &mut out, &mut Vec::new());
+                tick(
+                    &mut p,
+                    ctx,
+                    &mut rng,
+                    &mut out,
+                    &mut Vec::new(),
+                    &mut Vec::new(),
+                );
             }
             let count = |kind| out.iter().filter(|s| s.spec.kind == kind).count();
             assert_eq!(count(Kind::GeyserBase), 10);
@@ -866,11 +910,32 @@ mod tests {
             let mut p = provider::create(&shriek, DVec3::ZERO, DVec3::ZERO, ctx, &mut rng).unwrap();
             let mut out = Vec::new();
             assert!(!p.behavior.drawn());
-            tick(&mut p, ctx, &mut rng, &mut out, &mut Vec::new());
-            tick(&mut p, ctx, &mut rng, &mut out, &mut Vec::new());
+            tick(
+                &mut p,
+                ctx,
+                &mut rng,
+                &mut out,
+                &mut Vec::new(),
+                &mut Vec::new(),
+            );
+            tick(
+                &mut p,
+                ctx,
+                &mut rng,
+                &mut out,
+                &mut Vec::new(),
+                &mut Vec::new(),
+            );
             assert!(p.behavior.drawn());
             assert_eq!(p.pos(), DVec3::ZERO);
-            tick(&mut p, ctx, &mut rng, &mut out, &mut Vec::new());
+            tick(
+                &mut p,
+                ctx,
+                &mut rng,
+                &mut out,
+                &mut Vec::new(),
+                &mut Vec::new(),
+            );
             assert!(p.pos().y > 0.0);
         });
     }
@@ -884,7 +949,14 @@ mod tests {
             let mut p = provider::create(&leaf, at, DVec3::ZERO, ctx, &mut rng).unwrap();
             let mut out = Vec::new();
             for _ in 0..20 {
-                tick(&mut p, ctx, &mut rng, &mut out, &mut Vec::new());
+                tick(
+                    &mut p,
+                    ctx,
+                    &mut rng,
+                    &mut out,
+                    &mut Vec::new(),
+                    &mut Vec::new(),
+                );
             }
             assert!(!p.flags.on(ParticleFlag::Removed));
             assert!(p.pos().y < at.y);

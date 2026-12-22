@@ -23,6 +23,8 @@ pub(super) struct LoadedChunk {
     pub(super) heads: Vec<([i32; 3], HeadProfile)>,
     /// The signs the server told of, by world position.
     pub(super) signs: Vec<([i32; 3], Sign)>,
+    /// World positions of the blocks with a client ticker but nothing drawn.
+    pub(super) tickers: Vec<[i32; 3]>,
 }
 
 impl LoadedChunk {
@@ -35,12 +37,16 @@ impl LoadedChunk {
             block_entities: scan.block_entities,
             heads: scan.heads,
             signs: scan.signs,
+            tickers: scan.tickers,
         }
     }
 
-    /// Whether it has block entities, heads or signs to draw.
+    /// Whether it has block entities, heads or signs to draw, or blocks that tick.
     pub(super) fn furnished(&self) -> bool {
-        !self.block_entities.is_empty() || !self.heads.is_empty() || !self.signs.is_empty()
+        !self.block_entities.is_empty()
+            || !self.heads.is_empty()
+            || !self.signs.is_empty()
+            || !self.tickers.is_empty()
     }
 
     /// Keeps the block entity positions up to date for one block that changed.
@@ -57,6 +63,13 @@ impl LoadedChunk {
         }
         if block_entity::kind_of(new).is_some() {
             self.block_entities.push(pos);
+        }
+        let tickers = &*block_entity::TICKER_STATES;
+        if tickers.contains(old) {
+            self.tickers.retain(|&p| p != pos);
+        }
+        if tickers.contains(new) {
+            self.tickers.push(pos);
         }
     }
 }

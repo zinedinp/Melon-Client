@@ -180,7 +180,9 @@ impl InWorld {
         if let EntityPacket::Remove(ids) = &packet {
             self.keep_removed_camera_entity(ids);
         }
+        let added = super::tickable_sounds::added_entity(&packet);
         self.entities.apply(packet, own);
+        self.post_add_entity_sounds(added);
         if let Some(id) = bed {
             self.entities.lay_in_bed(id, &self.level);
         }

@@ -52,6 +52,13 @@ impl Level {
             .flat_map(|loaded| loaded.block_entities.iter().copied())
     }
 
+    /// The blocks with a client ticker but nothing drawn
+    /// ([`crate::block_entity::TICKER_STATES`]).
+    pub fn tickers(&self) -> impl Iterator<Item = [i32; 3]> + '_ {
+        self.furnished_chunks()
+            .flat_map(|loaded| loaded.tickers.iter().copied())
+    }
+
     #[must_use]
     pub fn chunk_count(&self) -> usize {
         self.chunks.len()

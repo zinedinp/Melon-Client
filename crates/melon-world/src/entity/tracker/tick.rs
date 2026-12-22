@@ -517,6 +517,12 @@ impl ClientEntity {
         self.age.nearest_as::<f32>() + partial
     }
 
+    /// `Entity.tickCount`: the client ticks since it was added.
+    #[must_use]
+    pub fn tick_count(&self) -> i32 {
+        self.age.wrapping_as::<i32>()
+    }
+
     /// `LivingEntityRenderer.isEntityUpsideDown`: a `Dinnerbone`.
     pub fn upside_down(&self) -> bool {
         !self.kind.is_avatar() && self.appearance.magic == Magic::UpsideDown

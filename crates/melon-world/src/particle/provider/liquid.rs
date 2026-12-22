@@ -429,11 +429,19 @@ fn drip_particle(kind: Kind, pos: DVec3, uv: [f32; 4], rng: &mut JavaRandom) -> 
     ) {
         p.look.glow = Glow::Block;
     }
+    // `DripstoneFallAndLandParticle` and `HoneyFallAndLandParticle`.
+    let land_sound = match kind {
+        P::FallingDripstoneLava => Some("block.pointed_dripstone.drip_lava"),
+        P::FallingDripstoneWater => Some("block.pointed_dripstone.drip_water"),
+        P::FallingHoney => Some("block.beehive.drip"),
+        _ => None,
+    };
     p.behavior = Behavior::Drip(Drip {
         fluid,
         stage,
         next,
         cooling,
+        land_sound,
     });
     p
 }

@@ -213,6 +213,19 @@ impl KindStates {
     }
 }
 
+/// The states of the blocks whose client ticker Melon runs though nothing is drawn:
+/// `TrialSpawnerBlock`'s `tickClient`.
+pub static TICKER_STATES: LazyLock<KindStates> = LazyLock::new(|| {
+    let mut bits = vec![0u64; usize::from(BlockStateId::COUNT).div_ceil(64)];
+    for i in 0..BlockStateId::COUNT {
+        if BlockStateId::new(i).is_some_and(|id| id.to_block_id() == Block::TRIAL_SPAWNER.id) {
+            let i = usize::from(i);
+            bits[i / 64] |= 1 << (i % 64);
+        }
+    }
+    KindStates(bits.into())
+});
+
 pub static KIND_STATES: LazyLock<KindStates> = LazyLock::new(|| {
     let mut bits = vec![0u64; KINDS.len().div_ceil(64)];
     for (i, kind) in KINDS.iter().enumerate() {
