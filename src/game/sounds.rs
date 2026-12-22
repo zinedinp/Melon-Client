@@ -67,6 +67,11 @@ pub(super) struct SoundState {
     pub(super) ticking: super::tickable_sounds::Ticking,
     /// Counts the `LocalPlayer`s: a sound bound to an older one finds it removed.
     pub(super) life: u32,
+    /// `LevelEventHandler.playingJukeboxSongs`: each jukebox's song, by the
+    /// serial its sound carries; a song gone from here stops.
+    pub(super) jukeboxes: rustc_hash::FxHashMap<[i32; 3], u32>,
+    /// The serial of the last song started.
+    pub(super) jukebox_serial: u32,
 }
 
 impl SoundState {
@@ -77,6 +82,7 @@ impl SoundState {
         self.delayed.clear();
         self.drawn_from_level.clear();
         self.ticking.clear();
+        self.jukeboxes.clear();
         self.stop_all = true;
     }
 

@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use pumpkin_data::data_component::DataComponent;
 use pumpkin_data::data_component_impl::{
     DamageImpl, EnchantmentsImpl, FireworkExplosionImpl, FireworksImpl, InstrumentImpl,
-    ItemNameImpl, LoreImpl, MaxDamageImpl, PaintingVariantImpl, PotionContentsImpl, ProfileImpl,
-    Rarity, StoredEnchantmentsImpl,
+    ItemNameImpl, JukeboxPlayableImpl, LoreImpl, MaxDamageImpl, PaintingVariantImpl,
+    PotionContentsImpl, ProfileImpl, Rarity, StoredEnchantmentsImpl,
 };
 use pumpkin_data::dye_color::DyeColor;
 use pumpkin_data::effect::MobEffectCategory;
@@ -207,16 +207,22 @@ impl<'a> ItemPainter<'a> {
 
 /// `Mth.hsvToRgb(hue, 1, 1)`.
 fn hsv_to_rgb(hue: f32) -> [f32; 3] {
+    hsv(hue, 1.0, 1.0)
+}
+
+/// `Mth.hsvToRgb`.
+pub(crate) fn hsv(hue: f32, saturation: f32, value: f32) -> [f32; 3] {
     let h = (hue * 6.0).rem_euclid(6.0);
     let f = h - h.floor();
-    match h.saturating_as::<i32>() {
+    let full = match h.saturating_as::<i32>() {
         0 => [1.0, f, 0.0],
         1 => [1.0 - f, 1.0, 0.0],
         2 => [0.0, 1.0, f],
         3 => [0.0, 1.0 - f, 1.0],
         4 => [f, 0.0, 1.0],
         _ => [1.0, 0.0, 1.0 - f],
-    }
+    };
+    full.map(|c| value * (1.0 - saturation + saturation * c))
 }
 
 /// `ItemStack.getItemName` (`Item.getName`).
@@ -505,6 +511,13 @@ pub fn tooltip_lines(lang: &Lang, stack: &ItemStack) -> Vec<StyledText> {
         explosion_lines(lang, explosion, "", &mut lines);
     }
     potion_lines(lang, stack, &mut lines);
+    if let Some(disc) = stack.get_data_component::<JukeboxPlayableImpl>() {
+        // `JukeboxPlayable.addToTooltip`: the song's description, gray.
+        let id = disc.song.trim_start_matches("minecraft:");
+        lines.push(gray(
+            lang.get_dynamic(&format!("jukebox_song.minecraft.{id}")),
+        ));
+    }
     let mut enchantments: Vec<(&'static pumpkin_data::Enchantment, i32)> = Vec::new();
     if let Some(e) = stack.get_data_component::<StoredEnchantmentsImpl>() {
         enchantments.extend(e.enchantment.iter().copied());
@@ -798,6 +811,27 @@ mod tests {
         assert_eq!(lines[1].spans[0].style.color, Some(colors::DARK_PURPLE));
         assert!(lines[1].spans[0].style.formats.on(Format::Italic));
         assert!(!lines[2].spans[0].style.formats.on(Format::Italic));
+    }
+
+    #[test]
+    fn hsv_reads_like_mth() {
+        let [r, g, b] = hsv(0.0, 0.7, 0.6);
+        assert!((r - 0.6).abs() < 1e-6 && (g - 0.18).abs() < 1e-6 && (b - 0.18).abs() < 1e-6);
+        assert_eq!(hsv(1.0 / 3.0, 1.0, 1.0), [0.0, 1.0, 0.0]);
+    }
+
+    #[test]
+    fn a_music_disc_names_its_song() {
+        let lang = Lang::from_pairs(&[
+            ("item.minecraft.music_disc_13", "Music Disc"),
+            ("jukebox_song.minecraft.13", "C418 - 13"),
+        ]);
+        let stack = hover_stack("minecraft:music_disc_13", 1, None).unwrap();
+        let lines: Vec<String> = tooltip_lines(&lang, &stack)
+            .iter()
+            .map(StyledText::to_plain)
+            .collect();
+        assert_eq!(lines[..2], ["Music Disc", "C418 - 13"]);
     }
 
     #[test]

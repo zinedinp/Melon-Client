@@ -195,6 +195,8 @@ pub struct Hud {
     highlighted: Option<(u16, StyledText)>,
     /// The action bar text and the ticks it still shows.
     overlay_message: Option<(StyledText, u32)>,
+    /// `Gui.animateOverlayMessageColor`: the action bar cycles through the hues.
+    overlay_animated: bool,
     /// The hearts' blink.
     bars: bars::BarState,
     /// The boss bars.
@@ -260,6 +262,13 @@ impl Hud {
     /// `Hud.setOverlayMessage`: the action bar text, shown for three seconds.
     pub fn set_overlay_message(&mut self, content: StyledText) {
         self.overlay_message = Some((content, OVERLAY_TICKS));
+        self.overlay_animated = false;
+    }
+
+    /// `Gui.setNowPlaying`: `content` is `record.nowPlaying`, in all hues.
+    pub fn set_now_playing(&mut self, content: StyledText) {
+        self.overlay_message = Some((content, OVERLAY_TICKS));
+        self.overlay_animated = true;
     }
 
     fn times(&self) -> [i32; 3] {
@@ -324,10 +333,15 @@ impl Hud {
         if alpha <= 8.0 {
             return;
         }
+        let color = if self.overlay_animated {
+            item_slot::hsv(t / 50.0, 0.7, 0.6)
+        } else {
+            colors::WHITE
+        };
         let paint = TextPaint {
             alpha: alpha / 255.0,
             obfuscation_seed: u64::from(self.ticks),
-            ..painter.paint(colors::WHITE)
+            ..painter.paint(color)
         };
         let (cx, cy) = (size.0 / 2.0, size.1 / 2.0);
         let mut line = |content: &StyledText, scale: f32, y: f32| {

@@ -2,9 +2,13 @@
 //! for the `TickableSoundInstance`s), and the elytra's wind.
 
 use super::InWorld;
+use melon_assets::i18n::Lang;
 use melon_audio::source::SoundSource;
 use melon_audio::tickable::{TickableSound, TickableSoundInstance, TickingSounds};
+use melon_gui::text::StyledText;
+use melon_net::play::game::sound::LevelEvent;
 use miraculix::cast::Cast;
+use pumpkin_data::jukebox_song::JukeboxSong;
 
 /// The playing tickable sounds, ticked against the world.
 pub(super) type Ticking = TickingSounds<Box<dyn TickableSoundInstance<Context = InWorld>>>;
@@ -26,6 +30,71 @@ impl InWorld {
         let mut ticking = std::mem::take(&mut self.audio.ticking);
         ticking.tick(self);
         self.audio.ticking = ticking;
+    }
+}
+
+/// `LevelEvent.SOUND_PLAY_JUKEBOX_SONG`.
+const JUKEBOX_PLAY: i32 = 1010;
+/// `LevelEvent.SOUND_STOP_JUKEBOX_SONG`.
+const JUKEBOX_STOP: i32 = 1011;
+
+impl InWorld {
+    /// `LevelEventHandler.levelEvent`'s jukebox events: `playJukeboxSong`
+    /// (with `Gui.setNowPlaying`) and `stopJukeboxSong`.
+    pub(super) fn jukebox_event(&mut self, event: &LevelEvent, lang: &Lang) {
+        match event.event {
+            JUKEBOX_PLAY => {
+                let Some(song) = u32::try_from(event.data)
+                    .ok()
+                    .and_then(JukeboxSong::from_id)
+                else {
+                    return;
+                };
+                let audio = &mut self.audio;
+                audio.jukebox_serial = audio.jukebox_serial.wrapping_add(1);
+                audio.jukeboxes.insert(event.pos, audio.jukebox_serial);
+                let sound = JukeboxSongSound::new(song, event.pos, audio.jukebox_serial);
+                audio.ticking.play(Box::new(sound));
+                let key = format!("jukebox_song.minecraft.{}", song.to_name());
+                let text = lang.format("record.nowPlaying", &[lang.get_dynamic(&key)]);
+                self.hud.set_now_playing(StyledText::plain(&text));
+            }
+            JUKEBOX_STOP => {
+                self.audio.jukeboxes.remove(&event.pos);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// `SimpleSoundInstance.forJukeboxSong`, played until its jukebox stops.
+struct JukeboxSongSound {
+    sound: TickableSound,
+    pos: [i32; 3],
+    serial: u32,
+}
+
+impl JukeboxSongSound {
+    fn new(song: JukeboxSong, pos: [i32; 3], serial: u32) -> Self {
+        let event = format!("music_disc.{}", song.to_name());
+        let mut sound = TickableSound::new(event, SoundSource::Records);
+        sound.volume = 4.0;
+        sound.position = super::sounds::block_center(pos);
+        Self { sound, pos, serial }
+    }
+}
+
+impl TickableSoundInstance for JukeboxSongSound {
+    type Context = InWorld;
+
+    fn sound(&self) -> &TickableSound {
+        &self.sound
+    }
+
+    fn tick(&mut self, world: &InWorld) {
+        if world.audio.jukeboxes.get(&self.pos) != Some(&self.serial) {
+            self.sound.stop();
+        }
     }
 }
 

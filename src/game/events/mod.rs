@@ -248,6 +248,7 @@ impl InWorld {
             GameEvent::Sound(sound) => self.on_server_sound(&sound),
             GameEvent::LevelEvent(event) => {
                 self.level_event_particles(&event);
+                self.jukebox_event(&event, lang);
                 self.on_level_event(event);
             }
             GameEvent::Explosion(explosion) => {
