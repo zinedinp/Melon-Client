@@ -30,18 +30,22 @@ impl PackedAtlas {
     }
 }
 
-/// `Transparency.TRANSPARENT`: some pixel fully clear.
-pub(super) fn has_holes(image: &RgbaImage) -> bool {
-    image.pixels().any(|p| p.0[3] == 0)
-}
-
 /// The biggest atlas side Melon makes even when the GPU allows more.
 const MAX_SIDE: u32 = 16384;
+
+/// A sprite's size, cutout and pixels: equal ones share one place.
+type Key<'a> = (u32, u32, Option<(u32, u32)>, &'a [u8]);
 
 /// One texture as loaded: its (first) frame, and all frames if animated.
 struct Sprite {
     image: RgbaImage,
     frames: Option<Frames>,
+    /// Its `.mcmeta`'s mipmap strategy and bias.
+    mip: mipmap::Meta,
+    /// An `item/` texture: its clear pixels keep their colour.
+    item: bool,
+    /// A cutout's coverage, once [`mipmap::prepare`]d.
+    cutout: Option<mipmap::Cutout>,
     /// An animation's levels per frame ([`Frames::mipmapped`]), once fitted.
     levels: Vec<Vec<RgbaImage>>,
 }
@@ -63,25 +67,26 @@ pub(super) fn pack_atlas(
         })
         .collect();
     fit(&mut sprites, max_side);
-    // `generateMipLevels`: a cutout sprite's clear pixels take their
-    // neighbours' colour; an animation is mipmapped as its whole strip.
+    // `generateMipLevels`: a sprite's clear pixels filled for its strategy;
+    // an animation is mipmapped as its whole strip.
     let sprites: Vec<Sprite> = parallel_map(sprites, |mut sprite| {
         if let Some(frames) = &sprite.frames {
-            sprite.levels = frames.mipmapped();
+            sprite.levels = frames.mipmapped(sprite.mip, sprite.item);
             sprite.image = sprite.levels[frames.first_index()][0].clone();
-        } else if has_holes(&sprite.image) {
-            mipmap::solidify(&mut sprite.image);
+        } else {
+            sprite.cutout = mipmap::prepare(&mut sprite.image, sprite.mip, sprite.item);
         }
         sprite
     });
 
     let mut unique: Vec<usize> = Vec::new();
     let mut slot_of = vec![0usize; sprites.len()];
-    let mut by_pixels: HashMap<(u32, u32, &[u8]), usize> = HashMap::new();
+    let mut by_pixels: HashMap<Key<'_>, usize> = HashMap::new();
     for (i, sprite) in sprites.iter().enumerate() {
         let key = (
             sprite.image.width(),
             sprite.image.height(),
+            sprite.cutout.map(mipmap::Cutout::bits),
             sprite.image.as_raw().as_slice(),
         );
         let slot = if sprite.frames.is_none() {
@@ -109,7 +114,7 @@ pub(super) fn pack_atlas(
         let sprite = &sprites[i];
         match &sprite.frames {
             Some(frames) => sprite.levels[frames.first_index()][1..].to_vec(),
-            None => mipmap::chain(&sprite.image, has_holes(&sprite.image)),
+            None => mipmap::chain(&sprite.image, sprite.cutout),
         }
     });
 
@@ -165,33 +170,50 @@ fn cell(n: u32) -> u32 {
 
 /// A texture handed in, else its animation's frames, else its PNG.
 fn load(assets_root: &Path, id: &str, image: Option<RgbaImage>) -> Sprite {
-    if let Some(image) = image {
-        return Sprite {
-            image,
-            frames: None,
-            levels: Vec::new(),
-        };
-    }
-    if let Some(frames) = texture_animation::load_frames(assets_root, id) {
-        return Sprite {
-            image: frames.first().clone(),
-            frames: Some(frames),
-            levels: Vec::new(),
-        };
-    }
-    let image = melon_assets::assets::texture_image(assets_root, id).map(|image| {
-        let side = image.width();
-        if image.height() > side {
-            image::imageops::crop_imm(&image, 0, 0, side, side).to_image()
-        } else {
-            image
-        }
-    });
-    Sprite {
-        image: image.unwrap_or_else(melon_assets::assets::missing_texture),
-        frames: None,
+    let item = id
+        .split_once(':')
+        .map_or(id, |(_, path)| path)
+        .starts_with("item/");
+    let sprite = |image, frames, mip| Sprite {
+        image,
+        frames,
+        mip,
+        item,
+        cutout: None,
         levels: Vec::new(),
+    };
+    if let Some(image) = image {
+        return sprite(image, None, mipmap::Meta::default());
     }
+    let found = melon_assets::assets::texture_with_meta(assets_root, id);
+    let meta = found.as_ref().and_then(|(_, meta)| meta.as_ref());
+    let mip = mipmap::Meta::of(meta);
+    let decoded = found
+        .as_ref()
+        .and_then(|(png, _)| melon_assets::assets::decode_png(png));
+    let animation = meta.and_then(|m| m.get("animation"));
+    if let Some(frames) = decoded
+        .as_ref()
+        .zip(animation)
+        .and_then(|(strip, animation)| texture_animation::frames_of(strip, animation))
+    {
+        return sprite(frames.first().clone(), Some(frames), mip);
+    }
+    let image = decoded
+        .or_else(|| melon_assets::assets::texture_image(assets_root, id))
+        .map(|image| {
+            let side = image.width();
+            if image.height() > side {
+                image::imageops::crop_imm(&image, 0, 0, side, side).to_image()
+            } else {
+                image
+            }
+        });
+    sprite(
+        image.unwrap_or_else(melon_assets::assets::missing_texture),
+        None,
+        mip,
+    )
 }
 
 /// Halves the biggest sprites (and their frames) until all of them fit an atlas of `max_side`.
@@ -440,6 +462,9 @@ mod tests {
             .map(|_| Sprite {
                 image: RgbaImage::new(512, 512),
                 frames: None,
+                mip: mipmap::Meta::default(),
+                item: false,
+                cutout: None,
                 levels: Vec::new(),
             })
             .collect();

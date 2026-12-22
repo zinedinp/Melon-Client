@@ -1,7 +1,5 @@
 //! Animated atlas sprites (vanilla `SpriteContents.AnimatedTexture`).
 
-use std::path::Path;
-
 use image::RgbaImage;
 use serde_json::Value;
 
@@ -31,16 +29,13 @@ impl Frames {
     }
 
     /// Every frame's levels 0 to [`mipmap::LEVELS`], cut from the whole
-    /// strip's (`SpriteContents.byMipLevel`): solidified, and with holes
-    /// scaled to the strip's coverage.
+    /// strip's (`SpriteContents.byMipLevel`): filled for the strip's `mip`
+    /// strategy, and a cutout one's scaled to the strip's coverage.
     #[must_use]
-    pub fn mipmapped(&self) -> Vec<Vec<RgbaImage>> {
+    pub(crate) fn mipmapped(&self, mip: mipmap::Meta, item: bool) -> Vec<Vec<RgbaImage>> {
         let mut strip = self.strip.clone();
-        let holes = strip.pixels().any(|p| p.0[3] == 0);
-        if holes {
-            mipmap::solidify(&mut strip);
-        }
-        let chain = mipmap::chain(&strip, holes);
+        let cutout = mipmap::prepare(&mut strip, mip, item);
+        let chain = mipmap::chain(&strip, cutout);
         let (width, height) = self.images[0].dimensions();
         let per_row = (strip.width() / width).max(1);
         (0..self.images.len().wrapping_as::<u32>())
@@ -145,7 +140,8 @@ pub struct SpriteAnimation {
 }
 
 /// The frames of a texture, if it is animated.
-pub(crate) fn load_frames(assets_root: &Path, texture_id: &str) -> Option<Frames> {
+#[cfg(test)]
+fn load_frames(assets_root: &std::path::Path, texture_id: &str) -> Option<Frames> {
     let (png, meta) = melon_assets::assets::texture_with_meta(assets_root, texture_id)?;
     frames_of(
         &melon_assets::assets::decode_png(&png)?,
@@ -362,7 +358,7 @@ mod tests {
             image::Rgba([(y / 16 * 60).wrapping_as::<u8>(), 0, 0, 255])
         });
         let frames = frames_of(&strip, &serde_json::json!({})).expect("four frames");
-        let levels = frames.mipmapped();
+        let levels = frames.mipmapped(mipmap::Meta::default(), false);
         assert_eq!(levels.len(), 4);
         for (i, frame) in levels.iter().enumerate() {
             assert_eq!(frame.len(), 1 + mipmap::LEVELS as usize);
