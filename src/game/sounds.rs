@@ -30,6 +30,8 @@ const GLOBAL_DISTANCE: f64 = 2.0;
 /// A server sound this close to one the client just played itself is the same sound.
 const ECHO_RANGE: f64 = 1.5;
 const ECHO_WINDOW: Duration = Duration::from_millis(750);
+/// `LevelEvent.PARTICLES_AND_SOUND_BREAKING_BLOCK`: a block being mined, heard.
+const BREAKING_BLOCK_SOUND: i32 = 2020;
 
 /// Where the sounds are heard from: vanilla's `ListenerTransform`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -445,6 +447,10 @@ impl InWorld {
     /// `ClientboundLevelEventPacket`: `LevelEventHandler.levelEvent`'s sounds.
     pub(super) fn on_level_event(&mut self, event: LevelEvent) {
         let at = block_center(event.pos);
+        if event.event == BREAKING_BLOCK_SOUND {
+            self.breaking_sound(event.pos);
+            return;
+        }
         let (sound, delayed) = if event.event == BREAK_BLOCK {
             let state = u16::try_from(event.data).unwrap_or(0);
             let Some(sound) = sound_type(state).sound(BlockSound::Break) else {
@@ -473,6 +479,21 @@ impl InWorld {
             return;
         };
         self.play_local(sound, delayed);
+    }
+
+    /// Level event 2020's `ClientLevel.playBreakingSound`: the block's hit
+    /// sound, unseeded, at its middle. One this client just played while
+    /// mining is not heard again.
+    fn breaking_sound(&mut self, pos: [i32; 3]) {
+        let state = self.state_at(pos.into());
+        let at = block_center(pos);
+        let Some(sound) = sound_type(state).sound(BlockSound::Hit) else {
+            return;
+        };
+        if is_air(state) || self.audio.echoes.heard(&sound.event, at) {
+            return;
+        }
+        self.audio.sounds.push(sound.at(at));
     }
 
     /// `ClientLevel.playSound`'s `distanceDelay`: past ten blocks from the

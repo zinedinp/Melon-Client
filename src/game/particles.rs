@@ -69,7 +69,19 @@ fn equipment_item(
     id: i32,
     slot: EquipmentSlot,
 ) -> Option<u16> {
-    use melon_world::inventory::{ARMOR_SLOTS, OFFHAND_SLOT};
+    equipped_stack(entities, inventory, own, id, slot).map(|stack| stack.item.id)
+}
+
+/// The stack in an entity's `slot`, the local player's from the
+/// inventory; `None` when empty.
+pub(super) fn equipped_stack<'a>(
+    entities: &'a Entities,
+    inventory: &'a Inventory,
+    own: i32,
+    id: i32,
+    slot: EquipmentSlot,
+) -> Option<&'a ItemStack> {
+    use melon_world::inventory::ARMOR_SLOTS;
     let stack = if id == own {
         let armor = |i: usize| inventory.slots().get(ARMOR_SLOTS.start + i).map(|s| &**s);
         match slot {
@@ -84,7 +96,7 @@ fn equipment_item(
     } else {
         entities.get(id).map(|e| e.equipment.get(slot))
     }?;
-    (!stack.is_empty()).then_some(stack.item.id)
+    (!stack.is_empty()).then_some(stack)
 }
 
 /// An entity's box for the particles, the local player's included.

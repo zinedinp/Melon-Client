@@ -39,7 +39,7 @@ impl InWorld {
                     self.joined.session.send_custom_payload(&channel, &data);
                 }
                 Action::Command(command) => self.joined.session.send_command(&command),
-                Action::Sound(event) => self.audio.push(melon_audio::SoundInstance::of(event)),
+                Action::Sound(event) => self.audio.push(melon_audio::SoundInstance::for_ui(event)),
             }
         }
     }

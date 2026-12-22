@@ -33,6 +33,8 @@ use tickable::{Emitter, Looping, Pitched};
 
 /// The button click (`SoundEvents.UI_BUTTON_CLICK`).
 const CLICK: &str = "ui.button.click";
+/// `SimpleSoundInstance.forUI(holder)`'s volume.
+const UI_VOLUME: f32 = 0.25;
 /// How often a playing sound looks at its source's volume.
 const VOLUME_POLL: Duration = Duration::from_millis(10);
 /// `SoundEngine.calculatePitch`.
@@ -90,6 +92,13 @@ impl<'a> SoundInstance<'a> {
     pub fn at(mut self, position: [f64; 3]) -> Self {
         self.position = Some(position);
         self
+    }
+
+    /// `SimpleSoundInstance.forUI(holder)`: on the UI source at a quarter
+    /// volume.
+    #[must_use]
+    pub fn for_ui(event: impl Into<Cow<'a, str>>) -> Self {
+        Self::of(event).on(SoundSource::Ui).volume(UI_VOLUME)
     }
 
     /// Picks its variant with `RandomSource.create(seed)`.
@@ -452,9 +461,9 @@ impl AudioEngine {
         &self.stats
     }
 
-    /// Vanilla `AbstractButton.playDownSound` (`SoundEvents.UI_BUTTON_CLICK`).
+    /// `AbstractWidget.playButtonClickSound`: `forUI(UI_BUTTON_CLICK)`.
     pub fn play_click(&self) {
-        self.play(&SoundInstance::of(CLICK));
+        self.play(&SoundInstance::for_ui(CLICK));
     }
 
     /// [`Self::play`], and what the game can ask of it afterwards; `None`

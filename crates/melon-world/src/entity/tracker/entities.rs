@@ -9,6 +9,7 @@ use crate::border::WorldBorder;
 use crate::entity::appearance::AppearanceFlag;
 use crate::entity::tracker::EntityMark;
 use melon_core::bits::Bits;
+use melon_core::util::random::JavaRandom;
 use miraculix::cast::Cast;
 use std::collections::HashSet;
 
@@ -822,6 +823,11 @@ impl Entities {
     #[must_use]
     pub fn get(&self, id: i32) -> Option<&ClientEntity> {
         self.by_id.get(&id)
+    }
+
+    /// `Entity.random` of entity `id`, for what it rolls on the client.
+    pub fn random_of(&mut self, id: i32) -> Option<&mut JavaRandom> {
+        self.by_id.get_mut(&id).map(|entity| &mut entity.random)
     }
 
     /// `melon:movement`'s `Started`: entity `id` began the mod state `state`.

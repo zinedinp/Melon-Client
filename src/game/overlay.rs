@@ -333,7 +333,7 @@ impl InWorld {
                     ));
                 }
             },
-            OverlayAction::Sound(event) => self.audio.push(melon_audio::SoundInstance::of(event)),
+            OverlayAction::Sound(event) => self.audio.push(melon_audio::SoundInstance::for_ui(event)),
             OverlayAction::RenameItem(name) => self.joined.session.send_rename_item(&name),
             OverlayAction::SelectTrade(index) => self.joined.session.send_select_trade(index),
             OverlayAction::SetBeacon { primary, secondary } => {

@@ -204,7 +204,7 @@ fn drown(body: &EntityBox, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
 }
 
 /// The slot whose item broke in a `*_BREAK` event.
-fn broken_slot(event: u8) -> crate::entity::wire::EquipmentSlot {
+pub fn broken_slot(event: u8) -> crate::entity::wire::EquipmentSlot {
     use crate::entity::wire::EquipmentSlot as Slot;
     match event {
         id::MAINHAND_BREAK => Slot::MainHand,

@@ -2,7 +2,7 @@
 
 use melon_core::util::random::JavaRandom;
 use pumpkin_data::data_component_impl::{
-    BlocksAttacksImpl, ConsumableImpl, ConsumeAnimation, FoodImpl, IdOr, KineticWeaponImpl,
+    BlocksAttacksImpl, BreakSoundImpl, ConsumableImpl, ConsumeAnimation, FoodImpl, IdOr, KineticWeaponImpl,
     SoundEvent, SwingAnimationImpl, SwingAnimationType, UseEffectsImpl,
 };
 use pumpkin_data::item_stack::ItemStack;
@@ -291,6 +291,33 @@ pub fn consume_sound(stack: &ItemStack, random: &mut JavaRandom) -> Option<(Stri
         )
     };
     Some((name, volume, pitch))
+}
+
+/// `FoodProperties.onConsume`'s sounds of eating `stack` up: its
+/// consumable sound at `random.triangle(1, 0.4)`, then the burp at 0.5
+/// and `Mth.randomBetween(random, 0.9, 1)`. None for what isn't food.
+pub fn food_sounds(stack: &ItemStack, random: &mut JavaRandom) -> Vec<(String, f32, f32)> {
+    if stack.get_data_component::<FoodImpl>().is_none() {
+        return Vec::new();
+    }
+    let mut sounds = Vec::with_capacity(2);
+    if let Some(sound) = stack
+        .get_data_component::<ConsumableImpl>()
+        .and_then(|consumable| consumable.sound_event.as_ref())
+    {
+        let pitch = 1.0 + 0.4 * (random.next_float() - random.next_float());
+        sounds.push((sound_name(sound), 1.0, pitch));
+    }
+    let pitch = random.next_float() * 0.1 + 0.9;
+    sounds.push(("entity.player.burp".to_owned(), 0.5, pitch));
+    sounds
+}
+
+/// `DataComponents.BREAK_SOUND` of `stack`: what it sounds like breaking.
+#[must_use]
+pub fn break_sound(stack: &ItemStack) -> Option<String> {
+    let sound = stack.get_data_component::<BreakSoundImpl>()?;
+    Some(sound_name(&sound.sound))
 }
 
 /// The same item, so a change to it (fewer, damaged) doesn't restart the use.

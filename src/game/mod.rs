@@ -17,6 +17,7 @@ mod entities;
 pub mod entity_models;
 mod entity_preview;
 mod environment;
+mod event_sounds;
 mod events;
 mod gizmos;
 mod hand_render;

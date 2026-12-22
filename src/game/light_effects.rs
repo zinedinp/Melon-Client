@@ -7,11 +7,14 @@ use rustc_hash::FxHashMap;
 
 use super::InWorld;
 use super::environment::FrameEnvironment;
+use melon_audio::SoundInstance;
+use melon_audio::source::SoundSource;
 use melon_core::math::angle;
 use melon_core::util::random::JavaRandom;
 use melon_settings::options::Config;
 use melon_settings::options::Toggle;
 use melon_world::end_flash::EndFlash;
+use melon_world::entity::appearance::AppearanceFlag;
 use melon_world::entity::kind::EntityKind;
 use melon_world::lightmap::{BLOCK_FACTOR, LightmapParams};
 use melon_world::player::status_effects::{CONDUIT_POWER_ID, DARKNESS_ID, NIGHT_VISION_ID};
@@ -98,6 +101,16 @@ impl Bolt {
         }
     }
 
+    /// `LightningBolt.tick`'s client side at `life == 2`: the thunder's
+    /// and the impact's pitches, drawn from the bolt's random.
+    fn strike_pitches(&mut self) -> Option<(f32, f32)> {
+        (self.life == 2).then(|| {
+            let thunder = 0.8 + self.random.next_float() * 0.2;
+            let impact = 0.5 + self.random.next_float() * 0.2;
+            (thunder, impact)
+        })
+    }
+
     /// `LightningBolt.tick`'s client side: whether it flashes this tick.
     fn tick(&mut self) -> bool {
         self.life -= 1;
@@ -162,15 +175,26 @@ impl InWorld {
         }
         let bolts = &mut state.bolts;
         let mut seen = Vec::new();
+        let mut strikes = Vec::new();
         for entity in self.entities.iter() {
             if entity.kind == EntityKind::LightningBolt {
                 seen.push(entity.id);
-                if bolts.entry(entity.id).or_insert_with(Bolt::new).tick() {
+                let bolt = bolts.entry(entity.id).or_insert_with(Bolt::new);
+                if !entity.appearance.flags.on(AppearanceFlag::Silent)
+                    && let Some(pitches) = bolt.strike_pitches()
+                {
+                    strikes.push((entity.tick_pos().to_array(), pitches));
+                }
+                if bolt.tick() {
                     state.sky_flash = 2;
                 }
             }
         }
         bolts.retain(|id, _| seen.contains(id));
+        for (at, pitches) in strikes {
+            self.strike_sounds(at, pitches);
+        }
+        let state = &mut self.light;
 
         if let Some(flash) = &mut state.end_flash {
             let clock = self
@@ -181,6 +205,24 @@ impl InWorld {
                 .and_then(|clock| self.registries.index_of("minecraft:world_clock", clock))
                 .map_or(0, |id| self.clocks.total_ticks(id));
             flash.tick(clock);
+        }
+    }
+
+    /// `LightningBolt.tick`'s thunder and impact, `playLocalSound` at the bolt.
+    fn strike_sounds(&mut self, at: [f64; 3], (thunder, impact): (f32, f32)) {
+        for (event, volume, pitch) in [
+            ("entity.lightning_bolt.thunder", 10000.0, thunder),
+            ("entity.lightning_bolt.impact", 2.0, impact),
+        ] {
+            let seed = self.randoms.level.next_long();
+            self.audio.push(
+                SoundInstance::of(event)
+                    .on(SoundSource::Weather)
+                    .volume(volume)
+                    .pitch(pitch)
+                    .at(at)
+                    .seeded(seed),
+            );
         }
     }
 

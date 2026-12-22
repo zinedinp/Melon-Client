@@ -360,6 +360,11 @@ impl InWorld {
                 ticks: 0,
                 item: ItemStack::clone(self.inventory.selected_stack()),
             });
+            // `addBreakingBlockEffects(pos, face, true)`: the first hit.
+            let state = self.block_at(pos);
+            self.queue_block_sound(state, BlockSound::Hit, sounds::block_center(pos));
+            let side = melon_world::block::direction::Direction::ALL[usize::from(face.min(5))];
+            self.mining_particles(pos, side);
         }
         self.joined.session.send_player_action_at(
             PlayerAction::StartDestroyBlock,
@@ -415,6 +420,8 @@ impl InWorld {
             .as_ref()
             .map_or(1.0, |t| t.progress);
         self.tutorial_destroy(pos, total.clamp(0.0, 1.0));
+        // Vanilla hears these from the server's level events 2020 and 2019,
+        // which Pumpkin doesn't send; a 2020 echoing one is dropped.
         if hit && !finished {
             let state = self.block_at(pos);
             self.queue_block_sound(state, BlockSound::Hit, sounds::block_center(pos));

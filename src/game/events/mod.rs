@@ -197,6 +197,7 @@ impl InWorld {
             GameEvent::Commands(tree) => self.commands = tree,
             GameEvent::NoRespawnBlock => self.no_respawn_block(lang, font),
             GameEvent::ShowDeathScreen(show) => self.body.hide_death_screen = !show,
+            GameEvent::Feedback(feedback) => self.on_feedback(feedback),
 
             // Scoreboard and player list.
             GameEvent::PlayerInfo(updates) => self.update_player_info(updates),
@@ -214,6 +215,7 @@ impl InWorld {
             GameEvent::Entity(packet) => {
                 if let melon_net::play::game::EntityPacket::Event { id, event } = &packet {
                     self.on_entity_event_particles(*id, *event);
+                    self.on_entity_event_sounds(*id, *event);
                 }
                 self.receive_entity(packet);
                 self.entities
