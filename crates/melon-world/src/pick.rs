@@ -235,14 +235,29 @@ impl BlockHit {
 /// `BlockGetter.clip` with `ClipContext.Block.OUTLINE` and no fluid clip.
 #[must_use]
 pub fn clip_blocks(level: &Level, start: DVec3, end: DVec3) -> Option<BlockHit> {
-    clip_blocks_where(level, start, end, |_| true, false)
+    clip_blocks_where(level, start, end, |_| true, FluidClip::None)
 }
 
 /// `BlockGetter.clip` with `ClipContext.Fluid.ANY`: a fluid's own shape
 /// (`FluidState.getShape`) stops the ray as well as the block's outline.
 #[must_use]
 pub fn clip_blocks_and_fluids(level: &Level, start: DVec3, end: DVec3) -> Option<BlockHit> {
-    clip_blocks_where(level, start, end, |_| true, true)
+    clip_blocks_where(level, start, end, |_| true, FluidClip::Any)
+}
+
+/// `BlockGetter.clip` with `ClipContext.Fluid.SOURCE_ONLY`: only a source
+/// fluid's shape stops the ray, as a bucket or bottle aims.
+#[must_use]
+pub fn clip_blocks_and_sources(level: &Level, start: DVec3, end: DVec3) -> Option<BlockHit> {
+    clip_blocks_where(level, start, end, |_| true, FluidClip::Source)
+}
+
+/// `ClipContext.Fluid`: which fluids stop the ray.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FluidClip {
+    None,
+    Source,
+    Any,
 }
 
 /// `FluidState.getShape`: as high as the fluid, a whole block with the
@@ -286,7 +301,7 @@ pub(crate) fn clip_colliders(level: &Level, start: DVec3, end: DVec3) -> Option<
 
 /// Sight for name tags.
 pub fn clip_blocks_for_nametag(level: &Level, start: DVec3, end: DVec3) -> Option<BlockHit> {
-    clip_blocks_where(level, start, end, occludes_name_tag, false)
+    clip_blocks_where(level, start, end, occludes_name_tag, FluidClip::None)
 }
 
 fn occludes_name_tag(id: u16) -> bool {
@@ -303,7 +318,7 @@ fn clip_blocks_where(
     start: DVec3,
     end: DVec3,
     keep: impl Fn(u16) -> bool,
-    fluids: bool,
+    fluids: FluidClip,
 ) -> Option<BlockHit> {
     let delta = end - start;
     let length = delta.length();
@@ -332,9 +347,18 @@ fn clip_blocks_where(
         let mut best: Option<(f64, BlockHit)> = None;
         let id = level.block_state(cell.x, cell.y, cell.z).unwrap_or(0);
         if keep(id) {
-            let fluid = fluids
-                .then(|| fluid_shape(level, (cell.x, cell.y, cell.z), id))
-                .flatten();
+            let fluid = match fluids {
+                FluidClip::None => None,
+                FluidClip::Source
+                    if !crate::fluid::fluid_of(id)
+                        .is_some_and(crate::fluid::FluidState::is_source) =>
+                {
+                    None
+                }
+                FluidClip::Source | FluidClip::Any => {
+                    fluid_shape(level, (cell.x, cell.y, cell.z), id)
+                }
+            };
             for aabb in outline_shapes(level, (cell.x, cell.y, cell.z)).chain(fluid) {
                 if let Some((hit_t, face, inside)) = clip_aabb(&aabb, start, dir, length)
                     && best.is_none_or(|(best_t, _)| hit_t < best_t)

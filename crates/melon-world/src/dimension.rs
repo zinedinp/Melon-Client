@@ -126,6 +126,7 @@ pub struct Attributes {
     pub has_sky_occluder: Option<bool>,
     pub piglins_zombify: Option<bool>,
     pub fast_lava: Option<bool>,
+    pub water_evaporates: Option<bool>,
 }
 
 /// One dimension type.
@@ -164,6 +165,12 @@ impl DimensionType {
     #[must_use]
     pub fn fast_lava(&self) -> bool {
         self.attributes.fast_lava.unwrap_or(false)
+    }
+
+    /// `EnvironmentAttributes.WATER_EVAPORATES`: a bucket of water fizzles.
+    #[must_use]
+    pub fn water_evaporates(&self) -> bool {
+        self.attributes.water_evaporates.unwrap_or(false)
     }
 
     /// `dimension_type/overworld.json`.
@@ -219,6 +226,7 @@ impl DimensionType {
                 sky_light_level: Some(4.0),
                 piglins_zombify: Some(false),
                 fast_lava: Some(true),
+                water_evaporates: Some(true),
                 ..Attributes::default()
             },
         }
@@ -354,6 +362,9 @@ impl Attributes {
                 .get("minecraft:gameplay/piglins_zombify")
                 .and_then(as_bool),
             fast_lava: json.get("minecraft:gameplay/fast_lava").and_then(as_bool),
+            water_evaporates: json
+                .get("minecraft:gameplay/water_evaporates")
+                .and_then(as_bool),
         }
     }
 }

@@ -778,7 +778,9 @@ pub enum Feedback {
     ArrowHit,
     PufferFishSting,
     /// An elder guardian's curse; `curse` with its sound.
-    ElderGuardian { curse: bool },
+    ElderGuardian {
+        curse: bool,
+    },
 }
 
 /// `ClientboundGameEventPacket`: `None` for an unknown event.
@@ -794,7 +796,7 @@ fn game_event(r: &mut Reader<'_>) -> Result<Option<GameEvent>> {
         GAME_EVENT_PUFFER_FISH_STING => GameEvent::Feedback(Feedback::PufferFishSting),
         // `Mth.floor(value + 0.5) == 1`: with the curse's sound.
         GAME_EVENT_GUARDIAN_ELDER_EFFECT => GameEvent::Feedback(Feedback::ElderGuardian {
-            curse: (value + 0.5).floor() == 1.0,
+            curse: (value + 0.5).floor().saturating_as::<i32>() == 1,
         }),
         GAME_EVENT_START_RAINING => GameEvent::RainLevel(0.0),
         GAME_EVENT_STOP_RAINING => GameEvent::RainLevel(1.0),

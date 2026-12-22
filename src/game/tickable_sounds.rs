@@ -177,6 +177,35 @@ impl TickableSoundInstance for ElytraOnPlayerSound {
     }
 }
 
+/// `EntityBoundSoundInstance` on the local player: it follows the feet
+/// until that `LocalPlayer` is gone.
+pub(super) struct PlayerBoundSound {
+    sound: TickableSound,
+    life: u32,
+}
+
+impl PlayerBoundSound {
+    pub(super) fn new(sound: TickableSound, life: u32) -> Self {
+        Self { sound, life }
+    }
+}
+
+impl TickableSoundInstance for PlayerBoundSound {
+    type Context = InWorld;
+
+    fn sound(&self) -> &TickableSound {
+        &self.sound
+    }
+
+    fn tick(&mut self, world: &InWorld) {
+        if world.audio.life == self.life {
+            self.sound.position = world.player.feet().to_array();
+        } else {
+            self.sound.stop();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

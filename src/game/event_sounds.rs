@@ -6,6 +6,7 @@ use super::particles::equipped_stack;
 use glam::DVec3;
 use melon_audio::SoundInstance;
 use melon_audio::source::SoundSource;
+use melon_core::util::random::JavaRandom;
 use melon_net::play::game::Feedback;
 use melon_world::entity::appearance::AppearanceFlag;
 use melon_world::entity::kind::EntityKind;
@@ -69,7 +70,11 @@ impl InWorld {
         event: u8,
         heard: &Heard,
     ) -> Option<(SoundInstance<'static>, DVec3)> {
-        let mut roll = || self.entities.random_of(id).map_or(0.0, |r| r.next_float());
+        let mut roll = || {
+            self.entities
+                .random_of(id)
+                .map_or(0.0, JavaRandom::next_float)
+        };
         Some(match (event, heard.kind) {
             // `ClientPacketListener.handleEntityEvent`: any entity's totem.
             (TOTEM, _) if !heard.silent => (SoundInstance::of("item.totem.use"), heard.at),
@@ -104,8 +109,8 @@ impl InWorld {
     fn item_break_sound(&mut self, id: i32, event: u8, heard: &Heard) {
         let own = self.joined.session.info.entity_id;
         let slot = broken_slot(event);
-        let Some(sound) = equipped_stack(&self.entities, &self.inventory, own, id, slot)
-            .and_then(break_sound)
+        let Some(sound) =
+            equipped_stack(&self.entities, &self.inventory, own, id, slot).and_then(break_sound)
         else {
             return;
         };
@@ -117,7 +122,7 @@ impl InWorld {
         } else {
             self.entities.random_of(id)
         };
-        let pitch = 0.8 + random.map_or(0.0, |r| r.next_float()) * 0.4;
+        let pitch = 0.8 + random.map_or(0.0, JavaRandom::next_float) * 0.4;
         let sound = SoundInstance::of(sound)
             .on(heard.source)
             .volume(0.8)
@@ -191,15 +196,29 @@ impl InWorld {
             Feedback::ArrowHit => {
                 let eye_y = self.player.tick_eye().y;
                 let at = DVec3::new(feet.x, eye_y, feet.z);
-                ("entity.arrow.hit_player", SoundSource::Players, 0.18, 0.45, at)
+                (
+                    "entity.arrow.hit_player",
+                    SoundSource::Players,
+                    0.18,
+                    0.45,
+                    at,
+                )
             }
-            Feedback::PufferFishSting => {
-                ("entity.puffer_fish.sting", SoundSource::Neutral, 1.0, 1.0, feet)
-            }
+            Feedback::PufferFishSting => (
+                "entity.puffer_fish.sting",
+                SoundSource::Neutral,
+                1.0,
+                1.0,
+                feet,
+            ),
             Feedback::ElderGuardian { curse: false } => return,
-            Feedback::ElderGuardian { curse: true } => {
-                ("entity.elder_guardian.curse", SoundSource::Hostile, 1.0, 1.0, feet)
-            }
+            Feedback::ElderGuardian { curse: true } => (
+                "entity.elder_guardian.curse",
+                SoundSource::Hostile,
+                1.0,
+                1.0,
+                feet,
+            ),
         };
         let seed = self.randoms.thread_safe.next_long();
         self.audio.push(

@@ -2,8 +2,8 @@
 
 use melon_core::util::random::JavaRandom;
 use pumpkin_data::data_component_impl::{
-    BlocksAttacksImpl, BreakSoundImpl, ConsumableImpl, ConsumeAnimation, FoodImpl, IdOr, KineticWeaponImpl,
-    SoundEvent, SwingAnimationImpl, SwingAnimationType, UseEffectsImpl,
+    BlocksAttacksImpl, BreakSoundImpl, ConsumableImpl, ConsumeAnimation, FoodImpl, IdOr,
+    KineticWeaponImpl, SoundEvent, SwingAnimationImpl, SwingAnimationType, UseEffectsImpl,
 };
 use pumpkin_data::item_stack::ItemStack;
 

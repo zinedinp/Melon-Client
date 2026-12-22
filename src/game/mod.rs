@@ -32,6 +32,7 @@ mod flames;
 pub mod held_items;
 mod interaction;
 mod invisibility;
+mod item_sounds;
 pub mod keys;
 mod kinetic;
 mod leads;

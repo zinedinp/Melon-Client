@@ -221,3 +221,57 @@ fn items_act_on_the_blocks_they_change() {
     };
     assert_eq!(use_on(&covered), Reply::Pass);
 }
+
+/// `BlockTransformer`'s shovel and hoe sounds: not from below, air above
+/// (but rooted dirt), and not with a shield's guard up.
+#[test]
+fn shovels_and_hoes_sound_only_where_they_transform() {
+    let sound = |item: &'static Item, block: &Block, edit: fn(&mut Click<'_>)| {
+        let held = stack(item);
+        let mut c = click(state(block, &[]), &held);
+        edit(&mut c);
+        use_on_sound(&c, false)
+    };
+    let shovel = &Item::IRON_SHOVEL;
+    let hoe = &Item::IRON_HOE;
+    assert_eq!(
+        sound(shovel, &Block::GRASS_BLOCK, |_| {}),
+        Some("item.shovel.flatten")
+    );
+    assert_eq!(
+        sound(shovel, &Block::GRASS_BLOCK, |c| c.face = Dir::Down),
+        None
+    );
+    assert_eq!(
+        sound(shovel, &Block::GRASS_BLOCK, |c| c.above_air = false),
+        None
+    );
+    assert_eq!(sound(shovel, &Block::STONE, |_| {}), None);
+    assert_eq!(sound(hoe, &Block::DIRT, |_| {}), Some("item.hoe.till"));
+    assert_eq!(
+        sound(hoe, &Block::COARSE_DIRT, |c| c.face = Dir::Down),
+        None
+    );
+    assert_eq!(
+        sound(hoe, &Block::ROOTED_DIRT, |c| {
+            c.face = Dir::Down;
+            c.above_air = false;
+        }),
+        Some("item.hoe.till")
+    );
+    assert_eq!(sound(hoe, &Block::DIRT, |c| c.player = Player::NONE), None);
+    let shield = stack(&Item::SHIELD);
+    let held = stack(hoe);
+    let guarded = Click {
+        hands: [&held, &shield],
+        ..click(state(&Block::DIRT, &[]), &held)
+    };
+    assert_eq!(use_on_sound(&guarded, false), None);
+    assert_eq!(use_on_sound(&guarded, true), Some("item.hoe.till"));
+    let kelp = state(&Block::KELP, &[("age", "3")]);
+    let shears = stack(&Item::SHEARS);
+    assert_eq!(
+        use_on_sound(&click(kelp, &shears), false),
+        Some("block.growing_plant.crop")
+    );
+}

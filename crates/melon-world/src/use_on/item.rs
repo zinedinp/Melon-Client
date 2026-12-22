@@ -2,6 +2,7 @@
 //! block clicked, as they answer on the client. A block item places
 //! itself instead (`block_placement`).
 
+use pumpkin_data::data_component_impl::BlocksAttacksImpl;
 use pumpkin_data::tag::{self, Taggable};
 
 use super::block::is_water_bottle;
@@ -58,14 +59,7 @@ pub fn use_on(click: &Click<'_>) -> Reply {
         "ender_eye" => clicked == "end_portal_frame" && !click.flag("eye"),
         // `HoneycombItem.useOn`: whatever has a waxed form.
         "honeycomb" => waxed_form(clicked),
-        // `ShearsItem.useOn`: a growing plant's tip stops growing.
-        "shears" => {
-            let tip = matches!(
-                clicked,
-                "kelp" | "weeping_vines" | "twisting_vines" | "cave_vines"
-            );
-            tip && click.number("age").is_some_and(|age| age < 25)
-        }
+        "shears" => shears_crop(click),
         "compass" => clicked == "lodestone",
         "filled_map" => block.has_tag(&tag::Block::MINECRAFT_BANNERS),
         "potion" => {
@@ -77,6 +71,52 @@ pub fn use_on(click: &Click<'_>) -> Reply {
         _ => false,
     };
     Reply::success_or(taken, Reply::Pass)
+}
+
+/// `ShearsItem.useOn`: a growing plant's tip stops growing.
+fn shears_crop(click: &Click<'_>) -> bool {
+    let tip = matches!(
+        click.block().name,
+        "kelp" | "weeping_vines" | "twisting_vines" | "cave_vines"
+    );
+    tip && click.number("age").is_some_and(|age| age < 25)
+}
+
+/// What the held item's `useOn` sounds like on the clicked block, heard by
+/// its user alone: `BlockTransformer.transformBlock`'s shovel path and hoe
+/// till (not from below, nothing but air above), and `ShearsItem.useOn`'s
+/// crop. `secondary_use` is `isSecondaryUseActive`.
+#[must_use]
+pub fn use_on_sound(click: &Click<'_>, secondary_use: bool) -> Option<&'static str> {
+    // `ItemStack.useOn`: nothing in adventure mode.
+    if !click.player.on(Ability::MayBuild) {
+        return None;
+    }
+    let key = click.held().item.registry_key;
+    if key == "shears" {
+        return shears_crop(click).then_some("block.growing_plant.crop");
+    }
+    let shovel = key.ends_with("_shovel");
+    if !shovel && !key.ends_with("_hoe") {
+        return None;
+    }
+    // `playerHasBlockingItemUseIntent`: a shield in the off hand guards.
+    let off = click.hands[1];
+    if click.main_hand && off.get_data_component::<BlocksAttacksImpl>().is_some() && !secondary_use
+    {
+        return None;
+    }
+    let block = click.block();
+    let up = click.face != Dir::Down && click.above_air;
+    if shovel {
+        (up && block.has_tag(&tag::Block::MINECRAFT_TURNS_INTO_DIRT_PATH))
+            .then_some("item.shovel.flatten")
+    } else {
+        let tilled = up
+            && (block.has_tag(&tag::Block::MINECRAFT_TURNS_INTO_FARMLAND)
+                || block.name == "coarse_dirt");
+        (tilled || block.name == "rooted_dirt").then_some("item.hoe.till")
+    }
 }
 
 /// `AxeItem.useOn`: a log or wood stripped, copper scraped or unwaxed.

@@ -24,6 +24,12 @@ impl FluidState {
     pub(crate) fn own_height(self) -> f32 {
         f32::from(self.amount) / 9.0
     }
+
+    /// `FluidState.isSource`: a full fluid that doesn't fall.
+    #[must_use]
+    pub fn is_source(self) -> bool {
+        self.amount == 8 && !self.falling
+    }
 }
 
 /// Packed per block state.

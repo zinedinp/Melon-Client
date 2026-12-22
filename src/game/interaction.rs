@@ -179,6 +179,10 @@ impl InWorld {
     pub(super) fn release_using_item(&mut self) {
         if let Some(using) = self.hands.using.take() {
             self.predict_riptide(&using);
+            // `SpyglassItem.releaseUsing`'s `stopUsing`.
+            if self.hand_stack(using.hand).item.registry_key == "spyglass" {
+                self.play_as_player(SoundInstance::of("item.spyglass.stop_using"));
+            }
             self.ensure_has_sent_carried_item();
             self.joined
                 .session
@@ -712,7 +716,13 @@ impl InWorld {
                 used: placed,
             };
         }
-        match use_on::use_on(&click) {
+        let reply = use_on::use_on(&click);
+        // `BlockTransformer` and `ShearsItem.useOn`: `Level.playSound(player, pos, ..)`.
+        if let Some(sound) = use_on::use_on_sound(&click, self.keys.flags.on(KeyFlag::Sneak)) {
+            let sound = SoundInstance::of(sound).on(SoundSource::Blocks);
+            self.queue_use_sound(sound.at(sounds::block_center(hit.pos)));
+        }
+        match reply {
             // `startUseItem`: `itemUsed` only when the count changed, which
             // the client's `useOn` never does, or with infinite materials.
             use_on::Reply::Taken { swing } => UseOutcome::Done {
@@ -794,7 +804,11 @@ impl InWorld {
             });
             if key == "goat_horn" {
                 // `InstrumentItem.use`: as long as the horn sounds.
+                self.play_instrument(&stack);
                 self.item_cooldowns.add_for(&stack, item_use.duration);
+            } else if key == "spyglass" {
+                // `SpyglassItem.use`: `player.playSound`.
+                self.play_as_player(SoundInstance::of("item.spyglass.use"));
             }
             // `KineticWeapon.makeSound`, heard by the user alone.
             if let Some(sound) = melon_world::player::hands::kinetic_sound(&stack, false) {
@@ -806,9 +820,23 @@ impl InWorld {
                 used: true,
             };
         }
+        if matches!(key, "bucket" | "glass_bottle") {
+            return if self.fill_from_source(key) {
+                UseOutcome::Done {
+                    swing: true,
+                    used: true,
+                }
+            } else {
+                UseOutcome::Pass
+            };
+        }
         // `FireworkRocketItem.use`: a boost while gliding.
         let boosts = key == "firework_rocket" && self.player.gliding();
-        if is_thrown(key) || boosts || at_block && is_placed_from_bucket(key) {
+        let pours = at_block && is_placed_from_bucket(key);
+        if pours {
+            self.pour_bucket_sound(key);
+        }
+        if is_thrown(key) || boosts || pours {
             // `ItemStack.use` of an instant use: `applyAfterUseComponentSideEffects`.
             if let Some(ticks) = use_cooldown_ticks(&stack) {
                 self.item_cooldowns.add_for(&stack, ticks);

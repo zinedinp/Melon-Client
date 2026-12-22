@@ -14,7 +14,7 @@ mod item;
 mod tests;
 
 pub use block::{use_item_on, use_without_item};
-pub use item::use_on;
+pub use item::{use_on, use_on_sound};
 
 use glam::DVec3;
 use melon_core::bits::Bits;

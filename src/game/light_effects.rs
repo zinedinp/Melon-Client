@@ -314,6 +314,21 @@ mod tests {
         assert!((blend.at(0.0) - 1.0).abs() < 1e-5);
     }
 
+    /// `life == 2` only before its first tick: re-flashes restart at 1.
+    #[test]
+    fn a_bolt_thunders_once_on_its_first_tick() {
+        let mut bolt = Bolt::new();
+        let (thunder, impact) = bolt.strike_pitches().unwrap();
+        assert!((0.8..1.0).contains(&thunder) && (0.5..0.7).contains(&impact));
+        let struck = (0..200)
+            .filter(|_| {
+                bolt.tick();
+                bolt.strike_pitches().is_some()
+            })
+            .count();
+        assert_eq!(struck, 0);
+    }
+
     #[test]
     fn a_bolt_flashes_for_its_first_ticks_and_ends() {
         let mut bolt = Bolt::new();

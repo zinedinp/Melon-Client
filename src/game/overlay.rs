@@ -4,6 +4,7 @@ use super::InWorld;
 use crate::game::ModHooks;
 use crate::game::controls::WorldContext;
 use melon_assets::i18n::Lang;
+use melon_audio::SoundInstance;
 use melon_gui::overlay::chat::input::ChatInput;
 use melon_gui::overlay::creative::{CreativeOverlay, has_permissions};
 use melon_gui::overlay::game_mode_switcher::GameModeSwitcher;
@@ -333,7 +334,7 @@ impl InWorld {
                     ));
                 }
             },
-            OverlayAction::Sound(event) => self.audio.push(melon_audio::SoundInstance::for_ui(event)),
+            OverlayAction::Sound(event) => self.audio.push(SoundInstance::for_ui(event)),
             OverlayAction::RenameItem(name) => self.joined.session.send_rename_item(&name),
             OverlayAction::SelectTrade(index) => self.joined.session.send_select_trade(index),
             OverlayAction::SetBeacon { primary, secondary } => {
