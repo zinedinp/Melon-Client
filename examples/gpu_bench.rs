@@ -398,7 +398,7 @@ fn cloud_draw(
         status: melon_world::clouds::CloudStatus::Fancy,
         color: CLOUD_COLOR,
         bottom_y: 192.0,
-        range_chunks: RADIUS.wrapping_as::<u8>(),
+        range_chunks: RADIUS.wrapping_as::<u16>(),
         camera: eye,
         game_time: 1000,
         partial_tick: 0.5,

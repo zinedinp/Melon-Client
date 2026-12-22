@@ -181,7 +181,7 @@ impl VideoOption {
                     .saturating_as::<u32>(),
             ),
             Self::CloudRange => {
-                let (min, max) = options::CLOUD_RANGE_RANGE;
+                let (min, max) = config.cloud_range_range();
                 (
                     u32::from(max - min),
                     u32::from(config.cloud_range.clamp(min, max) - min),
@@ -243,7 +243,7 @@ impl VideoOption {
                 config.gamma = f64::from(step) / f64::from(options::GAMMA_STEPS);
             }
             Self::CloudRange => {
-                config.cloud_range = options::CLOUD_RANGE_RANGE.0 + step.wrapping_as::<u8>();
+                config.cloud_range = config.cloud_range_range().0 + step.wrapping_as::<u16>();
             }
             Self::WeatherRadius => {
                 config.weather_radius = options::WEATHER_RADIUS_RANGE.0 + step.wrapping_as::<u8>();

@@ -177,6 +177,19 @@ fn an_unlocked_render_distance_goes_past_32_in_any_order() {
 }
 
 #[test]
+fn the_unlock_lets_the_clouds_past_128_and_locking_takes_them_back() {
+    let unlocked = Config::parse("cloudRange:200\nmelon.unlockRenderDistance:true\n");
+    assert_eq!(unlocked.cloud_range, 200);
+    let widest = Config::parse("melon.unlockRenderDistance:true\ncloudRange:999\n");
+    assert_eq!(widest.cloud_range, 256);
+    assert_eq!(Config::parse("cloudRange:200\n").cloud_range, 128);
+    let mut locked = unlocked;
+    locked.toggles.flip(Toggle::UnlockRenderDistance);
+    locked.clamp_render_distance();
+    assert_eq!(locked.cloud_range, 128);
+}
+
+#[test]
 fn reads_vanillas_encoding_and_clamps() {
     let config = Config::parse(
         "fov:1.0\nrenderDistance:99\nentityDistanceScaling:0.1\nchatOpacity:7\nchatVisibility:2\nbogus\n",

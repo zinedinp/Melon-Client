@@ -9,7 +9,8 @@ use super::{
     MAX_FPS_RANGE, MENU_BLUR_RANGE, MusicFrequency, MusicToast, NOTIFICATION_TIME_RANGE,
     OutputDepth, PAPER_WHITE_RANGE, ParticleStatus, PresenceSharing, PresentMode,
     RENDER_DISTANCE_RANGE, SIMULATION_DISTANCE_RANGE, SpeakerLayout, ToastSetting, ToneMapping,
-    TutorialStep, UI_BRIGHTNESS_RANGE, UNLOCKED_RENDER_DISTANCE_MAX, WEATHER_RADIUS_RANGE, input,
+    TutorialStep, UI_BRIGHTNESS_RANGE, UNLOCKED_CLOUD_RANGE_MAX, UNLOCKED_RENDER_DISTANCE_MAX,
+    WEATHER_RADIUS_RANGE, input,
 };
 
 /// A JSON list of strings, as `options.txt` keeps the pack lists.
@@ -213,8 +214,9 @@ pub(super) const KEYS: &[OptionKey] = &[
     OptionKey {
         name: "cloudRange",
         read: |c, v| {
-            let (min, max) = CLOUD_RANGE_RANGE;
-            c.cloud_range = clamped(v, min, max).unwrap_or(c.cloud_range);
+            // `Config::parse` clamps it to the vanilla range unless unlocked.
+            let min = CLOUD_RANGE_RANGE.0;
+            c.cloud_range = clamped(v, min, UNLOCKED_CLOUD_RANGE_MAX).unwrap_or(c.cloud_range);
         },
         write: |c| c.cloud_range.to_string(),
     },

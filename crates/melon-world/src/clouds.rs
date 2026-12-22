@@ -140,7 +140,7 @@ pub struct CloudFrame {
     pub status: CloudStatus,
     pub color: [f32; 4],
     pub bottom_y: f32,
-    pub range_chunks: u8,
+    pub range_chunks: u16,
     /// In doubles, so the clouds stay put far out.
     pub camera: glam::DVec3,
     pub game_time: i64,
@@ -160,7 +160,7 @@ pub fn build(texture: &CloudTexture, frame: CloudFrame) -> Vec<WorldVertex> {
 pub struct CloudKey {
     status: CloudStatus,
     bottom_y: u32,
-    range_chunks: u8,
+    range_chunks: u16,
     cell: (i32, i32),
     /// Whether the layer's bottom is at or under the camera, and its top at or over it.
     inside: (bool, bool),

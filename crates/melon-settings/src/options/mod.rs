@@ -126,8 +126,11 @@ pub(crate) const GAMMA_DEFAULT: f64 = 0.5;
 pub const BIOME_BLEND_RANGE: (u8, u8) = (0, 7);
 pub use melon_world::block_tint::BIOME_BLEND_DEFAULT;
 /// `Options.cloudRange` in chunks.
-pub const CLOUD_RANGE_RANGE: (u8, u8) = (2, 128);
-pub(crate) const CLOUD_RANGE_DEFAULT: u8 = 128;
+pub const CLOUD_RANGE_RANGE: (u16, u16) = (2, 128);
+/// The cloud range with [`Toggle::UnlockRenderDistance`]: twice vanilla's,
+/// short of its 4:1 to the render distance, as the mesh grows with its square.
+pub const UNLOCKED_CLOUD_RANGE_MAX: u16 = 256;
+pub(crate) const CLOUD_RANGE_DEFAULT: u16 = 128;
 /// `Options.weatherRadius` in blocks.
 pub const WEATHER_RADIUS_RANGE: (u8, u8) = (3, 10);
 pub(crate) const WEATHER_RADIUS_DEFAULT: u8 = 10;
@@ -161,7 +164,7 @@ pub struct Config {
     /// `Options.renderClouds`.
     pub clouds: CloudStatus,
     /// `Options.cloudRange`, in chunks.
-    pub cloud_range: u8,
+    pub cloud_range: u16,
     /// `Options.weatherRadius`, in blocks.
     pub weather_radius: u8,
     /// Where the render distance's fog begins, in tenths of it; `0` is
@@ -252,10 +255,24 @@ impl Config {
         }
     }
 
-    /// Puts the render distance back into [`Self::render_distance_range`].
+    /// The cloud range's bounds: vanilla's, or past them unlocked.
+    #[must_use]
+    pub fn cloud_range_range(&self) -> (u16, u16) {
+        let (min, max) = CLOUD_RANGE_RANGE;
+        if self.toggles.on(Toggle::UnlockRenderDistance) {
+            (min, UNLOCKED_CLOUD_RANGE_MAX)
+        } else {
+            (min, max)
+        }
+    }
+
+    /// Puts the render distance back into [`Self::render_distance_range`]
+    /// and the cloud range into [`Self::cloud_range_range`].
     pub fn clamp_render_distance(&mut self) {
         let (min, max) = self.render_distance_range();
         self.render_distance = self.render_distance.clamp(min, max);
+        let (min, max) = self.cloud_range_range();
+        self.cloud_range = self.cloud_range.clamp(min, max);
     }
 }
 

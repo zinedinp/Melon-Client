@@ -97,7 +97,7 @@ pub struct FogContext {
     /// The status effects that fog the view or dim it; none are tracked yet.
     pub effects: FogEffects,
     /// `Options.cloudRange`, in chunks.
-    pub cloud_range_chunks: u8,
+    pub cloud_range_chunks: u16,
     /// The rain and thunder levels.
     pub rain_level: f32,
     pub thunder_level: f32,
@@ -110,6 +110,9 @@ pub struct FogContext {
     /// render distance (`None`: vanilla's).
     pub distance_fog: (bool, Option<f32>),
 }
+
+/// `Options.cloudRange`'s most, 128 chunks, in blocks.
+const VANILLA_CLOUD_RANGE: f32 = 2048.0;
 
 /// Where fog the distance fog option took away begins and ends: past
 /// anything drawn, yet finite, so a pack's `(d - start) / (end - start)`
@@ -193,8 +196,11 @@ pub fn setup(atmosphere: &Atmosphere, context: &FogContext) -> FogData {
             fog.environmental_end = (atmosphere.fog_end_distance - 256.0 * context.rain_fog)
                 .max(96.0_f32.min(atmosphere.fog_end_distance));
             fog.sky_end = render_distance.min(atmosphere.sky_fog_end_distance);
-            fog.cloud_end = (f32::from(context.cloud_range_chunks) * 16.0)
-                .min(atmosphere.cloud_fog_end_distance);
+            // Past vanilla's furthest clouds (unlocked) the dimension's cap
+            // widens with the range, or they'd stay fogged out.
+            let clouds = f32::from(context.cloud_range_chunks) * 16.0;
+            let widen = (clouds / VANILLA_CLOUD_RANGE).max(1.0);
+            fog.cloud_end = clouds.min(atmosphere.cloud_fog_end_distance * widen);
             if context.boss_fog {
                 fog.environmental_start = fog.environmental_start.min(10.0);
                 fog.environmental_end = fog.environmental_end.min(96.0);
@@ -477,6 +483,21 @@ mod tests {
             (half.render_distance_start, half.render_distance_end),
             (96.0, 192.0)
         );
+    }
+
+    #[test]
+    fn clouds_past_vanillas_range_are_not_fogged_out() {
+        let air = overworld(6000.0);
+        let at = |chunks| {
+            let context = FogContext {
+                cloud_range_chunks: chunks,
+                ..FogContext::plain(FogType::Atmospheric, 12)
+            };
+            setup(&air, &context).cloud_end
+        };
+        assert_eq!(at(64), 1024.0);
+        assert_eq!(at(128), 2048.0);
+        assert_eq!(at(256), 4096.0);
     }
 
     #[test]
