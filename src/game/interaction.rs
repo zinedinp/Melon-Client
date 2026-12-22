@@ -71,8 +71,6 @@ pub(super) struct DestroyTarget {
     pos: [i32; 3],
     face: u8,
     progress: f32,
-    /// `destroyTicks`: the hit sound plays every fourth.
-    ticks: u32,
     item: ItemStack,
 }
 
@@ -361,7 +359,6 @@ impl InWorld {
                 pos,
                 face,
                 progress: 0.0,
-                ticks: 0,
                 item: ItemStack::clone(self.inventory.selected_stack()),
             });
             // `addBreakingBlockEffects(pos, face, true)`: the first hit.
@@ -406,17 +403,16 @@ impl InWorld {
             return;
         }
         let progress = self.miner().destroy_progress(self.block_at(pos));
-        let (face_changed, finished, hit) = {
+        let (face_changed, finished) = {
             let Some(target) = self.interaction.destroying.as_mut() else {
                 return;
             };
             target.progress += progress;
-            target.ticks += 1;
             let face_changed = target.face != face;
             if face_changed {
                 target.face = face;
             }
-            (face_changed, target.progress >= 1.0, target.ticks % 4 == 0)
+            (face_changed, target.progress >= 1.0)
         };
         let total = self
             .interaction
@@ -424,16 +420,8 @@ impl InWorld {
             .as_ref()
             .map_or(1.0, |t| t.progress);
         self.tutorial_destroy(pos, total.clamp(0.0, 1.0));
-        // Vanilla hears these from the server's level events 2020 and 2019,
-        // which Pumpkin doesn't send; a 2020 echoing one is dropped.
-        if hit && !finished {
-            let state = self.block_at(pos);
-            self.queue_block_sound(state, BlockSound::Hit, sounds::block_center(pos));
-        }
-        if !finished {
-            let side = melon_world::block::direction::Direction::ALL[usize::from(face.min(5))];
-            self.mining_particles(pos, side);
-        }
+        // `continueDestroyBlock` cracks and hits nothing itself: the server's
+        // level events 2019 and 2020 do, for the miner too.
         if finished {
             let sequence = self.next_sequence();
             self.destroy_block(pos);
