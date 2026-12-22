@@ -45,6 +45,11 @@ flags! {
         /// `Options.improvedFog` (26.4): the terrain's fog fades into the
         /// sky behind it, not into the fog's colour.
         ImprovedFog = "improvedFog", on;
+        /// The world's distance fog: the atmosphere's and the render
+        /// distance's, for the game and a shader pack's `fogStart`/`fogEnd`
+        /// (Melon's own option). Water, lava, powder snow, blindness and
+        /// darkness fog stay.
+        Fog = "melon.fog", on;
         /// `Options.improvedTransparency`: kept and set by the presets as
         /// vanilla's is, for the clouds Improved Fog fades into with it
         /// (`CLOUDS_IN_FOG`). Vanilla's order-independent transparency is
@@ -126,6 +131,8 @@ pub(crate) const CLOUD_RANGE_DEFAULT: u8 = 128;
 /// `Options.weatherRadius` in blocks.
 pub const WEATHER_RADIUS_RANGE: (u8, u8) = (3, 10);
 pub(crate) const WEATHER_RADIUS_DEFAULT: u8 = 10;
+/// [`Config::fog_start`]: vanilla's, then 10% to 90% of the render distance.
+pub const FOG_START_RANGE: (u8, u8) = (0, 9);
 /// `Options.menuBackgroundBlurriness`: the box width in pixels, `0` is off.
 pub const MENU_BLUR_RANGE: (u8, u8) = (0, 10);
 pub(crate) const MENU_BLUR_DEFAULT: u8 = 5;
@@ -157,6 +164,9 @@ pub struct Config {
     pub cloud_range: u8,
     /// `Options.weatherRadius`, in blocks.
     pub weather_radius: u8,
+    /// Where the render distance's fog begins, in tenths of it; `0` is
+    /// vanilla's (Melon's own option).
+    pub fog_start: u8,
     /// `Options.screenEffectScale` ("Distortion Effects").
     pub screen_effect_scale: f64,
     /// `Options.fovEffectScale` ("FOV Effects").
@@ -265,6 +275,7 @@ impl Default for Config {
             clouds: CloudStatus::Fancy,
             cloud_range: CLOUD_RANGE_DEFAULT,
             weather_radius: WEATHER_RADIUS_DEFAULT,
+            fog_start: 0,
             screen_effect_scale: 1.0,
             fov_effect_scale: 1.0,
             damage_tilt_strength: 1.0,
@@ -382,5 +393,15 @@ impl Config {
         if let Err(e) = std::fs::write(Self::path(game_dir), self.serialize()) {
             melon_base::warn!("options.txt not written: {e:#}");
         }
+    }
+}
+
+impl Config {
+    /// Where the render distance's fog begins as a share of it, `None`
+    /// for vanilla's ([`Self::fog_start`]).
+    #[must_use]
+    pub fn fog_start_share(&self) -> Option<f32> {
+        let (min, max) = FOG_START_RANGE;
+        (self.fog_start > min).then(|| f32::from(self.fog_start.min(max)) / 10.0)
     }
 }

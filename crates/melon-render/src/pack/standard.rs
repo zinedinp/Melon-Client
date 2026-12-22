@@ -309,6 +309,13 @@ fn surroundings(v: &mut FxHashMap<&'static str, Value>, world: &WorldDraw, model
     );
     v.insert("fogStart", Value::Float(world.fog.environmental_start));
     v.insert("fogEnd", Value::Float(world.fog.environmental_end));
+    // A full-screen pass's `gl_Fog` (the translator's `FOG_UNIFORMS`).
+    v.insert(
+        "_m_fogColor",
+        Value::Vec3([world.fog.color[0], world.fog.color[1], world.fog.color[2]]),
+    );
+    v.insert("_m_fogStart", Value::Float(world.fog.environmental_start));
+    v.insert("_m_fogEnd", Value::Float(world.fog.environmental_end));
     // GL_LINEAR.
     v.insert("fogMode", Value::Int(9729));
     v.insert("nightVision", Value::Float(pack.night_vision));

@@ -4,12 +4,12 @@ use miraculix::cast::Cast;
 
 use super::{
     Arm, AttackIndicator, BIOME_BLEND_RANGE, CLOUD_RANGE_RANGE, ChatVisibility, ChunkBuilder,
-    CloudStatus, Config, ENTITY_DISTANCE_RANGE, Expansion, FOV_RANGE, FromStr, GAIN_RANGE, Gamut,
-    GraphicsPreset, HdrMode, HdrOutput, InactivityFpsLimit, Language, MAX_FPS_RANGE,
-    MENU_BLUR_RANGE, MusicFrequency, MusicToast, NOTIFICATION_TIME_RANGE, OutputDepth,
-    PAPER_WHITE_RANGE, ParticleStatus, PresenceSharing, PresentMode, RENDER_DISTANCE_RANGE,
-    SIMULATION_DISTANCE_RANGE, SpeakerLayout, ToastSetting, ToneMapping, TutorialStep,
-    UI_BRIGHTNESS_RANGE, UNLOCKED_RENDER_DISTANCE_MAX, WEATHER_RADIUS_RANGE, input,
+    CloudStatus, Config, ENTITY_DISTANCE_RANGE, Expansion, FOG_START_RANGE, FOV_RANGE, FromStr,
+    GAIN_RANGE, Gamut, GraphicsPreset, HdrMode, HdrOutput, InactivityFpsLimit, Language,
+    MAX_FPS_RANGE, MENU_BLUR_RANGE, MusicFrequency, MusicToast, NOTIFICATION_TIME_RANGE,
+    OutputDepth, PAPER_WHITE_RANGE, ParticleStatus, PresenceSharing, PresentMode,
+    RENDER_DISTANCE_RANGE, SIMULATION_DISTANCE_RANGE, SpeakerLayout, ToastSetting, ToneMapping,
+    TutorialStep, UI_BRIGHTNESS_RANGE, UNLOCKED_RENDER_DISTANCE_MAX, WEATHER_RADIUS_RANGE, input,
 };
 
 /// A JSON list of strings, as `options.txt` keeps the pack lists.
@@ -495,6 +495,14 @@ pub(super) const KEYS: &[OptionKey] = &[
             }
         },
         write: |c| format!("\"{}\"", c.main_hand.id()),
+    },
+    OptionKey {
+        name: "melon.fogStart",
+        read: |c, v| {
+            let (min, max) = FOG_START_RANGE;
+            c.fog_start = clamped(v, min, max).unwrap_or(c.fog_start);
+        },
+        write: |c| c.fog_start.to_string(),
     },
     OptionKey {
         name: "melon.frustumCulling",

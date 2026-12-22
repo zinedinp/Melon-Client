@@ -537,6 +537,8 @@ fn compile_program(
     let fullscreen = job.kind == Kind::Fullscreen;
     let shadow = job.name.starts_with("shadow");
     let (opaque, late) = phases[at];
+    let fullscreen_vertex = prelude::fullscreen_vertex(v.uses("_m_Fog"));
+    let fullscreen_prelude = prelude::fullscreen_fragment(f.uses("_m_Fog"));
     // A vertex stage's outputs aren't attachments: either list does.
     let emit_for =
         |prelude, attachments| emit_of(prelude, (fullscreen, geometry), attachments, image_formats);
@@ -553,7 +555,7 @@ fn compile_program(
         Ok(words)
     };
     let (vertex, kinds) = if fullscreen {
-        (compile_vertex(prelude::FULLSCREEN_VERTEX)?, Vec::new())
+        (compile_vertex(&fullscreen_vertex)?, Vec::new())
     } else {
         let kinds = geometry
             .kinds
@@ -568,7 +570,7 @@ fn compile_program(
         (Vec::new(), kinds)
     };
     let fragment_prelude = if fullscreen {
-        prelude::FULLSCREEN_FRAGMENT
+        &fullscreen_prelude
     } else {
         geometry.fragment
     };
@@ -645,12 +647,8 @@ fn compile_compute(
     (c, code): (&Shader, &str),
 ) -> anyhow::Result<Program> {
     let link = Link::new(&[c])?;
-    let emit = emit_of(
-        prelude::FULLSCREEN_FRAGMENT,
-        (true, shared.geometry),
-        &[],
-        shared.image_formats,
-    );
+    let prelude = prelude::fullscreen_fragment(c.uses("_m_Fog"));
+    let emit = emit_of(&prelude, (true, shared.geometry), &[], shared.image_formats);
     let words = crate::compile::compile(
         &job.vertex,
         Stage::Compute,

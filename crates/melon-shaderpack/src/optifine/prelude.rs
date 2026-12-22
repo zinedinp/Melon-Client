@@ -60,18 +60,45 @@ pub(crate) fn generic_fragment() -> String {
 
 /// A full-screen pass's vertices (`composite`, `deferred`, `final`):
 /// a quad over `0..1` from `gl_VertexIndex` (two triangles, six indices),
-/// with GL's `glOrtho(0, 1, 0, 1, -1, 1)` as the projection.
-pub(crate) const FULLSCREEN_VERTEX: &str = "\
-void _m_init() {
+/// with GL's `glOrtho(0, 1, 0, 1, -1, 1)` as the projection; `fog` when
+/// it reads `gl_Fog`.
+pub(crate) fn fullscreen_vertex(fog: bool) -> String {
+    format!(
+        "\
+void _m_init() {{
     const vec2 corners[6] = vec2[6](vec2(0, 0), vec2(1, 0), vec2(1, 1), vec2(0, 0), vec2(1, 1), vec2(0, 1));
     vec2 at = corners[gl_VertexIndex % 6];
     _m_Vertex = vec4(at, 0.0, 1.0);
     _m_MultiTexCoord0 = vec4(at, 0.0, 1.0);
     _m_Color = vec4(1.0);
     _m_ProjectionMatrix = mat4(2.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, -1.0, -1.0, 0.0, 1.0);
+{}}}
+void _m_finish() {{}}
+",
+        if fog { FOG } else { "" }
+    )
 }
-void _m_finish() {}
-";
+
+/// The frame's fog as `gl_Fog`, from [`FOG_UNIFORMS`]: a full-screen pass
+/// has no draw to take it from.
+const FOG: &str = "    _m_Fog = _m_FogParameters(vec4(_m_fogColor, 1.0), 0.0, _m_fogStart, _m_fogEnd, 1.0 / max(_m_fogEnd - _m_fogStart, 1e-3));\n";
+
+/// The uniforms a stage reading `gl_Fog` gets, for [`FOG`]: the frame's
+/// `fogColor`, `fogStart`, `fogEnd` under names of Melon's own.
+pub(crate) const FOG_UNIFORMS: [(&str, &str); 3] = [
+    ("vec3", "_m_fogColor"),
+    ("float", "_m_fogStart"),
+    ("float", "_m_fogEnd"),
+];
 
 /// A full-screen pass's fragments: nothing to fill.
 pub(crate) const FULLSCREEN_FRAGMENT: &str = "void _m_init() {}\n";
+
+/// A full-screen pass's fragments reading `gl_Fog`.
+pub(crate) fn fullscreen_fragment(fog: bool) -> String {
+    if fog {
+        format!("void _m_init() {{\n{FOG}}}\n")
+    } else {
+        FULLSCREEN_FRAGMENT.to_owned()
+    }
+}

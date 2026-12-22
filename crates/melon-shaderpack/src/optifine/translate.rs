@@ -325,6 +325,19 @@ impl Shader {
                 shader.implicit.push(implicit);
             }
         }
+        // `gl_Fog` outside a draw comes from these ([`prelude::fullscreen_fragment`]).
+        if shader.uses("_m_Fog") {
+            for (ty, name) in super::prelude::FOG_UNIFORMS {
+                if !shader.uniforms.iter().any(|u| u.name == name) {
+                    shader.uniforms.push(Uniform {
+                        ty: ty.to_owned(),
+                        name: name.to_owned(),
+                        array: None,
+                        default: None,
+                    });
+                }
+            }
+        }
         Ok(shader)
     }
 
@@ -1581,6 +1594,35 @@ void main() { gl_FragColor = entityColor * float(blockEntityId + currentRendered
         assert!(
             cs.contains("layout(set = 0, binding = 1, r8ui) uniform readonly uimage3D voxel_img;")
         );
+    }
+
+    /// A full-screen pass reading `gl_Fog` gets the frame's fog to fill it
+    /// with, and compiles.
+    #[test]
+    fn a_full_screen_pass_reads_the_frames_fog() {
+        let f = Shader::analyze(
+            Stage::Fragment,
+            "void main() { gl_FragData[0] = vec4(gl_Fog.color.rgb, gl_Fog.end); }\n",
+            Some("120"),
+        )
+        .unwrap();
+        let names: Vec<&str> = f.uniforms.iter().map(|u| u.name.as_str()).collect();
+        assert_eq!(names, ["_m_fogColor", "_m_fogStart", "_m_fogEnd"]);
+        let interface = Interface::build([&f]).unwrap();
+        let link = Link::new(&[&f]).unwrap();
+        let prelude = super::super::prelude::fullscreen_fragment(true);
+        let emit = Emit {
+            prelude: &prelude,
+            alpha_test: None,
+            sampler_set: 0,
+            uniform_set: 1,
+            texture: None,
+            attachments: None,
+            alpha_constant: false,
+            image_formats: &[],
+        };
+        let fs = f.emit(&interface, &link, &emit).unwrap();
+        crate::compile::compile("fog.fsh", Stage::Fragment, &fs).unwrap();
     }
 
     /// GLSL 4.00 compatibility code naming its atlas `texture` still calls

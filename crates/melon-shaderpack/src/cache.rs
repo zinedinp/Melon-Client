@@ -19,7 +19,7 @@ use crate::options::Values;
 use crate::source::PackSource;
 
 /// Bumped whenever the translation's output changes.
-pub(crate) const TRANSLATOR_VERSION: u32 = 5;
+pub(crate) const TRANSLATOR_VERSION: u32 = 6;
 
 /// The cached variants kept per pack.
 pub(crate) const KEEP: usize = 8;
@@ -55,7 +55,8 @@ pub fn variant_key(values: &Values, geometry: &crate::load::Geometry<'_>) -> Str
     hasher.update(crate::MC_VERSION.to_le_bytes());
     hasher.update(crate::optifine::prelude::generic_vertex().as_bytes());
     hasher.update(crate::optifine::prelude::generic_fragment().as_bytes());
-    hasher.update(crate::optifine::prelude::FULLSCREEN_VERTEX.as_bytes());
+    hasher.update(crate::optifine::prelude::fullscreen_vertex(true).as_bytes());
+    hasher.update(crate::optifine::prelude::fullscreen_fragment(true).as_bytes());
     let mut sorted: Vec<_> = values.iter().collect();
     sorted.sort();
     for (name, value) in sorted {

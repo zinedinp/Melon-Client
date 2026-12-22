@@ -118,6 +118,10 @@ impl InWorld {
             thunder_level: self.weather.thunder,
             rain_fog: self.fog.rain_fog,
             boss_fog: self.hud.bosses.creates_world_fog(),
+            distance_fog: (
+                config.toggles.on(melon_settings::options::Toggle::Fog),
+                config.fog_start_share(),
+            ),
         };
         let fog = fog::setup(&atmosphere, &context);
         FrameEnvironment {

@@ -105,7 +105,16 @@ pub struct FogContext {
     pub rain_fog: f32,
     /// `BossHealthOverlay.shouldCreateWorldFog`.
     pub boss_fog: bool,
+    /// The distance fog option: the atmosphere's and the render distance's
+    /// fog drawn at all, and where the latter begins as a share of the
+    /// render distance (`None`: vanilla's).
+    pub distance_fog: (bool, Option<f32>),
 }
+
+/// Where fog the distance fog option took away begins and ends: past
+/// anything drawn, yet finite, so a pack's `(d - start) / (end - start)`
+/// stays a number.
+const NO_FOG: (f32, f32) = (1_048_576.0, 2_097_152.0);
 
 /// `BlindnessFogEnvironment`, `DarknessFogEnvironment` and night vision.
 #[derive(Clone, Copy, Debug, Default)]
@@ -138,6 +147,7 @@ impl FogContext {
             thunder_level: 0.0,
             rain_fog: 0.0,
             boss_fog: false,
+            distance_fog: (true, None),
         }
     }
 }
@@ -197,6 +207,19 @@ pub fn setup(atmosphere: &Atmosphere, context: &FogContext) -> FogData {
     let span = (render_distance / 10.0).clamp(4.0, 64.0);
     fog.render_distance_start = render_distance - span;
     fog.render_distance_end = render_distance;
+    match context.distance_fog {
+        (false, _) => {
+            if context.fog_type == FogType::Atmospheric
+                && effects.blindness.is_none()
+                && effects.darkness.is_none()
+            {
+                (fog.environmental_start, fog.environmental_end) = NO_FOG;
+            }
+            (fog.render_distance_start, fog.render_distance_end) = NO_FOG;
+        }
+        (true, Some(share)) => fog.render_distance_start = render_distance * share,
+        (true, None) => {}
+    }
     fog
 }
 
@@ -431,6 +454,29 @@ mod tests {
         assert_eq!(fog.amount(10.0, 0.0), 0.0);
         assert!((fog.amount(53.0, 0.0) - 0.5).abs() < 1e-6);
         assert_eq!(fog.amount(96.0, 0.0), 1.0);
+    }
+
+    #[test]
+    fn the_fog_option_clears_the_distance_but_not_the_water() {
+        let air = overworld(6000.0);
+        let off = |fog_type| FogContext {
+            distance_fog: (false, None),
+            ..FogContext::plain(fog_type, 12)
+        };
+        let clear = setup(&air, &off(FogType::Atmospheric));
+        assert_eq!(clear.amount(500.0, 500.0), 0.0);
+        let water = setup(&air, &off(FogType::Water));
+        assert_eq!(water.environmental_end, 24.0);
+        assert_eq!(water.amount(150.0, 150.0), 1.0);
+        let half = FogContext {
+            distance_fog: (true, Some(0.5)),
+            ..FogContext::plain(FogType::Atmospheric, 12)
+        };
+        let half = setup(&air, &half);
+        assert_eq!(
+            (half.render_distance_start, half.render_distance_end),
+            (96.0, 192.0)
+        );
     }
 
     #[test]

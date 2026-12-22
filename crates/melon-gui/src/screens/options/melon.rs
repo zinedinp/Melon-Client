@@ -1,11 +1,12 @@
 //! Melon's own settings, the ones vanilla has no screen for.
 
 use crate::screen::{ConfigChange, ScreenAction, ScreenContext};
-use crate::screens::options::{on_off_label, value_label};
+use crate::screens::options::{on_off_label, percent_label, value_label};
 use crate::widgets::options_list::{OptionEntry, OptionsSubScreen, Section};
 use melon_assets::i18n::Lang;
 use melon_core::cycle::Cycle;
-use melon_settings::options::{Config, Toggle};
+use melon_settings::options::{Config, FOG_START_RANGE, Toggle};
+use miraculix::cast::Cast;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MelonOption {
@@ -18,6 +19,10 @@ pub(crate) enum MelonOption {
     Toasts,
     ChatSigning,
     UnlockRenderDistance,
+    /// The distance fog on or off.
+    Fog,
+    /// Where the render distance's fog begins.
+    FogStart,
 }
 
 static SECTIONS: [Section<MelonOption>; 5] = [
@@ -32,7 +37,11 @@ static SECTIONS: [Section<MelonOption>; 5] = [
     },
     Section {
         header: Some("melon.options.video.header"),
-        options: &[MelonOption::UnlockRenderDistance],
+        options: &[
+            MelonOption::UnlockRenderDistance,
+            MelonOption::Fog,
+            MelonOption::FogStart,
+        ],
     },
     Section {
         header: Some("melon.options.audio.header"),
@@ -55,13 +64,32 @@ impl OptionEntry for MelonOption {
             Self::SpeakerLayout => config.speaker_layout = config.speaker_layout.next(),
             Self::Toasts => config.toasts = config.toasts.next(),
             Self::ChatSigning => config.toggles.flip(Toggle::ChatSigning),
+            Self::Fog => config.toggles.flip(Toggle::Fog),
             Self::UnlockRenderDistance => {
                 config.toggles.flip(Toggle::UnlockRenderDistance);
                 config.clamp_render_distance();
             }
             #[cfg(feature = "hdr")]
             Self::Hdr => {}
-            Self::ShaderPacks => {}
+            Self::ShaderPacks | Self::FogStart => {}
+        })
+    }
+
+    fn slider(self, config: &Config) -> Option<(u32, u32)> {
+        let (min, max) = FOG_START_RANGE;
+        (self == Self::FogStart).then(|| {
+            (
+                u32::from(max - min),
+                u32::from(config.fog_start.clamp(min, max) - min),
+            )
+        })
+    }
+
+    fn set_step(self, step: u32) -> ConfigChange {
+        Box::new(move |config| {
+            if self == Self::FogStart {
+                config.fog_start = FOG_START_RANGE.0 + step.wrapping_as::<u8>();
+            }
         })
     }
 
@@ -108,6 +136,8 @@ impl OptionEntry for MelonOption {
                 "melon.options.unlockRenderDistance",
                 config.toggles.on(Toggle::UnlockRenderDistance),
             ),
+            Self::Fog => on_off_label(lang, "melon.options.fog", config.toggles.on(Toggle::Fog)),
+            Self::FogStart => fog_start_label(lang, config),
         }
     }
 
@@ -119,9 +149,20 @@ impl OptionEntry for MelonOption {
             Self::ChatSigning => Some("melon.options.chatSigning.tooltip"),
             Self::UnlockRenderDistance => Some("melon.options.unlockRenderDistance.tooltip"),
             Self::ShaderPacks => Some("melon.shaderPacks.tooltip"),
+            Self::Fog => Some("melon.options.fog.tooltip"),
+            Self::FogStart => Some("melon.options.fogStart.tooltip"),
             #[cfg(feature = "hdr")]
             Self::Hdr => Some("melon.options.hdr.tooltip"),
         }
+    }
+}
+
+/// "Fog Start: 50%", or vanilla's.
+fn fog_start_label(lang: &Lang, config: &Config) -> String {
+    const CAPTION: &str = "melon.options.fogStart";
+    match config.fog_start_share() {
+        Some(share) => percent_label(lang, CAPTION, f64::from(share)),
+        None => value_label(lang, CAPTION, lang.get("melon.options.fogStart.vanilla")),
     }
 }
 

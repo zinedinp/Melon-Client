@@ -50,6 +50,7 @@ fn reads_back_what_it_writes() {
         clouds: CloudStatus::Fast,
         cloud_range: 32,
         weather_radius: 5,
+        fog_start: 4,
         screen_effect_scale: 0.5,
         fov_effect_scale: 0.25,
         damage_tilt_strength: 0.5,
