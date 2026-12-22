@@ -27,7 +27,13 @@ pub struct ClientClocks {
     last_game_time: i64,
     /// `ClientLevelData.gameTime`.
     game_time: i64,
+    /// Overworld ticks the drawn day runs ahead of the clock after the server
+    /// set it back a little; worked off at half speed so the sun never steps back.
+    lead: f64,
 }
+
+/// Largest backwards correction, in seconds of day, eased instead of snapped.
+const EASED_SECONDS: f64 = 1.0;
 
 /// `ClientClockManager.ClientClockInstance`.
 #[derive(Clone, Copy, Debug)]
@@ -55,6 +61,7 @@ impl Default for ClientClocks {
             clocks,
             last_game_time: 0,
             game_time: 0,
+            lead: 0.0,
         }
     }
 }
@@ -64,10 +71,12 @@ impl ClientClocks {
     pub fn tick(&mut self) {
         self.game_time += 1;
         self.advance_to(self.game_time);
+        self.lead = self.lead_at(1.0);
     }
 
     /// `ClientPacketListener.handleSetTime`.
     pub fn handle_updates(&mut self, game_time: i64, updates: &[ClockUpdate]) {
+        let shown = self.overworld_time(0.0);
         self.game_time = game_time;
         self.advance_to(game_time);
         for update in updates {
@@ -76,6 +85,19 @@ impl ClientClocks {
             clock.partial_tick = update.partial_tick;
             clock.rate = update.rate;
         }
+        let rate = f64::from(self.overworld().rate);
+        let behind = shown - self.overworld_time_raw(0.0);
+        self.lead = if behind > 0.0 && rate > 0.0 && behind <= EASED_SECONDS * 20.0 * rate {
+            behind
+        } else {
+            0.0
+        };
+    }
+
+    /// What's left of `lead` `partial` ticks on.
+    fn lead_at(&self, partial: f32) -> f64 {
+        let rate = f64::from(self.overworld().rate);
+        (self.lead - 0.5 * rate * f64::from(partial.clamp(0.0, 1.0))).max(0.0)
     }
 
     fn advance_to(&mut self, game_time: i64) {
@@ -98,8 +120,13 @@ impl ClientClocks {
         self.clocks.get(&0).copied().unwrap_or_default()
     }
 
-    /// Fractional overworld ticks for this frame.
+    /// Fractional overworld ticks for this frame, as drawn.
     pub(crate) fn overworld_time(&self, partial: f32) -> f64 {
+        self.overworld_time_raw(partial) + self.lead_at(partial)
+    }
+
+    /// Fractional overworld ticks of the clock itself.
+    fn overworld_time_raw(&self, partial: f32) -> f64 {
         let clock = self.overworld();
         clock.total_ticks.nearest_as::<f64>()
             + f64::from(clock.partial_tick)
@@ -526,6 +553,36 @@ mod tests {
             clocks.tick();
         }
         assert_eq!(clocks.overworld().total_ticks, 18000);
+    }
+
+    #[test]
+    fn a_small_step_back_eases_and_a_big_one_snaps() {
+        let set = |clocks: &mut ClientClocks, total_ticks| {
+            let game_time = clocks.game_time();
+            clocks.handle_updates(
+                game_time,
+                &[ClockUpdate {
+                    id: 0,
+                    total_ticks,
+                    partial_tick: 0.0,
+                    rate: 1.0,
+                }],
+            );
+        };
+        let mut clocks = ClientClocks::default();
+        set(&mut clocks, 6000);
+        set(&mut clocks, 5996);
+        assert!((clocks.overworld_time(0.0) - 6000.0).abs() < 1e-9);
+        let mut last = clocks.overworld_time(0.0);
+        for _ in 0..10 {
+            clocks.tick();
+            let now = clocks.overworld_time(0.0);
+            assert!(now >= last);
+            last = now;
+        }
+        assert!((last - 6006.0).abs() < 1e-9);
+        set(&mut clocks, 1000);
+        assert!((clocks.overworld_time(0.0) - 1000.0).abs() < 1e-9);
     }
 
     #[test]

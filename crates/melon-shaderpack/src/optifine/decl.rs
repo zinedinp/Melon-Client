@@ -105,7 +105,7 @@ fn is_function(tokens: &[Token]) -> bool {
 }
 
 /// The words that qualify a declaration.
-const QUALIFIERS: [&str; 17] = [
+const QUALIFIERS: [&str; 22] = [
     "uniform",
     "attribute",
     "varying",
@@ -123,6 +123,12 @@ const QUALIFIERS: [&str; 17] = [
     "lowp",
     "buffer",
     "shared",
+    // An image's memory qualifiers.
+    "writeonly",
+    "readonly",
+    "coherent",
+    "volatile",
+    "restrict",
 ];
 
 /// One declared name.

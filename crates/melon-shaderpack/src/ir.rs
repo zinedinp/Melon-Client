@@ -19,6 +19,42 @@ pub enum Kind {
     Geometry,
     /// One full-screen quad (begin, prepare, deferred, composite, final).
     Fullscreen,
+    /// A compute shader of a full-screen pass (`shadowcomp.csh`,
+    /// `composite_a.csh`), run before the pass draws.
+    Compute,
+}
+
+/// How many work groups a compute program runs (Iris's `workGroups` and
+/// `workGroupsRender`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum WorkGroups {
+    /// `const ivec3 workGroups`.
+    Fixed([u32; 3]),
+    /// `const vec2 workGroupsRender`: a share of the screen, in groups of
+    /// the shader's local size (x, y); Iris's default is the whole screen.
+    Render { share: [f32; 2], local: [u32; 2] },
+}
+
+impl WorkGroups {
+    /// The groups on a screen of `width` × `height`.
+    #[must_use]
+    pub fn count(self, (width, height): (u32, u32)) -> [u32; 3] {
+        use miraculix::cast::Cast;
+        match self {
+            Self::Fixed(groups) => groups,
+            Self::Render { share, local } => {
+                let axis = |screen: u32, share: f32, local: u32| {
+                    let pixels = (screen.nearest_as::<f32>() * share).ceil();
+                    pixels.saturating_as::<u32>().div_ceil(local.max(1))
+                };
+                [
+                    axis(width, share[0], local[0]),
+                    axis(height, share[1], local[1]),
+                    1,
+                ]
+            }
+        }
+    }
 }
 
 /// One compiled program.
@@ -26,7 +62,7 @@ pub enum Kind {
 pub struct Program {
     /// The pack's name for it (`composite2`, `gbuffers_textured`).
     pub name: String,
-    /// The files it came from.
+    /// The files it came from (a compute program's in `vertex_file`).
     pub vertex_file: String,
     pub fragment_file: String,
     pub kind: Kind,
@@ -38,7 +74,10 @@ pub struct Program {
     pub uniforms: bool,
     /// The buffers mipmapped before it runs.
     pub mipmaps: Vec<u32>,
-    /// A full-screen program's vertex stage.
+    /// A compute program's groups.
+    #[serde(default)]
+    pub work_groups: Option<WorkGroups>,
+    /// A full-screen program's vertex stage; a compute program's stage.
     #[serde(skip)]
     pub vertex: Vec<u32>,
     /// A gbuffers or shadow program's, per kind of draw
@@ -120,7 +159,8 @@ pub struct CustomUniform {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CustomTexture {
     /// `gbuffers`, `shadow`, `begin`, `prepare`, `deferred`, `composite`
-    /// (with `final`) or `shadowcomp`; `None`: `noisetex` everywhere.
+    /// (with `final`) or `shadowcomp`; `None`: every program's
+    /// (`texture.noise`, `customTexture.*`).
     pub stage: Option<String>,
     /// The sampler it stands for (`colortex6`, `noisetex`).
     pub sampler: String,
@@ -353,6 +393,92 @@ pub enum Clouds {
     Fancy,
 }
 
+/// An image of the pack's (Iris's `image.<name>=<sampler> <format>
+/// <internalFormat> <pixelType> <clear> <relative> <size>`): written and
+/// read as `name` (`image3D`), sampled as `sampler`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CustomImage {
+    pub name: String,
+    /// `None` for `none`: not sampled.
+    pub sampler: Option<String>,
+    /// The internal format, as GL names it (`rgba16f`, `r8ui`).
+    pub format: String,
+    /// Cleared to zero as each frame starts.
+    pub clear: bool,
+    pub size: ImageSize,
+}
+
+/// A [`CustomImage`]'s size.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum ImageSize {
+    /// Texels across, down and deep (`None`: a 2D image).
+    Fixed {
+        width: u32,
+        height: u32,
+        depth: Option<u32>,
+    },
+    /// A share of the screen's size.
+    Screen([f32; 2]),
+}
+
+impl CustomImage {
+    /// `image.<name>`'s `value`; `None` where it isn't one.
+    #[must_use]
+    pub fn parse(name: &str, value: &str) -> Option<Self> {
+        let words: Vec<&str> = value.split_whitespace().collect();
+        let [
+            sampler,
+            _format,
+            internal,
+            _pixel_type,
+            clear,
+            relative,
+            size @ ..,
+        ] = &words[..]
+        else {
+            return None;
+        };
+        let flag = |text: &str| text.eq_ignore_ascii_case("true");
+        let size = if flag(relative) {
+            let [x, y] = size else {
+                return None;
+            };
+            ImageSize::Screen([x.parse().ok()?, y.parse().ok()?])
+        } else {
+            let sides: Vec<u32> = size
+                .iter()
+                .map(|t| t.parse().ok().filter(|&n| n > 0))
+                .collect::<Option<_>>()?;
+            match sides[..] {
+                [width, height] => ImageSize::Fixed {
+                    width,
+                    height,
+                    depth: None,
+                },
+                [width, height, depth] => ImageSize::Fixed {
+                    width,
+                    height,
+                    depth: Some(depth),
+                },
+                _ => return None,
+            }
+        };
+        Some(Self {
+            name: name.to_owned(),
+            sampler: (!sampler.eq_ignore_ascii_case("none")).then(|| (*sampler).to_owned()),
+            format: internal.to_ascii_lowercase(),
+            clear: flag(clear),
+            size,
+        })
+    }
+
+    /// Whether it has three sides.
+    #[must_use]
+    pub fn is_3d(&self) -> bool {
+        matches!(self.size, ImageSize::Fixed { depth: Some(_), .. })
+    }
+}
+
 /// A compiled pack.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CompiledPack {
@@ -377,6 +503,9 @@ pub struct CompiledPack {
     /// of the shadow pass's attachments.
     pub shadow_targets: Vec<u32>,
     pub textures: Vec<CustomTexture>,
+    /// `image.*`: the pack's images.
+    #[serde(default)]
+    pub images: Vec<CustomImage>,
 }
 
 impl CompiledPack {
@@ -525,6 +654,23 @@ mod tests {
         list.iter()
             .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
             .collect()
+    }
+
+    #[test]
+    fn images_read_as_iris_writes_them() {
+        let voxels = CustomImage::parse(
+            "voxel_img",
+            "voxelSampler red_integer r8ui unsigned_int true false 192 96 192",
+        )
+        .unwrap();
+        assert_eq!(voxels.sampler.as_deref(), Some("voxelSampler"));
+        assert_eq!((voxels.format.as_str(), voxels.clear), ("r8ui", true));
+        assert!(voxels.is_3d());
+        let screen =
+            CustomImage::parse("half", "none RGBA RGBA16F HALF_FLOAT false true 0.5 0.5").unwrap();
+        assert_eq!(screen.sampler, None);
+        assert_eq!(screen.size, ImageSize::Screen([0.5, 0.5]));
+        assert!(CustomImage::parse("bad", "s rgba rgba8 ubyte false false 4").is_none());
     }
 
     #[test]

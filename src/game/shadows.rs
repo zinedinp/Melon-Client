@@ -96,6 +96,7 @@ impl ShadowMeshes {
         }
         if let Some(mesh) = shadow.mesh {
             out.push(EntityDraw {
+                item: "",
                 pack: melon_render::PackId::None,
                 scroll: None,
                 alpha: 1.0,

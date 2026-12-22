@@ -47,18 +47,18 @@ exr = "1.74.3"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 libloading = "0.9.1"
 # The safe Vulkan call layer: devices, frame rings, swapchains, mapped rings.
-majestix-vk = "^0.10.0"
+majestix-vk = "^0.10.2"
 # What the majestix backends share: neutral descriptions, the backend traits.
-majestix-core = "^0.5.2"
+majestix-core = "^0.5.4"
 # The safe OpenGL 3.3+ / GLES 3.0+ call layer.
-majestix-gl = "^0.5.4"
+majestix-gl = "^0.5.6"
 # GL contexts on the window (WGL, GLX, EGL, CGL).
 glutin = "0.32.3"
 miraculix = "^0.8.4"
 # Controllers (SDL3, built in), keyboards, mice and touch by device, and who plays with which.
 automatix = { version = "^0.2.0", features = ["controller", "keyboard", "touch", "winit"] }
 # The GPU's vendor and architecture from its PCI ids, for vendor paths at run time.
-numerobis = { version = "^0.10.2", default-features = false, features = ["vulkan"] }
+numerobis = { version = "^0.10.3", default-features = false, features = ["vulkan"] }
 open = "5.4.5"
 png = "0.18.1"
 pumpkin = { package = "pumpkin-core", git = "https://github.com/zinedinp/Pumpkin", branch = "mod-zip" }

@@ -59,6 +59,7 @@ impl BeamMeshes {
         }
         let origin = from.floor().as_ivec3();
         out.push(EntityDraw {
+            item: "",
             pack: melon_render::PackId::None,
             scroll: None,
             mesh: mesh.expect("just uploaded"),

@@ -104,6 +104,7 @@ impl InWorld {
         self.sky.cloud_mesh.map(|mesh| CloudDraw {
             color: cloud_frame.color,
             draw: EntityDraw {
+                item: "",
                 pack: melon_render::PackId::None,
                 scroll: None,
                 alpha: 1.0,

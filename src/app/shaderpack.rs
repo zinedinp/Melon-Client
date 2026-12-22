@@ -71,7 +71,7 @@ impl ShaderPacks {
         &mut self,
         name: &str,
         folder: &Path,
-        aperture: bool,
+        (aperture, features): (bool, &'static [&'static str]),
         cache: PathBuf,
     ) -> Arc<Progress> {
         let progress = Arc::new(Progress::default());
@@ -82,7 +82,12 @@ impl ShaderPacks {
         let spawned = std::thread::Builder::new()
             .name("shaderpack".into())
             .spawn(move || {
-                let _ = send.send(load(&path, &values_file, (aperture, &cache), &worker));
+                let _ = send.send(load(
+                    &path,
+                    &values_file,
+                    (aperture, features, &cache),
+                    &worker,
+                ));
             });
         if let Err(e) = spawned {
             progress.finish(Err(format!("no worker thread: {e}")));
@@ -174,15 +179,16 @@ impl ShaderPacks {
 }
 
 /// Reads, translates and compiles the pack at `path` under the values in
-/// `values_file`, or takes it from the cache.
+/// `values_file` with the device's Iris `features`, or takes it from the
+/// cache.
 fn load(
     path: &Path,
     values_file: &Path,
-    (aperture, root): (bool, &Path),
+    (aperture, features, root): (bool, &'static [&'static str], &Path),
     progress: &Progress,
 ) -> anyhow::Result<CompiledPack> {
     progress.set("Reading the pack");
-    let pack = ShaderPack::open(path)?;
+    let mut pack = ShaderPack::open(path)?;
     match format_of(&pack.source) {
         Some(Format::OptiFine) => {}
         Some(Format::Aperture) if !aperture => {
@@ -192,7 +198,10 @@ fn load(
         None => anyhow::bail!("no shader programs found"),
     }
     let values = std::fs::read_to_string(values_file).map_or_default(|t| read_values(&t));
-    let geometry = melon_render::pack_geometry();
+    let geometry = melon_shaderpack::load::Geometry {
+        features,
+        ..melon_render::pack_geometry()
+    };
     let (hash, key) = (
         cache::pack_hash(&pack.source),
         cache::variant_key(&values, &geometry),
@@ -201,7 +210,7 @@ fn load(
         progress.set("From the cache");
         return Ok(cached);
     }
-    let compiled = compile(&pack, &values, &geometry, progress)?;
+    let compiled = compile(&mut pack, &values, &geometry, progress)?;
     if let Err(e) = cache::store(root, &hash, &key, &compiled) {
         melon_base::warn!("Shader pack not cached: {e:#}");
     }
@@ -244,9 +253,10 @@ impl RunningState {
     pub(super) fn load_shader_pack(&mut self, name: &str) {
         let folder = self.env.assets.game_dir().join("shaderpacks");
         let aperture = self.env.config.shader_pack.aperture;
+        let features = self.renderer.pack_features();
         let progress = self
             .shader_packs
-            .start(name, &folder, aperture, cache_root());
+            .start(name, &folder, (aperture, features), cache_root());
         // The world stands still behind the bar while the pack compiles.
         if self.world.is_some()
             && let Err(e) = self.renderer.freeze()
@@ -335,15 +345,15 @@ mod tests {
         let cache = dir.join("cache-GL-VK");
 
         let mut packs = ShaderPacks::default();
-        let progress = packs.start("Good", &folder, false, cache.clone());
+        let progress = packs.start("Good", &folder, (false, &[]), cache.clone());
         assert!(wait(&mut packs).is_some());
         assert_eq!(progress.outcome(), Some(Ok(())));
         assert!(cache.exists());
-        let again = packs.start("Good", &folder, false, cache.clone());
+        let again = packs.start("Good", &folder, (false, &[]), cache.clone());
         assert!(wait(&mut packs).is_some());
         assert_eq!(again.counts(), (1, 1), "from the cache: nothing compiled");
 
-        let failed = packs.start("Broken", &folder, false, cache);
+        let failed = packs.start("Broken", &folder, (false, &[]), cache);
         assert!(wait(&mut packs).is_none());
         assert!(matches!(failed.outcome(), Some(Err(e)) if e.contains("nope")));
         packs.clear();

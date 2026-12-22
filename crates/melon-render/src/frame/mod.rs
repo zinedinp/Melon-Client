@@ -218,6 +218,9 @@ pub struct EntityDraw {
     pub scroll: Option<[f32; 2]>,
     /// What a shader pack knows it as.
     pub pack: PackId,
+    /// The item it draws (`torch`; empty for none), for a shader pack's
+    /// `currentRenderedItemId`.
+    pub item: &'static str,
 }
 
 /// What a shader pack knows a draw as: an entity of a type (its
@@ -552,6 +555,7 @@ impl WorldDraw {
             glint_scale: 0.0,
             scroll: None,
             pack_ids: [-1.0; 2],
+            pack_item: 0,
             from_atlas: false,
         }
     }
@@ -602,6 +606,8 @@ pub struct PackWorld {
     pub bedrock_level: i32,
     pub height_limit: i32,
     pub biome: PackBiome,
+    /// A lightning bolt, from the camera, for `lightningBoltPosition`.
+    pub lightning: Option<glam::Vec3>,
 }
 
 /// The biome at the eye, as `biome`, `biome_precipitation`, `temperature`
@@ -663,6 +669,7 @@ impl Default for PackWorld {
             bedrock_level: -64,
             height_limit: 384,
             biome: PackBiome::default(),
+            lightning: None,
         }
     }
 }

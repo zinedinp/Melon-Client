@@ -2740,18 +2740,18 @@ checksum = "dae608c151f68243f2b000364e1f7b186d9c29845f7d2d85bd31b9ad77ad552b"
 
 [[package]]
 name = "majestix-core"
-version = "0.5.2"
+version = "0.5.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4f2efe0b5530bb731c3c1311a599b3047f21d0392cfd1c0a12027c948079a923"
+checksum = "c352923b8acd4a4431b73fc242ebd66f1c765230fcd55e79c5bfdb597a73b6a4"
 dependencies = [
  "numerobis",
 ]
 
 [[package]]
 name = "majestix-gl"
-version = "0.5.4"
+version = "0.5.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f272c0b9c968550c7f2ac82a14073edaabeb142ace2535f7b78a9d3da2334928"
+checksum = "fd03098d97ccb2a80a0a79f4c9d3a8b67f95b3a16ed73358eb0c399ab7e42d80"
 dependencies = [
  "glow",
  "majestix-core",
@@ -2760,9 +2760,9 @@ dependencies = [
 
 [[package]]
 name = "majestix-vk"
-version = "0.10.0"
+version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "352efdd36d550dfd85adf9d2776121336d786732bcbae5d859baa8fa2cf3ffbf"
+checksum = "1c2aa17341c43f667ec38cf39c2c7bf9b7787b3795a8d0fbbb8835858790c8eb"
 dependencies = [
  "ash",
  "ash-window",
@@ -3566,9 +3566,9 @@ dependencies = [
 
 [[package]]
 name = "numerobis"
-version = "0.10.2"
+version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "086669073df82be53611e74afcf730ac9e24d68eb19bc4010fc711240312fbc8"
+checksum = "af0b955b95f968e1cd6e9fcc2eff2fc0174ad61a4c65d4a00e55e2c51222825e"
 dependencies = [
  "keinbonus",
  "libc",

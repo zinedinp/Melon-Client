@@ -284,6 +284,7 @@ impl<B: Backend> PackGpu<B> {
             .collect();
         clear_colors::<B>(rec, &clears, Access::SAMPLED_READ);
         clear_depths::<B>(rec, &[sized.depths[0].texture], Access::SAMPLED_READ);
+        sized.images.begin_frame(rec, &self.pack);
         self.run(rec, &frame, 0..frame.at[0]);
         Some(frame)
     }
@@ -291,6 +292,7 @@ impl<B: Backend> PackGpu<B> {
     /// After the shadow pass: the shadow colours' mips, then shadowcomp
     /// and prepare.
     pub(crate) fn after_shadow(&self, rec: &mut B::Recording<'_>, frame: &PackFrame) {
+        self.settle_images(rec);
         self.shadow_mips(rec);
         self.run(rec, frame, frame.at[0]..frame.at[1]);
     }
@@ -311,6 +313,7 @@ impl<B: Backend> PackGpu<B> {
     /// After the gbuffers drawn before them: the depth without the
     /// translucent ones copied (`depthtex1`), then the deferred passes.
     pub(crate) fn after_opaque(&self, rec: &mut B::Recording<'_>, frame: &PackFrame) {
+        self.settle_images(rec);
         self.copy_depth(rec, 0, 1);
         self.run(rec, frame, frame.at[1]..frame.at[2]);
     }
@@ -377,6 +380,7 @@ impl<B: Backend> PackGpu<B> {
         frame: &PackFrame,
     ) -> Option<B::BindSet> {
         let (own, sized) = (self.own.as_ref()?, self.sized.as_ref()?);
+        sized.images.settle(rec);
         self.run(
             rec,
             frame,
@@ -465,6 +469,16 @@ impl<B: Backend> PackGpu<B> {
             _ => ids.unnamed_block_entity(),
         };
         [entity, block_entity]
+    }
+
+    /// `currentRenderedItemId` of a draw of item `name` (empty: none),
+    /// coded for the push ([`crate::pipeline::world::ITEM_STAGE_SHIFT`]):
+    /// the pack's id (-1 unnamed) plus 2, 0 without an item.
+    pub(crate) fn item_of(&self, name: &str) -> i32 {
+        if name.is_empty() {
+            return 0;
+        }
+        self.pack.ids.item(name).max(-1) + 2
     }
 
     /// What the pack asks of block states, for the meshes.
@@ -556,7 +570,15 @@ impl<B: Backend> PackGpu<B> {
         )]);
     }
 
-    /// Dimension `frame.d`'s full-screen passes `range`.
+    /// The pack's images written so far, seen by what runs next.
+    fn settle_images(&self, rec: &mut B::Recording<'_>) {
+        if let Some(sized) = self.sized.as_ref() {
+            sized.images.settle(rec);
+        }
+    }
+
+    /// Dimension `frame.d`'s full-screen passes `range`: a compute
+    /// program dispatched, the others drawn.
     fn run(&self, rec: &mut B::Recording<'_>, frame: &PackFrame, range: std::ops::Range<usize>) {
         let (Some(own), Some(sized)) = (self.own.as_ref(), self.sized.as_ref()) else {
             return;
@@ -569,8 +591,20 @@ impl<B: Backend> PackGpu<B> {
             let (Some(set), Some(gpu)) = (&sized.passes[d][i][v], &own.programs[program]) else {
                 continue;
             };
-            let before = plan.entering(frame.start, i);
             let info = &self.pack.programs[program];
+            if info.kind == melon_shaderpack::ir::Kind::Compute {
+                let screen = (sized.extent.width, sized.extent.height);
+                let groups = info.work_groups.map_or([1; 3], |g| g.count(screen));
+                rec.bind_compute_pipeline(gpu.pipeline);
+                rec.bind_sets(0, &[&set.set, own.uniforms.set(frame.slot)]);
+                rec.dispatch(groups[0], groups[1], groups[2]);
+                sized.images.settle(rec);
+                continue;
+            }
+            let Some(target) = &set.target else {
+                continue;
+            };
+            let before = plan.entering(frame.start, i);
             for &m in &info.mipmaps {
                 if let Some(Some(b)) = sized.buffers.get(m as usize)
                     && b.format.mipmapped
@@ -595,7 +629,7 @@ impl<B: Backend> PackGpu<B> {
                 .map(|&t| Barrier::texture(t, Access::SAMPLED_READ, Access::COLOR_WRITE))
                 .collect();
             rec.barrier(&to);
-            let mut drawing = rec.begin_pass(&set.target, &gbuffers::kept(written.len(), false));
+            let mut drawing = rec.begin_pass(target, &gbuffers::kept(written.len(), false));
             drawing.bind_pipeline(gpu.pipeline);
             drawing.bind_sets(0, &[&set.set, own.uniforms.set(frame.slot)]);
             drawing.draw(6, 1, 0, 0);
@@ -605,6 +639,7 @@ impl<B: Backend> PackGpu<B> {
                 .map(|&t| Barrier::texture(t, Access::COLOR_WRITE, Access::SAMPLED_READ))
                 .collect();
             rec.barrier(&back);
+            sized.images.settle(rec);
         }
     }
 
@@ -644,6 +679,7 @@ impl<B: Backend> PackGpu<B> {
             .chain([own.placeholders.depth.texture])
             .collect();
         clear_depths::<B>(rec, &depths, Access::NONE);
+        sized.images.init(rec);
     }
 }
 

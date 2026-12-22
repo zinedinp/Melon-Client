@@ -19,7 +19,7 @@ use crate::options::Values;
 use crate::source::PackSource;
 
 /// Bumped whenever the translation's output changes.
-pub(crate) const TRANSLATOR_VERSION: u32 = 3;
+pub(crate) const TRANSLATOR_VERSION: u32 = 5;
 
 /// The cached variants kept per pack.
 pub(crate) const KEEP: usize = 8;
@@ -300,16 +300,17 @@ mod tests {
     #[test]
     fn a_compiled_pack_round_trips_and_a_broken_one_is_refused() {
         let dir = temp_dir("cache");
-        let pack = pack(&dir);
+        let mut pack = pack(&dir);
         let values = Values::default();
         let compiled = crate::load::compile(
-            &pack,
+            &mut pack,
             &values,
             &crate::load::tests::generic(),
             &crate::load::Progress::default(),
         )
         .unwrap();
-        assert_eq!(compiled.programs.len(), 2);
+        // Its two and Melon's for the lines.
+        assert_eq!(compiled.programs.len(), 3);
         let overworld = compiled.dimension("minecraft:overworld").unwrap();
         assert!(overworld.drawing("gbuffers_terrain").is_some());
         assert_eq!(overworld.passes.len(), 1);

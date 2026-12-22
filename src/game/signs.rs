@@ -219,6 +219,7 @@ impl InWorld {
                 let light = if kept.text.glowing { [15, 15] } else { levels };
                 for &(texture, mesh) in &kept.parts {
                     out.push(EntityDraw {
+                        item: "",
                         pack: PackId::Block {
                             state: kept.state,
                             light,

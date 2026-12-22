@@ -108,6 +108,7 @@ impl ModelMeshes {
                 })
                 .filter_map(|((_, mesh), matrix)| Some(((*mesh)?, (*matrix)?)))
                 .map(|(mesh, model)| EntityDraw {
+                    item: "",
                     pack: melon_render::PackId::None,
                     scroll: None,
                     alpha: 1.0,
@@ -141,6 +142,7 @@ impl ModelMeshes {
                 .filter(|((index, _), _)| skip.iter().all(|p| p.0 != *index))
                 .filter_map(|((_, mesh), matrix)| Some(((*mesh)?, (*matrix)?)))
                 .map(|(mesh, model)| EntityDraw {
+                    item: "",
                     pack: melon_render::PackId::None,
                     scroll: None,
                     alpha: 1.0,

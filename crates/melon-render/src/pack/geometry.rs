@@ -32,10 +32,15 @@ const CUTOUT: f32 = 0.1;
 /// `block`); `None`: not drawn while a pack runs (the glint, the water
 /// mask and the outline; the hand's lines come over the pack's image).
 pub(crate) fn gbuffers(layer: RenderLayer, mode: Mode, block: bool) -> Option<&'static str> {
-    // Iris's `gbuffers_line` (else `gbuffers_basic`): the block outline
-    // and the debug gizmos.
+    // `gbuffers_line` (else `gbuffers_basic`): the block outline
+    // and the debug gizmos; after the translucent terrain the outline of a
+    // translucent block, into the later buffers.
     if is_line(mode) {
-        return (layer != RenderLayer::Hand).then_some("gbuffers_line");
+        return match layer {
+            RenderLayer::Hand => None,
+            RenderLayer::Translucent => Some("gbuffers_line_translucent"),
+            _ => Some("gbuffers_line"),
+        };
     }
     if block && layer == RenderLayer::Entities {
         return Some(match mode {
@@ -229,8 +234,9 @@ mod tests {
     }
 
     /// Lines (the block outline, the gizmos) through `gbuffers_line` as
-    /// `OUTLINE`, before the deferred passes; the hand's come over the
-    /// pack's image, and none casts a shadow.
+    /// `OUTLINE`, before the deferred passes, a translucent block's outline
+    /// after them; the hand's come over the pack's image, and none casts a
+    /// shadow.
     #[test]
     fn lines_take_gbuffers_line() {
         use melon_shaderpack::macros::RENDER_STAGES;
@@ -246,6 +252,9 @@ mod tests {
         assert!(!melon_shaderpack::optifine::programs::translucent(
             "gbuffers_line"
         ));
+        let after = gbuffers(RenderLayer::Translucent, Mode::LinesTranslucent, false);
+        assert_eq!(after, Some("gbuffers_line_translucent"));
+        assert!(after.is_some_and(melon_shaderpack::optifine::programs::translucent));
     }
 
     /// Block entities draw through `gbuffers_block` (its translucent one
@@ -270,7 +279,7 @@ mod tests {
 }
 
 /// Every draw Melon makes in a pack's world: its layer, category and kind.
-pub(crate) const SLOTS: [(RenderLayer, Mode, DrawKind, bool); 38] = {
+pub(crate) const SLOTS: [(RenderLayer, Mode, DrawKind, bool); 39] = {
     use DrawKind as K;
     use Mode as M;
     use RenderLayer as L;
@@ -314,6 +323,8 @@ pub(crate) const SLOTS: [(RenderLayer, Mode, DrawKind, bool); 38] = {
         (L::Entities, M::LinesDepthBias, K::Lines, false),
         (L::Entities, M::LinesTranslucent, K::Lines, false),
         (L::Entities, M::LinesNoDepthWrite, K::Lines, false),
+        // `TranslucentAfterTerrain`, with the translucent terrain.
+        (L::Translucent, M::LinesTranslucent, K::Lines, false),
     ]
 };
 

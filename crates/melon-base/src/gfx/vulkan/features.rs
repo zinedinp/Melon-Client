@@ -30,6 +30,14 @@ pub const GAME: &[Cap] = &[
     Cap::PageableDeviceLocalMemory,
     // The VRAM's budget and use: the log's heartbeat, a warning past it.
     Cap::MemoryBudget,
+    // A shader pack's images (Iris's `image.*`): written in its shadow
+    // pass's vertex stage (Solas' light voxels) and its gbuffers, in the
+    // formats it names or none.
+    Cap::VertexPipelineStores,
+    Cap::FragmentStores,
+    Cap::StorageImageExtendedFormats,
+    Cap::StorageImageWriteWithoutFormat,
+    Cap::StorageImageReadWithoutFormat,
     Cap::FifoLatestReady,
     // The mastering display and content light levels of an HDR swapchain.
     #[cfg(feature = "hdr")]

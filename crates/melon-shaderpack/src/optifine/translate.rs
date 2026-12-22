@@ -35,6 +35,7 @@ pub enum Stage {
     Vertex,
     Geometry,
     Fragment,
+    Compute,
 }
 
 /// The built-in names to Melon's, the same in every stage.
@@ -111,15 +112,84 @@ pub(crate) const ATTRIBUTES: [&str; 5] = [
 ];
 
 /// Uniforms a draw sets, not the frame: an entity's id and overlay
-/// colour, a block entity's id, the bound atlas' size. Each is a global
-/// the prologue fills from `_m_d_<name>`, which the draw's prelude sets.
-pub(crate) const DRAW_UNIFORMS: [&str; 5] = [
+/// colour, a block entity's id, the bound atlas' size, the item drawn
+/// `currentRenderedItemId`. Each is a global the prologue fills
+/// from `_m_d_<name>`, which the draw's prelude sets.
+pub(crate) const DRAW_UNIFORMS: [&str; 6] = [
     "entityId",
     "blockEntityId",
     "entityColor",
     "renderStage",
     "atlasSize",
+    "currentRenderedItemId",
 ];
+
+/// The formats GLSL's `layout()` names for an image (`r8ui`), as GL's
+/// internal formats are named, lowercase.
+const IMAGE_FORMATS: [&str; 39] = [
+    "rgba32f",
+    "rgba16f",
+    "rg32f",
+    "rg16f",
+    "r11f_g11f_b10f",
+    "r32f",
+    "r16f",
+    "rgba16",
+    "rgb10_a2",
+    "rgba8",
+    "rg16",
+    "rg8",
+    "r16",
+    "r8",
+    "rgba16_snorm",
+    "rgba8_snorm",
+    "rg16_snorm",
+    "rg8_snorm",
+    "r16_snorm",
+    "r8_snorm",
+    "rgba32i",
+    "rgba16i",
+    "rgba8i",
+    "rg32i",
+    "rg16i",
+    "rg8i",
+    "r32i",
+    "r16i",
+    "r8i",
+    "rgba32ui",
+    "rgba16ui",
+    "rgb10_a2ui",
+    "rgba8ui",
+    "rg32ui",
+    "rg16ui",
+    "rg8ui",
+    "r32ui",
+    "r16ui",
+    "r8ui",
+];
+
+/// `format` (`RGBA16F`) as an image's `layout()` names it, if it can.
+#[must_use]
+pub fn image_format(format: &str) -> Option<&'static str> {
+    IMAGE_FORMATS
+        .iter()
+        .find(|f| f.eq_ignore_ascii_case(format))
+        .copied()
+}
+
+/// Whether GLSL type `ty` is an image (`image3D`, `uimage2D`).
+#[must_use]
+pub fn is_image(ty: &str) -> bool {
+    ty.starts_with("image") || ty.starts_with("iimage") || ty.starts_with("uimage")
+}
+
+/// The words of an image uniform's declaration kept for its emitted one:
+/// its memory qualifiers (`writeonly`) and the format it names.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ImageWords {
+    pub qualifiers: Vec<String>,
+    pub format: Option<&'static str>,
+}
 
 /// The varying carrying a vertex's `blockEntityId` to a fragment stage
 /// that reads it (a mesh of many block entities has one per vertex).
@@ -154,6 +224,8 @@ pub struct Shader {
     pub uniforms: Vec<Uniform>,
     /// `(type, name)` of each sampler or image.
     pub samplers: Vec<(String, String)>,
+    /// Each image's own words, by name.
+    pub images: Vec<(String, ImageWords)>,
     pub varyings: Vec<Varying>,
     /// `(type, name)` of each attribute.
     pub attributes: Vec<(String, String)>,
@@ -174,10 +246,7 @@ pub struct Shader {
 }
 
 fn is_opaque(ty: &str) -> bool {
-    ty.contains("sampler")
-        || ty.starts_with("image")
-        || ty.starts_with("iimage")
-        || ty.starts_with("uimage")
+    ty.contains("sampler") || is_image(ty)
 }
 
 /// A literal array size.
@@ -212,6 +281,7 @@ impl Shader {
             items: Vec::new(),
             uniforms: Vec::new(),
             samplers: Vec::new(),
+            images: Vec::new(),
             varyings: Vec::new(),
             attributes: Vec::new(),
             draw_uniforms: Vec::new(),
@@ -280,6 +350,9 @@ impl Shader {
             for var in &decl.vars {
                 if is_opaque(&decl.ty) {
                     self.samplers.push((decl.ty.clone(), var.name.clone()));
+                    if is_image(&decl.ty) {
+                        self.images.push((var.name.clone(), image_words(decl)));
+                    }
                 } else if DRAW_UNIFORMS.contains(&var.name.as_str()) {
                     self.draw_uniforms.push((decl.ty.clone(), var.name.clone()));
                 } else {
@@ -356,6 +429,25 @@ impl Shader {
 }
 
 /// An output's location: its layout's, `outColor<n>`'s, else its order.
+/// What of an image declaration's words its emitted one keeps.
+fn image_words(decl: &Decl) -> ImageWords {
+    const MEMORY: [&str; 5] = ["writeonly", "readonly", "coherent", "volatile", "restrict"];
+    ImageWords {
+        qualifiers: decl
+            .qualifiers
+            .iter()
+            .filter(|q| MEMORY.contains(&q.as_str()))
+            .cloned()
+            .collect(),
+        format: decl
+            .layout
+            .as_deref()
+            .into_iter()
+            .flat_map(|l| l.split(','))
+            .find_map(|word| image_format(word.trim())),
+    }
+}
+
 fn output_location(layout: Option<u32>, name: &str, order: usize) -> u32 {
     layout
         .or_else(|| name.strip_prefix("outColor").and_then(|n| n.parse().ok()))
@@ -807,6 +899,8 @@ pub struct Emit<'a> {
     /// specialization constant 0 (`-1` unless the pipeline sets it): the
     /// alpha test a draw's pipeline picks.
     pub alpha_constant: bool,
+    /// The pack's images' formats by name, for an image declared without one.
+    pub image_formats: &'a [(String, &'static str)],
 }
 
 impl Emit<'_> {
@@ -857,6 +951,7 @@ int _m_d_blockEntityId = -1;
 vec4 _m_d_entityColor = vec4(0.0);
 int _m_d_renderStage = 0;
 ivec2 _m_d_atlasSize = ivec2(0);
+int _m_d_currentRenderedItemId = 0;
 vec4 _m_a_mc_midTexCoord;
 vec4 _m_a_at_tangent = vec4(1.0, 0.0, 0.0, 1.0);
 vec4 _m_a_at_midBlock;
@@ -964,7 +1059,8 @@ impl Shader {
         let direction = match self.stage {
             Stage::Vertex => Some("out"),
             Stage::Fragment => Some("in"),
-            Stage::Geometry => None,
+            Stage::Compute => None,
+            Stage::Geometry => bail!("geometry shaders aren't supported yet"),
         };
         if let Some(direction) = direction {
             for (v, location) in &link.varyings {
@@ -985,8 +1081,6 @@ impl Shader {
                     v.ty, v.name
                 );
             }
-        } else {
-            bail!("geometry shaders aren't supported yet");
         }
         // The attachments.
         if fragment {
@@ -1067,6 +1161,30 @@ impl Shader {
                         .ok_or_else(|| anyhow!("sampler {name} has no binding"))?,
                 ),
             };
+            if is_image(ty) {
+                let words = self
+                    .images
+                    .iter()
+                    .find(|(n, _)| n == name)
+                    .map_or_default(|(_, w)| w.clone());
+                let format = words.format.or_else(|| {
+                    emit.image_formats
+                        .iter()
+                        .find(|(n, _)| n == name)
+                        .map(|&(_, f)| f)
+                });
+                let format = format.map_or_default(|f| format!(", {f}"));
+                let qualifiers: String =
+                    words.qualifiers.iter().fold(String::new(), |mut all, q| {
+                        let _ = write!(all, "{q} ");
+                        all
+                    });
+                let _ = writeln!(
+                    *out,
+                    "layout(set = {set}, binding = {binding}{format}) uniform {qualifiers}{ty} {name};"
+                );
+                continue;
+            }
             let _ = writeln!(
                 *out,
                 "layout(set = {set}, binding = {binding}) uniform {ty} {name};"
@@ -1218,7 +1336,7 @@ impl Shader {
                     }
                 }
             }
-            Stage::Geometry => {}
+            Stage::Geometry | Stage::Compute => {}
         }
         format!(
             "void _m_globals() {{\n{initializers}}}\nvoid main() {{\n    _m_init();\n{derive}    _m_globals();\n    _m_main();\n{finish}}}\n"
@@ -1333,6 +1451,7 @@ void main() { gl_FragColor = vec4(uv, 0.0, 1.0); }
             texture: None,
             attachments: None,
             alpha_constant: false,
+            image_formats: &[],
         };
         let vs = v.emit(&interface, &link, &emit).unwrap();
         assert!(
@@ -1347,9 +1466,10 @@ vec3 unused;
         assert!(!fs.contains("in vec3 unused"));
     }
 
-    /// `entityId`, `blockEntityId` and `entityColor` are the draw's, not
-    /// the frame's block: globals the prologue fills from the prelude's,
-    /// and a fragment stage's `blockEntityId` comes from its vertex.
+    /// `entityId`, `blockEntityId`, `entityColor` and the item drawn are
+    /// the draw's, not the frame's block: globals the prologue fills from
+    /// the prelude's, and a fragment stage's `blockEntityId` comes from its
+    /// vertex.
     #[test]
     fn draw_uniforms_come_from_the_prelude() {
         let v = Shader::analyze(
@@ -1365,7 +1485,8 @@ void main() { gl_Position = vec4(float(entityId) * viewWidth); }
             Stage::Fragment,
             "uniform int blockEntityId;
 uniform vec4 entityColor;
-void main() { gl_FragColor = entityColor * float(blockEntityId); }
+uniform int currentRenderedItemId;
+void main() { gl_FragColor = entityColor * float(blockEntityId + currentRenderedItemId); }
 ",
             Some("120"),
         )
@@ -1386,6 +1507,7 @@ void main() { gl_FragColor = entityColor * float(blockEntityId); }
             texture: None,
             attachments: None,
             alpha_constant: false,
+            image_formats: &[],
         };
         let vs = v.emit(&interface, &link, &emit).unwrap();
         assert!(vs.contains("int entityId;\n") && vs.contains("entityId = int(_m_d_entityId);"));
@@ -1395,6 +1517,7 @@ void main() { gl_FragColor = entityColor * float(blockEntityId); }
         assert!(fs.contains("flat in int _m_v_blockEntityId;"));
         assert!(fs.contains("blockEntityId = int(_m_v_blockEntityId);"));
         assert!(fs.contains("entityColor = vec4(_m_d_entityColor);"));
+        assert!(fs.contains("currentRenderedItemId = int(_m_d_currentRenderedItemId);"));
     }
 
     #[test]
@@ -1410,6 +1533,7 @@ void main() { gl_FragColor = entityColor * float(blockEntityId); }
             texture: None,
             attachments: None,
             alpha_constant: false,
+            image_formats: &[],
         };
         let vs = v.emit(&interface, &link, &emit).unwrap();
         assert!(vs.contains("layout(location = 0) out vec4 _m_FrontColor;"));
@@ -1425,6 +1549,38 @@ void main() { gl_FragColor = entityColor * float(blockEntityId); }
         assert!(fs.contains("_m_texture2D(_m_u_texture, texcoord) * color * _m_FrontColor"));
         assert!(fs.contains("_m_out1 = _m_FragData[1];"));
         assert!(fs.contains("if (!(_m_FragData[0].a > 0.1)) discard;"));
+    }
+
+    /// An image keeps its memory qualifiers and takes its `image.*`
+    /// format where it names none.
+    #[test]
+    fn images_keep_their_words_and_take_their_format() {
+        let c = Shader::analyze(
+            Stage::Compute,
+            "layout(local_size_x = 8) in;\nwriteonly uniform image3D floodfill_img;\nlayout(r8ui) uniform readonly uimage3D voxel_img;\nvoid main() { imageStore(floodfill_img, ivec3(0), vec4(imageLoad(voxel_img, ivec3(0)))); }\n",
+            Some("430"),
+        )
+        .unwrap();
+        let interface = Interface::build([&c]).unwrap();
+        let link = Link::new(&[&c]).unwrap();
+        let formats = [("floodfill_img".to_owned(), "rgba16f")];
+        let emit = Emit {
+            prelude: "void _m_init() {}\n",
+            alpha_test: None,
+            sampler_set: 0,
+            uniform_set: 1,
+            texture: None,
+            attachments: None,
+            alpha_constant: false,
+            image_formats: &formats,
+        };
+        let cs = c.emit(&interface, &link, &emit).unwrap();
+        assert!(cs.contains(
+            "layout(set = 0, binding = 0, rgba16f) uniform writeonly image3D floodfill_img;"
+        ));
+        assert!(
+            cs.contains("layout(set = 0, binding = 1, r8ui) uniform readonly uimage3D voxel_img;")
+        );
     }
 
     /// GLSL 4.00 compatibility code naming its atlas `texture` still calls

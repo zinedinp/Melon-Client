@@ -204,6 +204,7 @@ fn sprite_draw(
     (alpha, blend, light): (f32, Blending, [f32; 3]),
 ) -> EntityDraw {
     EntityDraw {
+        item: "",
         pack: melon_render::PackId::None,
         scroll: None,
         alpha,

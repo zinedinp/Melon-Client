@@ -412,6 +412,7 @@ fn cloud_draw(
     Ok(Some((
         mesh,
         EntityDraw {
+            item: "",
             pack: melon_render::PackId::None,
             scroll: None,
             alpha: 1.0,

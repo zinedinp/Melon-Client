@@ -1737,6 +1737,14 @@ fn the_unorm_table_converts_as_the_format_does() {
 }
 
 /// Writes a small pack's files into a folder of its own and compiles it.
+/// The preludes with the features of the device the tests make (`GAME`'s).
+fn pack_geometry() -> melon_shaderpack::load::Geometry<'static> {
+    melon_shaderpack::load::Geometry {
+        features: &["CUSTOM_IMAGES", "COMPUTE_SHADERS"],
+        ..crate::pack::prelude::geometry()
+    }
+}
+
 fn test_pack(name: &str, files: &[(&str, &str)]) -> melon_shaderpack::ir::CompiledPack {
     let dir = std::env::temp_dir().join(format!("melon-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -1745,12 +1753,12 @@ fn test_pack(name: &str, files: &[(&str, &str)]) -> melon_shaderpack::ir::Compil
         std::fs::create_dir_all(path.parent().expect("a folder")).expect("folder");
         std::fs::write(path, text).expect("file");
     }
-    let pack = melon_shaderpack::pack::ShaderPack::open(&dir).expect("pack");
+    let mut pack = melon_shaderpack::pack::ShaderPack::open(&dir).expect("pack");
     let progress = melon_shaderpack::load::Progress::default();
     let compiled = melon_shaderpack::load::compile(
-        &pack,
+        &mut pack,
         &std::collections::HashMap::default(),
-        &crate::pack::prelude::geometry(),
+        &pack_geometry(),
         &progress,
     )
     .expect("compiled");
@@ -2512,12 +2520,13 @@ fn the_local_test_pack_runs_its_passes() {
         eprintln!("MELON_SHADERPACK not set: skipped");
         return;
     };
-    let pack = melon_shaderpack::pack::ShaderPack::open(std::path::Path::new(&path)).expect("pack");
+    let mut pack =
+        melon_shaderpack::pack::ShaderPack::open(std::path::Path::new(&path)).expect("pack");
     let progress = melon_shaderpack::load::Progress::default();
     let compiled = melon_shaderpack::load::compile(
-        &pack,
+        &mut pack,
         &std::collections::HashMap::default(),
-        &crate::pack::prelude::geometry(),
+        &pack_geometry(),
         &progress,
     )
     .expect("compiled");
@@ -2917,19 +2926,36 @@ fn globals_set(
 /// it, as thick as it says.
 #[test]
 fn a_line_draws_through_a_packs_gbuffers_line_at_its_width() {
+    draws_a_line("pack-line", "gbuffers_basic");
+}
+
+/// A pack without `gbuffers_line` and `gbuffers_basic` draws its lines
+/// through Melon's own program, as Iris through its.
+#[test]
+fn a_line_draws_through_melons_program_where_the_pack_has_none() {
+    draws_a_line("pack-line-builtin", "gbuffers_terrain");
+}
+
+/// A red line of 6 pixels drawn through a pack whose one gbuffers program
+/// is `program`, where its width puts it.
+fn draws_a_line(name: &str, program: &str) {
     use crate::RenderLayer;
     use crate::pack::prelude::DrawKind;
     use crate::pipeline::world::Mode;
     const VERTEX: &str = "#version 120\nvarying vec2 texcoord;\nvoid main() { gl_Position = ftransform(); texcoord = gl_MultiTexCoord0.xy; }\n";
+    let (vsh, fsh) = (
+        format!("shaders/{program}.vsh"),
+        format!("shaders/{program}.fsh"),
+    );
     let compiled = test_pack(
-        "pack-line",
+        name,
         &[
             (
-                "shaders/gbuffers_basic.vsh",
+                &vsh,
                 "#version 120\nvarying vec4 color;\nvoid main() { gl_Position = ftransform(); color = gl_Color; }\n",
             ),
             (
-                "shaders/gbuffers_basic.fsh",
+                &fsh,
                 "#version 120\nvarying vec4 color;\nvoid main() { gl_FragData[0] = color; }\n",
             ),
             ("shaders/final.vsh", VERTEX),
@@ -2962,7 +2988,7 @@ fn a_line_draws_through_a_packs_gbuffers_line_at_its_width() {
     let out = ComposeTarget::new(&layer, extent);
     let quad = PackQuad {
         program: (RenderLayer::Entities, Mode::Lines, DrawKind::Lines, false),
-        expect: "gbuffers_basic draws lines",
+        expect: "a program draws lines",
         vertices: (vertices, 1),
         vertex_set: None,
         globals: Some(globals_set),

@@ -211,6 +211,7 @@ fn cloud_face() -> [WorldVertex; 4] {
 fn cloud_draw(mesh: MeshId, white: melon_base::gfx::TextureId, origin: IVec3) -> CloudDraw {
     CloudDraw {
         draw: EntityDraw {
+            item: "",
             mesh,
             atlas: white,
             model: Mat4::IDENTITY,

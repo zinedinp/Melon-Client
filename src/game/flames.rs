@@ -58,6 +58,7 @@ impl FlameMeshes {
             }
         };
         out.push(EntityDraw {
+            item: "",
             pack: PackId::None,
             scroll: None,
             mesh,

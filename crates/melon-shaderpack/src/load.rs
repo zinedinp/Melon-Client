@@ -7,12 +7,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use anyhow::{Context as _, bail};
 
 use crate::dimension::DimensionMap;
-use crate::ir::{CompiledPack, CustomTexture, CustomUniform, Dimension, Kind, KindVertex, Program};
-use crate::optifine::directives::{Consts, Settings, mipmapped};
+use crate::ir::{
+    CompiledPack, CustomImage, CustomTexture, CustomUniform, Dimension, Kind, KindVertex, Program,
+};
+use crate::optifine::directives::{Consts, Settings, mipmapped, work_groups};
 use crate::optifine::prelude;
 use crate::optifine::programs::{self, ProgramSet};
 use crate::optifine::samplers;
-use crate::optifine::translate::{Emit, Interface, Link, Shader, Stage};
+use crate::optifine::translate::{self, Emit, Interface, Link, Shader, Stage};
 use crate::options::Values;
 use crate::pack::ShaderPack;
 use crate::report::{Report, Step};
@@ -38,6 +40,9 @@ pub struct Geometry<'a> {
     /// The sets of the pack's samplers and of its uniform block.
     pub sampler_set: u32,
     pub uniform_set: u32,
+    /// The Iris features the device has (`CUSTOM_IMAGES`,
+    /// `COMPUTE_SHADERS`), defined where the pack asks for them.
+    pub features: &'a [&'a str],
 }
 
 impl Geometry<'_> {
@@ -59,6 +64,10 @@ impl Geometry<'_> {
             self.uniform_set,
         ] {
             out.extend_from_slice(&n.to_le_bytes());
+        }
+        for feature in self.features {
+            out.extend_from_slice(feature.as_bytes());
+            out.push(0);
         }
         out
     }
@@ -161,10 +170,15 @@ fn parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec
 /// A stage analysed, and its preprocessed code.
 type Analyzed = (Shader, String);
 
+/// A program's stages analysed: vertex and fragment, or a compute
+/// program's one.
+type Stages = (Analyzed, Option<Analyzed>);
+
 /// One program to build: its files and kind.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Job {
     name: String,
+    /// The vertex stage's file; a compute program's one.
     vertex: String,
     fragment: String,
     kind: Kind,
@@ -175,9 +189,9 @@ struct Job {
 /// `attachments` (its pass's buffers: colortex, or shadowcolor).
 fn emit_of<'e>(
     prelude: &'e str,
-    fullscreen: bool,
-    geometry: &Geometry<'_>,
+    (fullscreen, geometry): (bool, &Geometry<'_>),
     attachments: &'e [u32],
+    image_formats: &'e [(String, &'static str)],
 ) -> Emit<'e> {
     if fullscreen {
         Emit {
@@ -188,6 +202,7 @@ fn emit_of<'e>(
             texture: None,
             attachments: None,
             alpha_constant: false,
+            image_formats,
         }
     } else {
         Emit {
@@ -198,6 +213,7 @@ fn emit_of<'e>(
             texture: Some(geometry.texture),
             attachments: Some(attachments),
             alpha_constant: true,
+            image_formats,
         }
     }
 }
@@ -209,12 +225,14 @@ fn emit_of<'e>(
 ///
 /// When the pack's files can't be read or resolved, or it uses geometry shaders.
 pub fn compile(
-    pack: &ShaderPack,
+    pack: &mut ShaderPack,
     values: &Values,
     geometry: &Geometry<'_>,
     progress: &Progress,
 ) -> anyhow::Result<CompiledPack> {
     progress.set("Reading the pack");
+    pack.take_features(geometry.features, values)?;
+    let pack = &*pack;
     let mut report = Report::default();
     let props = report
         .check(
@@ -235,6 +253,7 @@ pub fn compile(
         .iter()
         .map(|j| match j.kind {
             Kind::Fullscreen => 3,
+            Kind::Compute => 2,
             Kind::Geometry => 3 + geometry.kinds.len(),
         })
         .sum();
@@ -242,45 +261,48 @@ pub fn compile(
 
     progress.set("Translating");
     let analyzed = parallel(&jobs, |job| {
-        let stage = |file: &str, stage| -> anyhow::Result<Analyzed> {
-            let out = pack.preprocess(file, values)?;
-            let shader = Shader::analyze(stage, &out.code, out.version.as_deref())
-                .with_context(|| file.to_owned())?;
-            Ok((shader, out.code))
-        };
-        let result = stage(&job.vertex, Stage::Vertex)
-            .and_then(|v| Ok((v, stage(&job.fragment, Stage::Fragment)?)));
+        let result = analyze(pack, values, job);
         progress.advance();
         result
     });
     // The programs that failed are reported; the others go on, so the
     // report has every failure.
-    let shaders: Vec<Option<(Analyzed, Analyzed)>> = jobs
+    let shaders: Vec<Option<Stages>> = jobs
         .iter()
         .zip(analyzed)
         .map(|(job, result)| report.check(&job.name, Step::Translate, result))
         .collect();
 
     let mut consts = Consts::default();
-    for ((_, vertex_code), (_, fragment_code)) in shaders.iter().flatten() {
-        consts.scan(fragment_code);
+    for ((_, vertex_code), fragment) in shaders.iter().flatten() {
+        if let Some((_, fragment_code)) = fragment {
+            consts.scan(fragment_code);
+        }
         consts.scan(vertex_code);
     }
-    let samples_gdepth = shaders
-        .iter()
-        .flatten()
-        .flat_map(|((v, _), (f, _))| v.samplers.iter().chain(&f.samplers))
+    let stages = || {
+        shaders
+            .iter()
+            .flatten()
+            .flat_map(|((v, _), f)| std::iter::once(v).chain(f.as_ref().map(|(f, _)| f)))
+    };
+    let samples_gdepth = stages()
+        .flat_map(|s| &s.samplers)
         .any(|(_, name)| name == "gdepth");
     let settings = Settings::read(&consts, samples_gdepth);
-    let interface = Interface::build(shaders.iter().flatten().flat_map(|((v, _), (f, _))| [v, f]))?;
+    let interface = Interface::build(stages())?;
     let (phases, targets) = pass_targets(&jobs, &sets, &shaders);
 
+    let (custom_uniforms, properties) = split_properties(props.as_ref());
+    let images = custom_images(&properties);
+    let image_formats = image_formats(&images);
+
     progress.set("Compiling");
-    let work: Vec<(usize, &Job, &Analyzed, &Analyzed)> = jobs
+    let work: Vec<Work<'_>> = jobs
         .iter()
         .zip(&shaders)
         .enumerate()
-        .filter_map(|(at, (job, shader))| shader.as_ref().map(|(v, f)| (at, job, v, f)))
+        .filter_map(|(at, (job, shader))| shader.as_ref().map(|(v, f)| (at, job, v, f.as_ref())))
         .collect();
     let watershadow = interface.samplers.iter().any(|(n, _)| n == "watershadow");
     let shared = Shared {
@@ -290,6 +312,7 @@ pub fn compile(
         phases: &phases,
         targets: &targets,
         watershadow,
+        image_formats: &image_formats,
     };
     let compiled = parallel(&work, |item| compile_program(&shared, item));
     let programs: Vec<Program> = work
@@ -298,7 +321,6 @@ pub fn compile(
         .filter_map(|((_, job, _, _), result)| report.check(&job.name, Step::Compile, result))
         .collect();
 
-    let (custom_uniforms, properties) = split_properties(props.as_ref());
     let textures = custom_textures(pack, &properties);
     progress.set("Done");
     report.into_result(|| CompiledPack {
@@ -314,7 +336,23 @@ pub fn compile(
         translucent_targets: targets.translucent,
         shadow_targets: targets.shadow,
         textures,
+        images,
     })
+}
+
+/// `job`'s stages preprocessed under `values` and analysed.
+fn analyze(pack: &ShaderPack, values: &Values, job: &Job) -> anyhow::Result<Stages> {
+    let stage = |file: &str, stage| -> anyhow::Result<Analyzed> {
+        let out = pack.preprocess(file, values)?;
+        let shader = Shader::analyze(stage, &out.code, out.version.as_deref())
+            .with_context(|| file.to_owned())?;
+        Ok((shader, out.code))
+    };
+    if job.kind == Kind::Compute {
+        return stage(&job.vertex, Stage::Compute).map(|c| (c, None));
+    }
+    let vertex = stage(&job.vertex, Stage::Vertex)?;
+    Ok((vertex, Some(stage(&job.fragment, Stage::Fragment)?)))
 }
 
 /// Every program the dimensions draw with, each once, and each dimension's
@@ -333,11 +371,19 @@ fn jobs_of(
             if program.geometry.is_some() {
                 bail!("{}: geometry shaders aren't supported yet", program.name);
             }
-            let job = Job {
-                name: program.name.clone(),
-                vertex: program.vertex.clone().unwrap_or_default(),
-                fragment: program.fragment.clone().unwrap_or_default(),
-                kind,
+            let job = match &program.compute {
+                Some(compute) => Job {
+                    name: program.name.clone(),
+                    vertex: compute.clone(),
+                    fragment: String::new(),
+                    kind: Kind::Compute,
+                },
+                None => Job {
+                    name: program.name.clone(),
+                    vertex: program.vertex.clone().unwrap_or_default(),
+                    fragment: program.fragment.clone().unwrap_or_default(),
+                    kind,
+                },
             };
             Ok(if let Some(at) = jobs.iter().position(|j| *j == job) {
                 at
@@ -380,12 +426,27 @@ struct Targets {
     shadow: Vec<u32>,
 }
 
+impl Targets {
+    /// The attachments of the first pass a program draws in: the shadow
+    /// pass's, else the one before the deferred passes unless only the
+    /// one after draws it.
+    fn first_pass(&self, shadow: bool, (opaque, late): (bool, bool)) -> &[u32] {
+        if shadow {
+            &self.shadow
+        } else if opaque || !late {
+            &self.opaque
+        } else {
+            &self.translucent
+        }
+    }
+}
+
 /// Per job whether a gbuffers name draws it before the deferred passes and
 /// after (opaque, late), and the attachments of every pass.
 fn pass_targets(
     jobs: &[Job],
     sets: &[Dimension],
-    shaders: &[Option<(Analyzed, Analyzed)>],
+    shaders: &[Option<Stages>],
 ) -> (Vec<(bool, bool)>, Targets) {
     // The gbuffers draw into two passes, before the deferred passes and
     // after: each attaches the buffers its programs write. A program a
@@ -409,8 +470,8 @@ fn pass_targets(
             .iter()
             .zip(&phases)
             .filter(|(_, (opaque, late))| if translucent { *late } else { *opaque })
-            .filter_map(|(shader, _)| shader.as_ref())
-            .flat_map(|(_, (f, _))| f.targets())
+            .filter_map(|(shader, _)| shader.as_ref()?.1.as_ref())
+            .flat_map(|(f, _)| f.targets())
             .collect();
         targets.sort_unstable();
         targets.dedup();
@@ -422,8 +483,8 @@ fn pass_targets(
         .iter()
         .zip(shaders)
         .filter(|(job, _)| job.kind == Kind::Geometry && job.name.starts_with("shadow"))
-        .filter_map(|(_, shader)| shader.as_ref())
-        .flat_map(|(_, (f, _))| f.targets())
+        .filter_map(|(_, shader)| shader.as_ref()?.1.as_ref())
+        .flat_map(|(f, _)| f.targets())
         .collect();
     shadow.sort_unstable();
     shadow.dedup();
@@ -447,13 +508,18 @@ struct Shared<'a> {
     targets: &'a Targets,
     /// The pack samples `watershadow`, which moves `shadowtex0`.
     watershadow: bool,
+    /// The pack's images' formats, by name.
+    image_formats: &'a [(String, &'static str)],
 }
+
+/// A program to compile: its job's index, the job, its stages.
+type Work<'a> = (usize, &'a Job, &'a Analyzed, Option<&'a Analyzed>);
 
 /// One program translated and compiled: its fragment stage, and its vertex
 /// stage once (full-screen) or per kind of draw.
 fn compile_program(
     shared: &Shared<'_>,
-    &(at, job, (v, _), (f, fragment_code)): &(usize, &Job, &Analyzed, &Analyzed),
+    &(at, job, (v, vertex_code), f): &Work<'_>,
 ) -> anyhow::Result<Program> {
     let Shared {
         interface,
@@ -461,21 +527,20 @@ fn compile_program(
         progress,
         phases,
         targets,
+        image_formats,
         ..
     } = *shared;
+    let Some((f, fragment_code)) = f else {
+        return compile_compute(shared, job, (v, vertex_code));
+    };
     let link = Link::new(&[v, f])?;
     let fullscreen = job.kind == Kind::Fullscreen;
     let shadow = job.name.starts_with("shadow");
     let (opaque, late) = phases[at];
     // A vertex stage's outputs aren't attachments: either list does.
-    let emit_for = |prelude, attachments| emit_of(prelude, fullscreen, geometry, attachments);
-    let early: &[u32] = if shadow {
-        &targets.shadow
-    } else if opaque || !late {
-        &targets.opaque
-    } else {
-        &targets.translucent
-    };
+    let emit_for =
+        |prelude, attachments| emit_of(prelude, (fullscreen, geometry), attachments, image_formats);
+    let early = targets.first_pass(shadow, (opaque, late));
     let emit = |prelude| emit_for(prelude, early);
     let compile_vertex = |prelude| -> anyhow::Result<Vec<u32>> {
         let words = crate::compile::compile(
@@ -531,7 +596,7 @@ fn compile_program(
     if !fullscreen {
         progress.advance();
     }
-    let samplers = program_samplers(shared, v, f, fullscreen);
+    let samplers = program_samplers(shared, [v, f], fullscreen);
     Ok(Program {
         name: job.name.clone(),
         vertex_file: job.vertex.clone(),
@@ -545,6 +610,7 @@ fn compile_program(
         } else {
             Vec::new()
         },
+        work_groups: None,
         vertex,
         kinds,
         fragment,
@@ -556,14 +622,12 @@ fn compile_program(
 /// texture is the draw's, bound with it.
 fn program_samplers(
     shared: &Shared<'_>,
-    v: &Shader,
-    f: &Shader,
+    stages: [&Shader; 2],
     fullscreen: bool,
 ) -> Vec<(u32, String, String)> {
-    let mut samplers: Vec<(u32, String, String)> = v
-        .samplers
+    let mut samplers: Vec<(u32, String, String)> = stages
         .iter()
-        .chain(&f.samplers)
+        .flat_map(|s| &s.samplers)
         .filter(|(_, name)| {
             fullscreen || samplers::source(name, shared.watershadow) != samplers::Source::Atlas
         })
@@ -572,6 +636,68 @@ fn program_samplers(
     samplers.sort();
     samplers.dedup();
     samplers
+}
+
+/// A compute program translated and compiled, with its work groups.
+fn compile_compute(
+    shared: &Shared<'_>,
+    job: &Job,
+    (c, code): (&Shader, &str),
+) -> anyhow::Result<Program> {
+    let link = Link::new(&[c])?;
+    let emit = emit_of(
+        prelude::FULLSCREEN_FRAGMENT,
+        (true, shared.geometry),
+        &[],
+        shared.image_formats,
+    );
+    let words = crate::compile::compile(
+        &job.vertex,
+        Stage::Compute,
+        &c.emit(shared.interface, &link, &emit)?,
+    )
+    .with_context(|| job.vertex.clone())?;
+    shared.progress.advance();
+    Ok(Program {
+        name: job.name.clone(),
+        vertex_file: job.vertex.clone(),
+        fragment_file: String::new(),
+        kind: Kind::Compute,
+        targets: Vec::new(),
+        samplers: program_samplers(shared, [c, c], true),
+        uniforms: !c.uniforms.is_empty(),
+        mipmaps: Vec::new(),
+        work_groups: Some(work_groups(code)),
+        vertex: words,
+        kinds: Vec::new(),
+        fragment_translucent: Vec::new(),
+        fragment: Vec::new(),
+    })
+}
+
+/// The formats `layout()` names of `images` that have one, by name.
+fn image_formats(images: &[CustomImage]) -> Vec<(String, &'static str)> {
+    images
+        .iter()
+        .filter_map(|i| Some((i.name.clone(), translate::image_format(&i.format)?)))
+        .collect()
+}
+
+/// shaders.properties' `image.*` entries.
+fn custom_images(properties: &[(String, String)]) -> Vec<CustomImage> {
+    let mut out: Vec<CustomImage> = Vec::new();
+    for (key, value) in properties {
+        let Some(image) = key
+            .strip_prefix("image.")
+            .and_then(|name| CustomImage::parse(name, value))
+        else {
+            continue;
+        };
+        // The last one of a name wins.
+        out.retain(|i| i.name != image.name);
+        out.push(image);
+    }
+    out
 }
 
 /// shaders.properties' `uniform.*` and `variable.*` entries, and the rest.
@@ -609,6 +735,14 @@ fn split_properties(
 fn custom_textures(pack: &ShaderPack, properties: &[(String, String)]) -> Vec<CustomTexture> {
     let mut out: Vec<CustomTexture> = Vec::new();
     for (key, value) in properties {
+        // `customTexture.<sampler>`: read in every program.
+        if let Some(sampler) = key.strip_prefix("customTexture.") {
+            if let Some(texture) = custom_texture(pack, (None, sampler), value) {
+                out.retain(|t| (t.stage.as_deref(), t.sampler.as_str()) != (None, sampler));
+                out.push(texture);
+            }
+            continue;
+        }
         let Some(rest) = key.strip_prefix("texture.") else {
             continue;
         };
@@ -619,25 +753,40 @@ fn custom_textures(pack: &ShaderPack, properties: &[(String, String)]) -> Vec<Cu
             }
             _ => continue,
         };
-        let mut words = value.split_whitespace();
-        let (Some(path), None) = (words.next(), words.next()) else {
+        let Some(texture) = custom_texture(pack, (stage, sampler), value) else {
             continue;
         };
-        if path.contains(':') {
-            continue;
-        }
-        let path = format!("shaders/{}", path.trim_start_matches('/'));
-        let bytes = pack.source.read(&path).unwrap_or_default();
         // The last one of a sampler and stage wins.
-        out.retain(|t| (t.stage.as_deref(), t.sampler.as_str()) != (stage.as_deref(), sampler));
-        out.push(CustomTexture {
-            stage,
-            sampler: sampler.to_owned(),
-            path,
-            bytes,
+        out.retain(|t| {
+            (t.stage.as_deref(), t.sampler.as_str()) != (texture.stage.as_deref(), sampler)
         });
+        out.push(texture);
     }
     out
+}
+
+/// A PNG of the pack's at `value` (below `shaders/`) for `sampler` in
+/// `stage`; raw and resource textures aren't read.
+fn custom_texture(
+    pack: &ShaderPack,
+    (stage, sampler): (Option<String>, &str),
+    value: &str,
+) -> Option<CustomTexture> {
+    let mut words = value.split_whitespace();
+    let (Some(path), None) = (words.next(), words.next()) else {
+        return None;
+    };
+    if path.contains(':') {
+        return None;
+    }
+    let path = format!("shaders/{}", path.trim_start_matches('/'));
+    let bytes = pack.source.read(&path).unwrap_or_default();
+    Some(CustomTexture {
+        stage,
+        sampler: sampler.to_owned(),
+        path,
+        bytes,
+    })
 }
 
 #[cfg(test)]
@@ -653,10 +802,10 @@ pub(crate) mod tests {
             return;
         };
         let start = std::time::Instant::now();
-        let pack = ShaderPack::open(std::path::Path::new(&path)).unwrap();
+        let mut pack = ShaderPack::open(std::path::Path::new(&path)).unwrap();
         let values = Values::default();
         let progress = Progress::default();
-        let compiled = compile(&pack, &values, &generic(), &progress).unwrap();
+        let compiled = compile(&mut pack, &values, &generic(), &progress).unwrap();
         let compile_time = start.elapsed();
         assert!((progress.fraction() - 1.0).abs() < 1e-6);
         let root = crate::source::tests::temp_dir("sildur-cache");
@@ -740,9 +889,14 @@ pub(crate) mod tests {
                 ),
             ],
         );
-        let pack = ShaderPack::open(&path).unwrap();
-        let compiled =
-            compile(&pack, &Values::default(), &generic(), &Progress::default()).unwrap();
+        let mut pack = ShaderPack::open(&path).unwrap();
+        let compiled = compile(
+            &mut pack,
+            &Values::default(),
+            &generic(),
+            &Progress::default(),
+        )
+        .unwrap();
         let plan = compiled.flip_plan(&compiled.dimensions[0]);
         let start = crate::optifine::flip::Parity::default();
         // composite: its pre flip of 2; then 0 flips, 1 stays, gaux1 (4) flips.
@@ -776,13 +930,22 @@ pub(crate) mod tests {
                 "texture/raw.dat TEXTURE_3D RGBA8 64 64 64",
             ),
             ("texture.nonsense.x", "texture/blue.png"),
+            ("customTexture.milkyWayTex", "texture/blue.png"),
             ("clouds", "off"),
         ]
         .iter()
         .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
         .collect();
         let textures = custom_textures(&pack, &properties);
-        assert_eq!(textures.len(), 2, "{textures:?}");
+        assert_eq!(textures.len(), 3, "{textures:?}");
+        let milky = &textures[2];
+        assert_eq!(
+            (milky.stage.as_deref(), milky.sampler.as_str()),
+            (None, "milkyWayTex")
+        );
+        assert!(
+            milky.in_phase(crate::optifine::programs::Phase::Deferred) && milky.in_geometry(true)
+        );
         assert_eq!(
             (textures[0].stage.as_deref(), textures[0].sampler.as_str()),
             (None, "noisetex")
@@ -814,8 +977,13 @@ pub(crate) mod tests {
         let mut failed = Vec::new();
         for path in &packs {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
-            let result = ShaderPack::open(path).and_then(|pack| {
-                compile(&pack, &Values::default(), &generic(), &Progress::default())
+            let result = ShaderPack::open(path).and_then(|mut pack| {
+                compile(
+                    &mut pack,
+                    &Values::default(),
+                    &generic(),
+                    &Progress::default(),
+                )
             });
             match result {
                 Ok(compiled) => eprintln!("{name}: {} programs", compiled.programs.len()),
@@ -851,6 +1019,7 @@ pub(crate) mod tests {
             texture: (3, 0),
             sampler_set: SAMPLER_SET,
             uniform_set: UNIFORM_SET,
+            features: &["CUSTOM_IMAGES", "COMPUTE_SHADERS"],
         }
     }
 }

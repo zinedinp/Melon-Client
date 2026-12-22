@@ -327,13 +327,10 @@ impl<P: crate::Platform> Renderer<P> {
         }
         // A pack's passes draw no blob shadows, whose layer has the
         // blended lines (the block outline): they come with the entities,
-        // through `gbuffers_line` before the deferred passes.
+        // through `gbuffers_line` before the deferred passes. The outline
+        // of a translucent block stays after the translucent terrain.
         if layer == RenderLayer::Entities && self.pack_drawing() {
-            for style in [
-                LineStyle::Translucent,
-                LineStyle::TranslucentAfterTerrain,
-                LineStyle::TranslucentNoDepthWrite,
-            ] {
+            for style in [LineStyle::Translucent, LineStyle::TranslucentNoDepthWrite] {
                 self.draw_lines(ip, scene, world, (view_proj, fog), style);
             }
         }
@@ -377,8 +374,14 @@ impl<P: crate::Platform> Renderer<P> {
             .overlaid(entity.overlay)
             .scrolled(entity.scroll)
             .identified(self.pack_ids_of(entity.pack));
+        let pack_item = self
+            .pack
+            .as_ref()
+            .filter(|p| p.drawing())
+            .map_or(0, |p| p.item_of(entity.item));
         let light = DrawLight {
             from_atlas: entity.atlas == world.atlas,
+            pack_item,
             ..light
         };
         // A pack reads light levels, not vanilla's colour.
@@ -1125,7 +1128,8 @@ impl<P: crate::Platform> Renderer<P> {
             } else {
                 0
             };
-            view[3] = (self.recording.stage.get() + atlas).nearest_as::<f32>();
+            let item = light.pack_item << pipeline::world::ITEM_STAGE_SHIFT;
+            view[3] = (self.recording.stage.get() + atlas + item).nearest_as::<f32>();
         }
         let view = pipeline::world::PushBlock(view);
         if self.recording.view.get() != Some(view) {

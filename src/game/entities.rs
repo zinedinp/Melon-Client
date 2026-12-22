@@ -916,6 +916,7 @@ impl InWorld {
                     .mesh(state.block_state, |kind| self.level.tint_at(kind, at))
                 {
                     out.push(EntityDraw {
+                        item: "",
                         pack: melon_render::PackId::None,
                         scroll: None,
                         alpha: 1.0,
@@ -974,6 +975,7 @@ impl InWorld {
         let frame = assets.held.block(model);
         for (mesh, atlas, translucent) in frame.filter(|_| !entity.appearance.invisible()) {
             out.push(EntityDraw {
+                item: "",
                 pack: melon_render::PackId::None,
                 scroll: None,
                 alpha: 1.0,
@@ -1451,6 +1453,7 @@ fn submit_block_entity(
         )
     };
     out.push(EntityDraw {
+        item: "",
         pack: melon_render::PackId::None,
         scroll: None,
         alpha: 1.0,
@@ -1504,6 +1507,7 @@ fn submit_minecart_block(
     };
     let swell = (is_tnt && fuse > -1.0 && fuse < 10.0).then(|| tnt::swell_amount(fuse));
     out.push(EntityDraw {
+        item: "",
         pack: melon_render::PackId::None,
         scroll: None,
         alpha: 1.0,
@@ -1555,6 +1559,7 @@ fn submit_swallowed_block(
         mobs::overlay(entity, &input.living, partial)
     };
     out.push(EntityDraw {
+        item: "",
         pack: melon_render::PackId::None,
         scroll: None,
         alpha: 1.0,
@@ -1644,7 +1649,8 @@ fn submit_held_cluster(
     let seed = i64::from(stack.item.id);
     for offset in item_drop::offsets(stack.item_count, held.ground().1, seed) {
         let at = base * Mat4::from_translation(offset);
-        submit_held(assets, foil, held.draws(HandPose::Ground), at, placed, out);
+        let item = (stack.item.registry_key, foil);
+        submit_held(assets, item, held.draws(HandPose::Ground), at, placed, out);
     }
 }
 
@@ -1907,6 +1913,7 @@ fn submit_carried(
         && let Some(mesh) = assets.blocks.mesh(state, tint)
     {
         out.push(EntityDraw {
+            item: "",
             pack: melon_render::PackId::None,
             scroll: None,
             alpha: 1.0,
@@ -2028,6 +2035,7 @@ fn submit_flower(assets: &WorldResources, arm: Mat4, placed: Placed, out: &mut V
         * Mat4::rot_x_deg(-90.0);
     for &(mesh, atlas, translucent) in &parts {
         out.push(EntityDraw {
+            item: "",
             pack: melon_render::PackId::None,
             scroll: None,
             alpha: 1.0,
@@ -2059,6 +2067,7 @@ fn submit_pumpkin(
         * Mat4::from_scale(Vec3::new(0.625, -0.625, -0.625));
     for &(mesh, atlas, translucent) in &parts {
         out.push(EntityDraw {
+            item: "",
             pack: melon_render::PackId::None,
             scroll: None,
             alpha: 1.0,
@@ -2099,6 +2108,7 @@ fn submit_mushrooms(
     for model in spots {
         for &(mesh, atlas, translucent) in &parts {
             out.push(EntityDraw {
+                item: "",
                 pack: melon_render::PackId::None,
                 scroll: None,
                 alpha: 1.0,
@@ -2161,12 +2171,14 @@ pub(super) fn submit_item(
     out: &mut Vec<EntityDraw>,
 ) {
     let parts = assets.held.get(stack, pose, using);
-    submit_held(assets, stack.foil(), parts, at, placed, out);
+    let item = (stack.stack().item.registry_key, stack.foil());
+    submit_held(assets, item, parts, at, placed, out);
 }
 
+/// `item`'s draws, with whether it glints.
 fn submit_held(
     assets: &WorldResources,
-    foil: bool,
+    (item, foil): (&'static str, bool),
     parts: impl Iterator<Item = (MeshId, TextureId, bool)>,
     at: Mat4,
     placed: Placed,
@@ -2174,6 +2186,7 @@ fn submit_held(
 ) {
     for (mesh, atlas, translucent) in parts {
         out.push(EntityDraw {
+            item,
             pack: melon_render::PackId::None,
             scroll: None,
             alpha: 1.0,

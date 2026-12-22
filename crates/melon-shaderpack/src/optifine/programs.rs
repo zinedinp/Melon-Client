@@ -14,9 +14,12 @@ use crate::properties::Properties;
 /// Each gbuffers program and the one it falls back to.
 /// (`gbuffers_entities_glowing` isn't one: glowing entities draw as
 /// entities.)
-pub(crate) const GBUFFERS: [(&str, Option<&str>); 25] = [
+pub(crate) const GBUFFERS: [(&str, Option<&str>); 26] = [
     ("gbuffers_basic", None),
     ("gbuffers_line", Some("gbuffers_basic")),
+    // Melon's name for the outline drawn after the translucent terrain:
+    // Iris draws it there with `gbuffers_line` into the later buffers.
+    ("gbuffers_line_translucent", Some("gbuffers_line")),
     ("gbuffers_textured", Some("gbuffers_basic")),
     ("gbuffers_textured_lit", Some("gbuffers_textured")),
     ("gbuffers_skybasic", Some("gbuffers_basic")),
@@ -44,8 +47,9 @@ pub(crate) const GBUFFERS: [(&str, Option<&str>); 25] = [
 
 /// The gbuffers drawn after the deferred passes (Melon's translucent
 /// phase); the others are drawn before them.
-pub const TRANSLUCENT: [&str; 7] = [
+pub const TRANSLUCENT: [&str; 8] = [
     "gbuffers_water",
+    "gbuffers_line_translucent",
     "gbuffers_hand_water",
     "gbuffers_entities_translucent",
     "gbuffers_block_translucent",
@@ -133,6 +137,20 @@ impl DrawOrder {
     }
 }
 
+/// own program for lines where a pack has neither `gbuffers_line`
+/// nor `gbuffers_basic`: the vertex colour into `colortex0`. Its files'
+/// names can't be a pack's.
+pub(crate) const BUILTIN_LINE: [(&str, &str); 2] = [
+    (
+        "<melon>/gbuffers_line.vsh",
+        "#version 120\nvarying vec4 color;\nvoid main() { gl_Position = ftransform(); color = gl_Color; }\n",
+    ),
+    (
+        "<melon>/gbuffers_line.fsh",
+        "#version 120\nvarying vec4 color;\n/* DRAWBUFFERS:0 */\nvoid main() { gl_FragData[0] = color; }\n",
+    ),
+];
+
 /// The shadow programs and their fallback.
 pub const SHADOW: [(&str, Option<&str>); 6] = [
     ("shadow", None),
@@ -187,6 +205,8 @@ pub struct Program {
     pub vertex: Option<String>,
     pub geometry: Option<String>,
     pub fragment: Option<String>,
+    /// A compute program's one file (`shadowcomp_a.csh`).
+    pub compute: Option<String>,
 }
 
 /// What a dimension runs.
@@ -206,6 +226,25 @@ impl ProgramSet {
     pub(crate) fn drawing(&self, name: &str) -> Option<&Program> {
         self.geometry.get(name).and_then(Option::as_ref)
     }
+}
+
+/// Iris's compute programs of pass `pass`: `<pass>.csh`, then
+/// `<pass>_a.csh` to `_z`, run before the pass draws (its switch turns
+/// them off with it); `file` finds a name's file of an extension.
+fn computes(pass: &str, file: &dyn Fn(&str, &str) -> Option<String>) -> Vec<Program> {
+    std::iter::once(pass.to_owned())
+        .chain(('a'..='z').map(|c| format!("{pass}_{c}")))
+        .filter_map(|name| {
+            let compute = file(&name, "csh")?;
+            Some(Program {
+                name,
+                vertex: None,
+                geometry: None,
+                fragment: None,
+                compute: Some(compute),
+            })
+        })
+        .collect()
 }
 
 /// The options as `program.*.enabled` reads them: toggles 1 or 0, values
@@ -275,6 +314,7 @@ impl ProgramSet {
                 vertex: file(name, "vsh"),
                 geometry: file(name, "gsh"),
                 fragment: file(name, "fsh"),
+                compute: None,
             };
             Ok((p.vertex.is_some() && p.fragment.is_some() && enabled(name)?).then_some(p))
         };
@@ -297,6 +337,24 @@ impl ProgramSet {
                 geometry.insert(name, found);
             }
         }
+        // Only where the pack draws the world: without gbuffers the world
+        // draws as vanilla, its lines with it.
+        let draws = GBUFFERS
+            .iter()
+            .any(|(n, _)| geometry.get(n).is_some_and(Option::is_some));
+        for name in ["gbuffers_line", "gbuffers_line_translucent"] {
+            if let Some(slot @ None) = geometry.get_mut(name)
+                && draws
+            {
+                *slot = Some(Program {
+                    name: "gbuffers_line".to_owned(),
+                    vertex: Some(BUILTIN_LINE[0].0.to_owned()),
+                    geometry: None,
+                    fragment: Some(BUILTIN_LINE[1].0.to_owned()),
+                    compute: None,
+                });
+            }
+        }
         let mut passes = Vec::new();
         for phase in Phase::ALL {
             let count = if phase == Phase::Final { 1 } else { 100 };
@@ -306,6 +364,9 @@ impl ProgramSet {
                 } else {
                     format!("{}{i}", phase.base())
                 };
+                if phase != Phase::Final && enabled(&name)? {
+                    passes.extend(computes(&name, &file).into_iter().map(|p| (phase, p)));
+                }
                 if let Some(p) = program(&name)? {
                     passes.push((phase, p));
                 }
@@ -422,6 +483,12 @@ mod tests {
         );
         assert_eq!(set.drawing("gbuffers_basic"), None);
         assert_eq!(set.drawing("shadow"), None);
+        // Lines take Melon's own program, after the translucent terrain too.
+        for name in ["gbuffers_line", "gbuffers_line_translucent"] {
+            let line = set.drawing(name).unwrap();
+            assert_eq!(line.vertex.as_deref(), Some(BUILTIN_LINE[0].0));
+            assert!(pack.file(BUILTIN_LINE[1].0, &values).is_some());
+        }
         let names: Vec<_> = set.passes.iter().map(|(_, p)| p.name.as_str()).collect();
         assert_eq!(
             names,

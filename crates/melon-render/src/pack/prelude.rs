@@ -204,19 +204,22 @@ void _m_fog() {
 // The draw's texture (`TEXTURE_SET`), beside the pack's name for it.
 layout(set = 0, binding = 0) uniform sampler2D _m_t_draw;
 // The draw's `entityId`, `blockEntityId` (pushed in `view.yz`),
-// `renderStage` (`view.w`), `entityColor` (the overlay in `offset.w`:
-// hurt red above 0, white below) and `atlasSize`: the texture's size
-// where it is an atlas (terrain, crumbling, particles, and a model drawn
-// from the block atlas: 64 added to its stage), else 0.
+// `renderStage` (`view.w`'s low 6 bits), `currentRenderedItemId` (above
+// the 7th: 0 none, else the id plus 2), `entityColor` (the overlay in
+// `offset.w`: hurt red above 0, white below) and `atlasSize`: the
+// texture's size where it is an atlas (terrain, crumbling, particles,
+// and a model drawn from the block atlas: bit 6 set), else 0.
 void _m_draw() {
     _m_d_entityId = int(_m_pc.view.y);
     _m_d_blockEntityId = int(_m_pc.view.z);
     int pushed = int(_m_pc.view.w);
     _m_d_renderStage = pushed & 63;
+    int item = pushed >> 7;
+    _m_d_currentRenderedItemId = item == 0 ? 0 : item - 2;
     float overlay = _m_pc.offset.w;
     _m_d_entityColor = vec4(overlay > 0.0 ? vec3(1.0, 0.0, 0.0) : vec3(1.0), abs(overlay));
     int stage = _m_d_renderStage;
-    bool atlas = pushed >= 64 || stage == 8 || stage == 9 || stage == 10 || stage == 13 || stage == 17 || stage == 18 || stage == 19;
+    bool atlas = (pushed & 64) != 0 || stage == 8 || stage == 9 || stage == 10 || stage == 13 || stage == 17 || stage == 18 || stage == 19;
     _m_d_atlasSize = atlas ? textureSize(_m_t_draw, 0) : ivec2(0);
 }
 ";
@@ -767,6 +770,27 @@ pub fn geometry() -> Geometry<'static> {
         texture: (TEXTURE_SET, 0),
         sampler_set: SAMPLER_SET,
         uniform_set: UNIFORM_SET,
+        features: &[],
+    }
+}
+
+/// The Iris features a device of `features` gives packs: `CUSTOM_IMAGES`
+/// (images written in any stage, in the formats packs name, read and
+/// written without one) and `COMPUTE_SHADERS`.
+#[must_use]
+pub(crate) fn iris_features(features: majestix_core::backend::Features) -> &'static [&'static str] {
+    use majestix_core::backend::Features as F;
+    let images = F::STORAGE_TEXTURE
+        | F::STORES_IN_VERTEX
+        | F::STORES_IN_FRAGMENT
+        | F::STORAGE_TEXTURE_EXTENDED_FORMATS
+        | F::STORAGE_TEXTURE_WRITE_WITHOUT_FORMAT
+        | F::STORAGE_TEXTURE_READ_WITHOUT_FORMAT;
+    match (features.contains(images), features.contains(F::COMPUTE)) {
+        (true, true) => &["CUSTOM_IMAGES", "COMPUTE_SHADERS"],
+        (true, false) => &["CUSTOM_IMAGES"],
+        (false, true) => &["COMPUTE_SHADERS"],
+        (false, false) => &[],
     }
 }
 
@@ -818,10 +842,10 @@ mod tests {
             std::fs::write(dir.join(format!("shaders/{name}.vsh")), vertex).unwrap();
             std::fs::write(dir.join(format!("shaders/{name}.fsh")), fragment).unwrap();
         }
-        let pack = melon_shaderpack::pack::ShaderPack::open(&dir).unwrap();
+        let mut pack = melon_shaderpack::pack::ShaderPack::open(&dir).unwrap();
         let progress = melon_shaderpack::load::Progress::default();
         let compiled = melon_shaderpack::load::compile(
-            &pack,
+            &mut pack,
             &std::collections::HashMap::default(),
             &geometry(),
             &progress,

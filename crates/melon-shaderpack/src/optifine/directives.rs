@@ -225,6 +225,53 @@ impl Settings {
     }
 }
 
+/// A compute program's groups: `const ivec3 workGroups`, else
+/// `const vec2 workGroupsRender` (the whole screen without either, as
+/// Iris has it) in groups of its `local_size_x` and `_y`.
+#[must_use]
+pub fn work_groups(code: &str) -> crate::ir::WorkGroups {
+    use crate::ir::WorkGroups;
+    let all = consts(code);
+    let numbers = |name: &str| -> Option<Vec<f32>> {
+        let (_, value) = all.iter().find(|(n, _)| n == name)?;
+        let (_, inner) = value.split_once('(')?;
+        inner
+            .trim_end_matches(')')
+            .split(',')
+            .map(|n| n.trim().trim_end_matches(['f', 'F']).parse().ok())
+            .collect()
+    };
+    let whole = |n: f32| n >= 1.0 && n.fract() == 0.0;
+    if let Some(&[x, y, z]) = numbers("workGroups").as_deref()
+        && [x, y, z].into_iter().all(whole)
+    {
+        use miraculix::cast::Cast;
+        return WorkGroups::Fixed([x, y, z].map(Cast::saturating_as::<u32>));
+    }
+    let share = match numbers("workGroupsRender").as_deref() {
+        Some(&[x, y]) => [x, y],
+        _ => [1.0, 1.0],
+    };
+    let local = |axis: &str| -> u32 {
+        let key = format!("local_size_{axis}");
+        code.find(&key)
+            .and_then(|at| code[at + key.len()..].trim_start().strip_prefix('='))
+            .and_then(|rest| {
+                let digits: String = rest
+                    .trim_start()
+                    .chars()
+                    .take_while(char::is_ascii_digit)
+                    .collect();
+                digits.parse().ok()
+            })
+            .unwrap_or(1)
+    };
+    WorkGroups::Render {
+        share,
+        local: [local("x"), local("y")],
+    }
+}
+
 /// The colortex buffers a program's fragment code wants mipmapped
 /// before it runs (`const bool colortexNMipmapEnabled = true;`).
 #[must_use]
@@ -309,6 +356,24 @@ fn shadowtex_mipmap(consts: &Consts) -> [bool; 2] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn work_groups_fixed_or_by_the_screen() {
+        use crate::ir::WorkGroups;
+        let fixed = "layout (local_size_x = 8, local_size_y = 8, local_size_z = 8) in;\nconst ivec3 workGroups = ivec3(24, 12, 24);\n";
+        assert_eq!(work_groups(fixed), WorkGroups::Fixed([24, 12, 24]));
+        let render = "layout(local_size_x = 16, local_size_y = 8) in;\nconst vec2 workGroupsRender = vec2(0.5f, 1.0f);\n";
+        let groups = work_groups(render);
+        assert_eq!(
+            groups,
+            WorkGroups::Render {
+                share: [0.5, 1.0],
+                local: [16, 8]
+            }
+        );
+        assert_eq!(groups.count((1920, 1080)), [60, 135, 1]);
+        assert_eq!(work_groups("void main() {}").count((3, 2)), [3, 2, 1]);
+    }
 
     #[test]
     fn constants_in_code_and_comments() {

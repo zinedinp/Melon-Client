@@ -67,6 +67,7 @@ fn block_entity_draw(
     atlas: melon_base::gfx::TextureId,
 ) -> EntityDraw {
     EntityDraw {
+        item: "",
         pack: melon_render::PackId::BlockEntities,
         scroll: None,
         alpha: 1.0,
@@ -265,6 +266,7 @@ impl InWorld {
                     let pose = HandPose::first_person(arm);
                     for (mesh, atlas, translucent) in assets.held.get(stack, pose, using) {
                         out.push(EntityDraw {
+                            item: stack.item.registry_key,
                             pack: melon_render::PackId::None,
                             scroll: None,
                             alpha: 1.0,

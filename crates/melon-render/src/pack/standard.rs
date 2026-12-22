@@ -22,8 +22,10 @@ use crate::PlayerState;
 use crate::WorldDraw;
 use miraculix::cast::Cast;
 
-/// A tick, in seconds.
-const TICK: f32 = 0.05;
+/// The unit of the packs' half-lives (`eyeBrightnessHalflife`,
+/// `wetnessHalflife`), in seconds: Iris's `SmoothedFloat` counts tenths
+/// of a second.
+const HALF_LIFE_UNIT: f32 = 0.1;
 
 /// The pack's projection for a field of view of `fov_y_degrees`.
 pub(crate) fn projection(fov_y_degrees: f32, aspect: f32, far: f32) -> Mat4 {
@@ -35,14 +37,14 @@ pub(crate) fn projection(fov_y_degrees: f32, aspect: f32, far: f32) -> Mat4 {
     )
 }
 
-/// `value` moved toward `target` with half-lives in ticks, over `dt`
+/// `value` moved toward `target` with half-lives in [`HALF_LIFE_UNIT`]s, over `dt`
 /// seconds: `up` while it rises, `down` while it falls.
 fn ease(value: f32, target: f32, (up, down): (f32, f32), dt: f32) -> f32 {
     let half_life = if target > value { up } else { down };
     if half_life <= 0.0 {
         return target;
     }
-    let keep = 0.5f32.powf(dt / TICK / half_life);
+    let keep = 0.5f32.powf(dt / HALF_LIFE_UNIT / half_life);
     target + (value - target) * keep
 }
 
@@ -139,12 +141,14 @@ pub(crate) fn standard(
     v.insert(
         "eyeBrightnessSmooth",
         Value::IVec2([
-            history.eye_light[0].round().saturating_as::<i32>(),
-            history.eye_light[1].round().saturating_as::<i32>(),
+            // Truncated, as Iris's `(int)`.
+            history.eye_light[0].saturating_as::<i32>(),
+            history.eye_light[1].saturating_as::<i32>(),
         ]),
     );
     surroundings(&mut v, world, model_view);
     player(&mut v, &pack.player);
+    v.insert("lightningBoltPosition", lightning(pack.lightning));
 
     history.model_view = model_view;
     history.projection = projection;
@@ -507,8 +511,12 @@ fn player(v: &mut FxHashMap<&'static str, Value>, p: &crate::PackPlayer) {
         v.insert(name, Value::Int(i32::from(on)));
     }
     v.insert("playerMood", Value::Float(p.mood));
-    // No bolt drawn: `vec4(0.0)`.
-    v.insert("lightningBoltPosition", Value::Vec4([0.0; 4]));
+}
+
+/// `lightningBoltPosition`: a bolt's place from the camera, `w` 1;
+/// none, `vec4(0.0)`.
+fn lightning(bolt: Option<Vec3>) -> Value {
+    Value::Vec4(bolt.map_or([0.0; 4], |from| from.extend(1.0).to_array()))
 }
 
 #[cfg(test)]
@@ -570,6 +578,13 @@ mod tests {
         assert!(sunset.x < -99.0, "west: {sunset}");
     }
 
+    #[test]
+    fn a_bolt_is_there_or_all_zero() {
+        assert_eq!(lightning(None), Value::Vec4([0.0; 4]));
+        let bolt = lightning(Some(Vec3::new(10.0, -4.0, 0.0)));
+        assert_eq!(bolt, Value::Vec4([10.0, -4.0, 0.0, 1.0]));
+    }
+
     /// At x angle 0 the flash sits on the horizon; -90 lifts it overhead.
     #[test]
     fn the_end_flash_sits_where_the_sky_draws_it() {
@@ -584,7 +599,8 @@ mod tests {
 
     #[test]
     fn easing_halves_per_half_life() {
-        let after = ease(0.0, 1.0, (10.0, 10.0), 10.0 * TICK);
+        // Iris's default eye half-life, 10: a second.
+        let after = ease(0.0, 1.0, (10.0, 10.0), 1.0);
         assert!((after - 0.5).abs() < 1e-5);
         assert_eq!(ease(0.3, 1.0, (0.0, 0.0), 1.0), 1.0);
     }

@@ -74,6 +74,12 @@ impl InWorld {
             screen_brightness: config.gamma.nearest_as::<f32>(),
             hide_gui: self.hud_hidden,
             biome: self.pack_biome(eye),
+            // any bolt the level renders.
+            lightning: self
+                .entities
+                .iter()
+                .find(|e| e.kind == melon_world::entity::kind::EntityKind::LightningBolt)
+                .map(|e| (e.pos(view.partial) - view.camera.position).as_vec3()),
         }
     }
 

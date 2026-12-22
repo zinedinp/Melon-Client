@@ -33,6 +33,7 @@ pub fn compile(name: &str, stage: Stage, source: &str) -> anyhow::Result<Vec<u32
             Stage::Vertex => shaderc::ShaderKind::Vertex,
             Stage::Geometry => shaderc::ShaderKind::Geometry,
             Stage::Fragment => shaderc::ShaderKind::Fragment,
+            Stage::Compute => shaderc::ShaderKind::Compute,
         };
         let artifact = compiler
             .compile_into_spirv(source, kind, name, "main", Some(&options))

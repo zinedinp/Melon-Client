@@ -17,6 +17,9 @@ pub struct ShaderPack {
     pub options: Options,
     /// The shader files and what they include, as written.
     files: FxHashMap<String, String>,
+    /// The Iris features it asked for that the renderer has, each defined
+    /// as `IRIS_FEATURE_<name>` ([`Self::take_features`]).
+    features: Vec<String>,
 }
 
 impl ShaderPack {
@@ -33,14 +36,48 @@ impl ShaderPack {
             source,
             options,
             files: list.into_iter().collect(),
+            features: Vec::new(),
         })
+    }
+
+    /// Of the features `shaders.properties` asks for under `values`
+    /// (`iris.features.required` and `.optional`), those in `supported`
+    /// (`CUSTOM_IMAGES`): defined from now on, its properties read again
+    /// with them, as Iris reads them.
+    ///
+    /// # Errors
+    ///
+    /// When the properties can't be read.
+    pub fn take_features(&mut self, supported: &[&str], values: &Values) -> anyhow::Result<()> {
+        self.features.clear();
+        let Some(props) = self.properties("shaders/shaders.properties", values)? else {
+            return Ok(());
+        };
+        for key in ["iris.features.required", "iris.features.optional"] {
+            for name in props.get(key).unwrap_or_default().split_whitespace() {
+                let name = name.to_ascii_uppercase();
+                if supported.contains(&name.as_str()) && !self.features.contains(&name) {
+                    self.features.push(name);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The loader's macros and the features taken.
+    fn base_defines(&self) -> Defines {
+        let mut defines = Defines::default();
+        crate::macros::standard(&mut defines);
+        for name in &self.features {
+            defines.flag(&format!("IRIS_FEATURE_{name}"));
+        }
+        defines
     }
 
     /// The loader's macros and the options' under `values`.
     #[must_use]
     pub fn defines(&self, values: &Values) -> Defines {
-        let mut defines = Defines::default();
-        crate::macros::standard(&mut defines);
+        let mut defines = self.base_defines();
         for (name, value) in self.options.defines(values) {
             defines.set(&name, &value);
         }
@@ -50,9 +87,13 @@ impl ShaderPack {
     /// `name` with the options under `values` written into it.
     #[must_use]
     pub fn file(&self, name: &str, values: &Values) -> Option<String> {
-        let text = match self.files.get(name) {
-            Some(text) => text.clone(),
-            None => self.source.read_text(name)?,
+        let builtin = crate::optifine::programs::BUILTIN_LINE
+            .iter()
+            .find(|(n, _)| *n == name);
+        let text = match (self.files.get(name), builtin) {
+            (Some(text), _) => text.clone(),
+            (None, Some((_, text))) => (*text).to_owned(),
+            (None, None) => self.source.read_text(name)?,
         };
         Some(self.options.apply(&text, values))
     }
@@ -65,9 +106,7 @@ impl ShaderPack {
             .file(name, values)
             .ok_or_else(|| anyhow::anyhow!("{name} is missing"))?;
         let read = |include: &str| self.file(include, values);
-        let mut defines = Defines::default();
-        crate::macros::standard(&mut defines);
-        preprocess(name, &text, &defines, &read)
+        preprocess(name, &text, &self.base_defines(), &read)
     }
 
     /// The properties file `name` (`shaders/shaders.properties`) under

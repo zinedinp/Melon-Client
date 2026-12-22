@@ -201,7 +201,7 @@ impl<B: Backend> PackTextures<B> {
                 };
                 let (plain, init) = Plain::upload(device, image)?;
                 inits.push(init);
-                if texture.stage.is_none() {
+                if texture.stage.is_none() && texture.sampler == "noisetex" {
                     if let Some(old) = noise.replace(plain) {
                         old.retire(device);
                     }

@@ -13,6 +13,7 @@
 pub(crate) mod format;
 pub(crate) mod gbuffers;
 pub(crate) mod geometry;
+mod images;
 pub(crate) mod prelude;
 mod programs;
 mod record;
@@ -231,9 +232,10 @@ struct Own<B: Backend> {
     code: ShaderCode<B>,
 }
 
-/// A pass's target and samplers for one start.
+/// A pass's target and samplers for one start; a compute pass has no
+/// target.
 struct PassSet<B: Backend> {
-    target: B::Target,
+    target: Option<B::Target>,
     set: B::BindSet,
 }
 
@@ -249,6 +251,8 @@ struct Sized<B: Backend> {
     /// By dimension and start: the compose's set.
     compose: Vec<Vec<B::BindSet>>,
     gbuffers: gbuffers::GbuffersSized<B>,
+    /// The pack's own images (`image.*`).
+    images: images::PackImages<B>,
 }
 
 /// A loaded pack's GPU side.
@@ -693,8 +697,10 @@ impl<B: Backend> PackGpu<B> {
             passes: Vec::new(),
             compose: Vec::new(),
             gbuffers: gbuffers::GbuffersSized::default(),
+            images: images::PackImages::default(),
         };
         let made = (|| -> anyhow::Result<()> {
+            sized.images = images::PackImages::new(device, &self.pack, extent)?;
             for (i, format) in own.formats.iter().enumerate() {
                 let at = self.buffer_extent(u32::try_from(i).unwrap_or(u32::MAX), extent);
                 sized.buffers.push(match format {
@@ -789,11 +795,14 @@ impl<B: Backend> PackGpu<B> {
         let Some(gpu) = own.programs[program].as_ref() else {
             return Ok(None);
         };
-        if phase == Phase::ShadowComp {
+        let info = &self.pack.programs[program];
+        let compute = info.kind == Kind::Compute;
+        if phase == Phase::ShadowComp && !compute {
             return Ok(None);
         }
-        let info = &self.pack.programs[program];
-        let views: Vec<View<B>> = if phase == Phase::Final {
+        let views: Vec<View<B>> = if compute {
+            Vec::new()
+        } else if phase == Phase::Final {
             vec![View::whole(sized.last.texture)]
         } else {
             info.targets
@@ -809,6 +818,11 @@ impl<B: Backend> PackGpu<B> {
         let watershadow = self.pack.watershadow();
         let mut resources = Vec::new();
         for (binding, name, ty) in &info.samplers {
+            if let Some(image) = sized.images.resource(&self.pack, (name, ty), &own.samplers) {
+                let image = image.map_err(|e| anyhow::anyhow!("{}: {e}", info.name))?;
+                resources.push((*binding, image));
+                continue;
+            }
             let source = samplers::source(name, watershadow);
             let drawn = matches!(source, Source::ColorTex(n) if written >> n & 1 == 1);
             let custom = own
@@ -820,13 +834,20 @@ impl<B: Backend> PackGpu<B> {
             resources.push((*binding, Resource::Sampled { texture, sampler }));
         }
         let device = &own.device;
+        if compute {
+            let set = device.create_bind_set(&gpu.samplers, &resources)?;
+            return Ok(Some(PassSet { target: None, set }));
+        }
         let target = device.create_target(&views, None)?;
         let set = device
             .prepare_pass(&target, &gbuffers::kept(views.len(), false))
             .map_err(anyhow::Error::from)
             .and_then(|()| Ok(device.create_bind_set(&gpu.samplers, &resources)?));
         match set {
-            Ok(set) => Ok(Some(PassSet { target, set })),
+            Ok(set) => Ok(Some(PassSet {
+                target: Some(target),
+                set,
+            })),
             Err(e) => {
                 device.retire_target(target);
                 Err(e)
@@ -950,6 +971,11 @@ impl<B: Backend> PackGpu<B> {
         let watershadow = self.pack.watershadow();
         let mut resources = Vec::new();
         for (binding, name, ty) in &info.samplers {
+            if let Some(image) = sized.images.resource(&self.pack, (name, ty), &own.samplers) {
+                let image = image.map_err(|e| anyhow::anyhow!("{}: {e}", info.name))?;
+                resources.push((*binding, image));
+                continue;
+            }
             let source = samplers::source(name, watershadow);
             let custom = own
                 .textures
@@ -971,7 +997,9 @@ impl<B: Backend> PackGpu<B> {
         };
         let device = &own.device;
         for set in sized.passes.into_iter().flatten().flatten().flatten() {
-            device.retire_target(set.target);
+            if let Some(target) = set.target {
+                device.retire_target(target);
+            }
             device.retire_bind_set(set.set);
         }
         for set in sized.compose.into_iter().flatten() {
@@ -985,6 +1013,7 @@ impl<B: Backend> PackGpu<B> {
         }
         sized.last.retire(device);
         sized.gbuffers.retire(device);
+        sized.images.retire(device);
     }
 
     /// Gives up everything: retired, so frames in flight keep what they read.
@@ -1270,10 +1299,15 @@ fn program_jobs(
             .flat_map(|d| &d.passes)
             .find(|(_, p)| *p == at)
             .map(|(phase, _)| *phase);
-        let Some(phase) = phase.filter(|p| *p != Phase::ShadowComp) else {
+        let Some(phase) = phase else {
             continue;
         };
-        if program.kind != Kind::Fullscreen || program.targets.is_empty() {
+        let compute = program.kind == Kind::Compute;
+        if !compute
+            && (phase == Phase::ShadowComp
+                || program.kind != Kind::Fullscreen
+                || program.targets.is_empty())
+        {
             continue;
         }
         anyhow::ensure!(
@@ -1282,7 +1316,9 @@ fn program_jobs(
             program.name,
             program.samplers.len(),
         );
-        let attachments: Vec<Format> = if phase == Phase::Final {
+        let attachments: Vec<Format> = if compute {
+            Vec::new()
+        } else if phase == Phase::Final {
             vec![FINAL_FORMAT]
         } else {
             program
@@ -1413,6 +1449,11 @@ impl<P: crate::Platform> crate::Renderer<P> {
     /// `underwaterOverlay`, ...); `None`: no pack draws it.
     pub fn pack_switches(&self) -> Option<melon_shaderpack::ir::Switches> {
         self.pack_world()?.switches()
+    }
+
+    /// The Iris features packs get on this device ([`prelude::iris_features`]).
+    pub fn pack_features(&self) -> &'static [&'static str] {
+        prelude::iris_features(self.device.features())
     }
 
     /// Whether a shader pack draws the world.

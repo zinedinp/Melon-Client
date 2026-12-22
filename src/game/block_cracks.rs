@@ -113,6 +113,7 @@ impl BlockCracks {
             }
         }
         out.extend(self.overlays.iter().map(|overlay| EntityDraw {
+            item: "",
             pack: melon_render::PackId::None,
             scroll: None,
             alpha: 1.0,
