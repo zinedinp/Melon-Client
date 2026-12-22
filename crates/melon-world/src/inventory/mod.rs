@@ -1,5 +1,6 @@
 //! The player's inventory as the server's `InventoryMenu` numbers it.
 
+mod bundle;
 mod click;
 mod container;
 pub mod loom;
@@ -7,6 +8,7 @@ pub mod merchant;
 mod rules;
 pub mod stonecutting;
 
+pub use bundle::BundleSound;
 pub use container::{
     ContainerKind, MountLook, OpenContainer, PLAYER_SLOTS as CONTAINER_PLAYER_SLOTS,
 };
@@ -93,6 +95,8 @@ pub struct Click {
     pub button: i8,
     pub kind: ClickType,
     pub changed: Vec<i16>,
+    /// A bundle click's sound, to play locally (`BundleItem.playInsertSound` etc.).
+    pub sound: Option<BundleSound>,
 }
 
 impl Inventory {

@@ -2,12 +2,13 @@
 
 use super::InWorld;
 use melon_assets::i18n::Lang;
+use melon_audio::SoundInstance;
 use melon_core::bits::Bits;
 use melon_gui::screens::ingame::world_options::WorldFlag;
 use melon_gui::text::font::Font;
 use melon_gui::text::{StyledText, TextStyle, colors};
 use melon_net::play::game::PlayerAction;
-use melon_world::inventory::ClickType;
+use melon_world::inventory::{BundleSound, ClickType};
 use miraculix::cast::Cast;
 
 impl InWorld {
@@ -49,6 +50,7 @@ impl InWorld {
     /// A click in the survival inventory: predicted locally, then sent.
     pub fn click_inventory(&mut self, slot: i16, button: i8, kind: ClickType) {
         let click = self.inventory.click(slot, button, kind, false);
+        self.play_bundle_sound(click.sound);
         let changed: Vec<_> = click
             .changed
             .iter()
@@ -61,6 +63,14 @@ impl InWorld {
             &changed,
             self.inventory.carried(),
         );
+    }
+
+    /// A predicted bundle click's sound: `Entity.playSound`, which the server
+    /// plays to the others only.
+    pub(super) fn play_bundle_sound(&mut self, sound: Option<BundleSound>) {
+        let Some(sound) = sound else { return };
+        let (event, volume, pitch) = sound.play(|| self.randoms.level.next_float());
+        self.play_as_player(SoundInstance::of(event).volume(volume).pitch(pitch));
     }
 
     /// `Q` (with Control the whole stack): predicted, then sent.

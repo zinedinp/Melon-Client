@@ -962,6 +962,7 @@ impl InWorld {
         if let Some(menu) = &self.menus.open_container {
             menu.copy_player_into(&mut self.inventory);
         }
+        self.play_bundle_sound(click.sound);
         let Some(menu) = &self.menus.open_container else {
             return;
         };

@@ -1,6 +1,7 @@
 //! A server-opened menu (an `AbstractContainerMenu` that isn't the player's own).
 
 use super::Inventory;
+use super::bundle::{self, BundleSound, Override};
 use super::{
     Click, ClickType, Drag, HOTBAR_SLOTS, MAIN_SLOTS, OUTSIDE, shrink, split_slot, stacks_equal,
 };
@@ -307,8 +308,9 @@ impl OpenContainer {
         if kind != ClickType::QuickCraft {
             self.drag = None;
         }
+        let mut sound = None;
         match kind {
-            ClickType::Pickup => self.pickup(slot, button, carried),
+            ClickType::Pickup => sound = self.pickup(slot, button, carried),
             ClickType::QuickMove => {
                 if let Some(index) = index {
                     self.quick_move(index);
@@ -354,22 +356,28 @@ impl OpenContainer {
             button,
             kind,
             changed,
+            sound,
         }
     }
 
-    fn pickup(&mut self, slot: i16, button: i8, carried: &mut ItemStack) {
+    /// `doClick`'s `ContainerInput.PICKUP`: a bundle click's sound.
+    fn pickup(&mut self, slot: i16, button: i8, carried: &mut ItemStack) -> Option<BundleSound> {
         if slot == OUTSIDE {
             let count = if button == 0 { carried.item_count } else { 1 };
             shrink(carried, count);
-            return;
+            return None;
         }
-        let Ok(index) = usize::try_from(slot) else {
-            return;
-        };
+        let index = usize::try_from(slot).ok()?;
+        // A result slot's `safeTake` crafts: left to the server.
         if index >= self.slots.len() || self.kind.is_result(index) {
-            return;
+            return None;
         }
         let stack = &mut self.slots[index];
+        // The menus' own `mayPlace` rules aren't known here.
+        let rules = |s: &ItemStack| Some(s.get_max_stack_size());
+        if let Override::Done(sound) = bundle::click(stack, carried, button, rules) {
+            return sound;
+        }
         let max = stack.get_max_stack_size().max(carried.get_max_stack_size());
         if stack.is_empty() {
             if !carried.is_empty() {
@@ -395,6 +403,7 @@ impl OpenContainer {
         } else if carried.item_count <= max {
             std::mem::swap(&mut **stack, carried);
         }
+        None
     }
 
     fn swap(&mut self, index: usize, button: i8) {

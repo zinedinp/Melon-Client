@@ -1,5 +1,6 @@
 //! `AbstractContainerMenu.clicked` for the player's inventory menu.
 
+use super::bundle::{self, BundleSound, Override};
 use super::{
     ARMOR_SLOTS, CRAFT_SLOTS, Click, ClickType, Drag, HOTBAR_SLOTS, Inventory, MAIN_SLOTS,
     OFFHAND_SLOT, OUTSIDE, RESULT_SLOT, SLOT_COUNT, SWAP_OFFHAND_BUTTON, can_item_quick_replace,
@@ -17,8 +18,9 @@ impl Inventory {
         if kind != ClickType::QuickCraft {
             self.drag = None;
         }
+        let mut sound = None;
         match kind {
-            ClickType::Pickup => self.pickup(slot, button),
+            ClickType::Pickup => sound = self.pickup(slot, button),
             ClickType::QuickMove => {
                 if let Some(index) = index {
                     self.quick_move(index);
@@ -48,7 +50,7 @@ impl Inventory {
                     shrink(stack, count);
                 }
             }
-            ClickType::QuickCraft => self.quick_craft(slot, button, creative),
+            ClickType::QuickCraft => sound = self.quick_craft(slot, button, creative),
             ClickType::PickupAll => {
                 if let Some(index) = index {
                     self.pickup_all(index, button);
@@ -64,11 +66,12 @@ impl Inventory {
             button,
             kind,
             changed,
+            sound,
         }
     }
 
-    /// `doClick`'s `ContainerInput.PICKUP` branch.
-    pub(super) fn pickup(&mut self, slot: i16, button: i8) {
+    /// `doClick`'s `ContainerInput.PICKUP` branch: a bundle click's sound.
+    pub(super) fn pickup(&mut self, slot: i16, button: i8) -> Option<BundleSound> {
         if slot == OUTSIDE {
             let count = if button == 0 {
                 self.carried.item_count
@@ -76,16 +79,19 @@ impl Inventory {
                 1
             };
             shrink(&mut self.carried, count);
-            return;
+            return None;
         }
-        let Ok(index) = usize::try_from(slot) else {
-            return;
-        };
+        let index = usize::try_from(slot).ok()?;
+        // The result slot's `safeTake` crafts: left to the server.
         if index >= SLOT_COUNT || index == RESULT_SLOT {
-            return;
+            return None;
         }
         let stack = &mut self.slots[index];
         let carried = &mut self.carried;
+        let rules = |s: &ItemStack| may_place(index, s).then(|| slot_max(index, s));
+        if let Override::Done(sound) = bundle::click(stack, carried, button, rules) {
+            return sound;
+        }
         if stack.is_empty() {
             if !carried.is_empty() && may_place(index, carried) {
                 let amount = if button == 0 { carried.item_count } else { 1 };
@@ -120,6 +126,7 @@ impl Inventory {
             carried.item_count += amount;
             shrink(stack, amount);
         }
+        None
     }
 
     /// `ContainerInput.SWAP`.
@@ -189,8 +196,14 @@ impl Inventory {
         }
     }
 
-    /// `doClick`'s `ContainerInput.QUICK_CRAFT`.
-    pub(super) fn quick_craft(&mut self, slot: i16, button: i8, creative: bool) {
+    /// `doClick`'s `ContainerInput.QUICK_CRAFT`: a one-slot drag is a pickup,
+    /// with its bundle sound.
+    pub(super) fn quick_craft(
+        &mut self,
+        slot: i16,
+        button: i8,
+        creative: bool,
+    ) -> Option<BundleSound> {
         let stage = button & 3;
         let kind = (button >> 2) & 3;
         match stage {
@@ -202,7 +215,7 @@ impl Inventory {
                 });
             }
             1 => {
-                let Some(drag) = &self.drag else { return };
+                let drag = self.drag.as_ref()?;
                 let (kind, count) = (drag.kind, drag.slots.len());
                 if let Ok(index) = usize::try_from(slot)
                     && !drag.slots.contains(&index)
@@ -213,13 +226,12 @@ impl Inventory {
                 }
             }
             _ => {
-                let Some(drag) = self.drag.take() else { return };
+                let drag = self.drag.take()?;
                 if self.carried.is_empty() || drag.slots.is_empty() {
-                    return;
+                    return None;
                 }
                 if drag.slots.len() == 1 {
-                    self.pickup(drag.slots[0].wrapping_as::<i16>(), drag.kind);
-                    return;
+                    return self.pickup(drag.slots[0].wrapping_as::<i16>(), drag.kind);
                 }
                 let source = self.carried.clone();
                 let count = drag.slots.len();
@@ -245,6 +257,7 @@ impl Inventory {
                 };
             }
         }
+        None
     }
 
     /// `doClick`'s `ContainerInput.PICKUP_ALL` (double click).
