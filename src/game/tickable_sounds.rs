@@ -39,9 +39,16 @@ const JUKEBOX_PLAY: i32 = 1010;
 const JUKEBOX_STOP: i32 = 1011;
 
 impl InWorld {
+    /// `ClientboundLevelEventPacket`: its particles, a jukebox's song, its sounds.
+    pub(super) fn level_event(&mut self, event: LevelEvent, lang: &Lang) {
+        self.level_event_particles(&event);
+        self.jukebox_event(&event, lang);
+        self.on_level_event(event);
+    }
+
     /// `LevelEventHandler.levelEvent`'s jukebox events: `playJukeboxSong`
     /// (with `Gui.setNowPlaying`) and `stopJukeboxSong`.
-    pub(super) fn jukebox_event(&mut self, event: &LevelEvent, lang: &Lang) {
+    fn jukebox_event(&mut self, event: &LevelEvent, lang: &Lang) {
         match event.event {
             JUKEBOX_PLAY => {
                 let Some(song) = u32::try_from(event.data)
