@@ -208,6 +208,12 @@ impl InWorld {
         };
     }
 
+    /// `ClientLevel.tickTime`: the clocks on, and the level's game time with them.
+    fn tick_time(&mut self) {
+        self.clocks.tick();
+        self.level.set_game_time(self.clocks.game_time());
+    }
+
     pub(super) fn tick(
         &mut self,
         input: player::MoveInput,
@@ -268,7 +274,7 @@ impl InWorld {
             self.cracks.tick(self.ticks);
             // `Minecraft.tick`: `animateTick` and the particle engine.
             self.tick_particles(ui);
-            self.clocks.tick();
+            self.tick_time();
         }
         self.tick_water_vision();
         self.tick_effects();

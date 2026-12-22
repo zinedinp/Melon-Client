@@ -6,7 +6,7 @@ use super::sounds::block_center;
 use super::tickable_sounds::PlayerBoundSound;
 use melon_audio::SoundInstance;
 use melon_audio::source::SoundSource;
-use melon_audio::tickable::TickableSound;
+use melon_audio::tickable::{SoundRandom, TickableSound};
 use melon_world::fluid::{FluidKind, FluidState, fluid_of};
 use melon_world::game_mode::GameMode;
 use melon_world::particle::client::prop;
@@ -178,7 +178,7 @@ impl InWorld {
         let mut sound = TickableSound::new(instrument.sound().to_name(), SoundSource::Records);
         sound.volume = instrument.range() / 16.0;
         sound.position = self.player.feet().to_array();
-        sound.seed = Some(self.randoms.thread_safe.next_long());
+        sound.random = SoundRandom::Seeded(self.randoms.thread_safe.next_long());
         let bound = PlayerBoundSound::new(sound, self.audio.life);
         self.audio.ticking.play(Box::new(bound));
     }

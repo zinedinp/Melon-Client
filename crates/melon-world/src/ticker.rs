@@ -78,8 +78,8 @@ pub fn noxious_gas_source(block_at: impl Fn([i32; 3]) -> u16, pos: [i32; 3]) -> 
     let [x, y, z] = pos;
     for y in y + 1..=y + 5 {
         let state = block_at([x, y, z]);
-        let through =
-            water_source(state) && (block_of(state) == Some(Block::WATER.id) || geyser_passable(state));
+        let through = water_source(state)
+            && (block_of(state) == Some(Block::WATER.id) || geyser_passable(state));
         if through {
             continue;
         }
@@ -116,7 +116,10 @@ mod tests {
         let air = compound(vec![("id", NbtTag::String("minecraft:air".into()))]);
         let air = with(compound(vec![("display_item", NbtTag::Compound(air))]));
         assert_eq!(vault_display_item(&air), Some(false));
-        assert_eq!(vault_display_item(&NbtTag::Compound(NbtCompound::new())), None);
+        assert_eq!(
+            vault_display_item(&NbtTag::Compound(NbtCompound::new())),
+            None
+        );
     }
 
     #[test]
@@ -132,13 +135,19 @@ mod tests {
                     .unwrap_or(0)
             }
         };
-        assert_eq!(noxious_gas_source(column(vec![]), [0, 0, 0]), Some([0, 1, 0]));
+        assert_eq!(
+            noxious_gas_source(column(vec![]), [0, 0, 0]),
+            Some([0, 1, 0])
+        );
         let deep = column(vec![water, water, 0]);
         assert_eq!(noxious_gas_source(deep, [0, 0, 0]), Some([0, 3, 0]));
         // Flowing water is passable but no source: the gas comes out there.
         let flow = column(vec![water, flowing]);
         assert_eq!(noxious_gas_source(flow, [0, 0, 0]), Some([0, 2, 0]));
-        assert_eq!(noxious_gas_source(column(vec![water, stone]), [0, 0, 0]), None);
+        assert_eq!(
+            noxious_gas_source(column(vec![water, stone]), [0, 0, 0]),
+            None
+        );
         assert_eq!(noxious_gas_source(column(vec![water; 5]), [0, 0, 0]), None);
     }
 }

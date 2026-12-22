@@ -33,6 +33,19 @@ pub enum Attenuation {
     Linear,
 }
 
+/// What a tickable sound's variant is drawn from (`AbstractSoundInstance.random`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SoundRandom {
+    /// `SoundInstance.createUnseededRandom`.
+    #[default]
+    Unseeded,
+    /// `RandomSource.create(seed)`.
+    Seeded(i64),
+    /// Handed the level's random (`DirectionalSoundInstance`): drawn from it
+    /// as the sound starts.
+    Level,
+}
+
 /// `AbstractTickableSoundInstance`'s state: what the instance sets as it ticks.
 #[derive(Clone, Debug)]
 pub struct TickableSound {
@@ -48,12 +61,8 @@ pub struct TickableSound {
     pub attenuation: Attenuation,
     /// The position is relative to the listener.
     pub relative: bool,
-    /// `RandomSource.create(seed)` picks the variant; `None` for
-    /// `SoundInstance.createUnseededRandom`.
-    pub seed: Option<i64>,
-    /// Handed the level's random (`DirectionalSoundInstance`): the variant is
-    /// drawn from it as the sound starts, `seed` unused.
-    pub drawn_from_level: bool,
+    /// What draws the variant.
+    pub random: SoundRandom,
     stopped: bool,
 }
 
@@ -71,8 +80,7 @@ impl TickableSound {
             delay: 0,
             attenuation: Attenuation::Linear,
             relative: false,
-            seed: None,
-            drawn_from_level: false,
+            random: SoundRandom::Unseeded,
             stopped: false,
         }
     }
@@ -277,7 +285,7 @@ impl<T: TickableSoundInstance> TickingSounds<T> {
 
     /// Starts on `audio` what was played since the last call; what does
     /// not start is dropped, as vanilla never ticks it. `level` is the
-    /// level's random, for the sounds [`TickableSound::drawn_from_level`].
+    /// level's random, for the sounds drawn from it ([`SoundRandom::Level`]).
     pub fn start(&mut self, audio: &AudioEngine, level: &mut JavaRandom) {
         self.ticking.retain_mut(|entry| {
             let Handle::Starting(initial) = &entry.handle else {
@@ -287,7 +295,8 @@ impl<T: TickableSoundInstance> TickingSounds<T> {
             if sound.is_stopped() {
                 return false;
             }
-            let Some(channel) = audio.play_tickable(initial, entry.instance.can_start_silent(), level)
+            let Some(channel) =
+                audio.play_tickable(initial, entry.instance.can_start_silent(), level)
             else {
                 return false;
             };

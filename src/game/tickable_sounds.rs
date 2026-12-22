@@ -6,7 +6,9 @@ use super::InWorld;
 use glam::DVec3;
 use melon_assets::i18n::Lang;
 use melon_audio::source::SoundSource;
-use melon_audio::tickable::{Attenuation, TickableSound, TickableSoundInstance, TickingSounds};
+use melon_audio::tickable::{
+    Attenuation, SoundRandom, TickableSound, TickableSoundInstance, TickingSounds,
+};
 use melon_gui::text::StyledText;
 use melon_net::play::game::EntityPacket;
 use melon_net::play::game::sound::LevelEvent;
@@ -648,7 +650,7 @@ impl DirectionalSound {
     fn new(event: &'static str, source: SoundSource, (x_angle, y_angle): (f32, f32)) -> Self {
         let mut sound = TickableSound::new(event, source);
         sound.attenuation = Attenuation::None;
-        sound.drawn_from_level = true;
+        sound.random = SoundRandom::Level;
         Self {
             sound,
             offset: direction_from_rotation(x_angle, y_angle) * 10.0,

@@ -6,7 +6,7 @@ use super::sounds::sound_type;
 use glam::DVec3;
 use melon_audio::SoundInstance;
 use melon_audio::source::SoundSource;
-use melon_audio::tickable::{TickableSound, TickableSoundInstance};
+use melon_audio::tickable::{SoundRandom, TickableSound, TickableSoundInstance};
 use melon_core::bits::Bits;
 use melon_core::math::angle::{self, DEG_TO_RAD};
 use melon_core::util::random::JavaRandom;
@@ -526,7 +526,7 @@ impl InWorld {
         sound.volume = played.volume;
         sound.pitch = played.pitch;
         sound.position = entity.tick_pos().to_array();
-        sound.seed = Some(seed);
+        sound.random = SoundRandom::Seeded(seed);
         let bound = EntityBoundSound {
             sound,
             id: played.id,

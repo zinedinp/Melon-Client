@@ -112,6 +112,8 @@ impl InWorld {
                 }
                 WorldEvent::Game(event) => {
                     self.apply_game_event(event, &mut received, lang, font);
+                    // What a block entity made next remembers (`handleSetTime`).
+                    self.level.set_game_time(self.clocks.game_time());
                 }
             }
         }
@@ -176,6 +178,25 @@ impl InWorld {
         self.player.set_game_mode(mode);
     }
 
+    /// `ClientPacketListener.handleBlockEntityData`: a head's profile, a
+    /// sign's text, whether a vault shows an item.
+    fn on_block_entity_data(&mut self, event: GameEvent) {
+        let GameEvent::BlockEntityData {
+            pos,
+            head,
+            sign,
+            vault_item,
+        } = event
+        else {
+            return;
+        };
+        self.level.set_head(pos, head);
+        self.level.set_sign(pos, sign);
+        if let Some(shown) = vault_item {
+            self.level.set_vault_item(pos, shown);
+        }
+    }
+
     /// One `ClientPacketListener` handler per event, by group; the level's
     /// handlers live with what they change (sounds, particles, cracks).
     fn apply_game_event(
@@ -228,18 +249,7 @@ impl InWorld {
                 }
             }
             GameEvent::BlockChangedAck(sequence) => self.end_predictions_up_to(sequence),
-            GameEvent::BlockEntityData {
-                pos,
-                head,
-                sign,
-                vault_item,
-            } => {
-                self.level.set_head(pos, head);
-                self.level.set_sign(pos, sign);
-                if let Some(shown) = vault_item {
-                    self.level.set_vault_item(pos, shown);
-                }
-            }
+            event @ GameEvent::BlockEntityData { .. } => self.on_block_entity_data(event),
             GameEvent::OpenSignEditor { pos, side } => self.open_sign_editor(pos, side, lang),
             GameEvent::BlockEvent { pos, action, param } => {
                 self.block_entities.event(&self.level, pos, action, param);

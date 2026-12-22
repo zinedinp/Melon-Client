@@ -2,7 +2,7 @@
 //! audio thread reads back (`Channel.setVolume`, `setPitch`,
 //! `setSelfPosition`).
 
-use super::{Attenuation, TickableSound};
+use super::{Attenuation, SoundRandom, TickableSound};
 use crate::source::SoundSource;
 use crate::spatial::ListenerPose;
 use crate::stats::{Playing, Pool, Watch};
@@ -143,20 +143,21 @@ impl Channel {
 impl AudioEngine {
     /// `SoundEngine.play` for a tickable sound as it was when played;
     /// `None` when it does not start (`PlayResult.NOT_STARTED`). `level`
-    /// picks the variant of a sound [`TickableSound::drawn_from_level`].
+    /// picks the variant of a sound [`SoundRandom::Level`].
     pub(crate) fn play_tickable(
         &self,
         instance: &TickableSound,
         can_start_silent: bool,
         level: &mut JavaRandom,
     ) -> Option<Channel> {
-        let sound = if instance.drawn_from_level {
-            self.events.pick(&instance.event, level)?
-        } else {
-            let mut random = instance
-                .seed
-                .map_or_else(JavaRandom::create, JavaRandom::new);
-            self.events.pick(&instance.event, &mut random)?
+        let sound = match instance.random {
+            SoundRandom::Level => self.events.pick(&instance.event, level)?,
+            SoundRandom::Seeded(seed) => self
+                .events
+                .pick(&instance.event, &mut JavaRandom::new(seed))?,
+            SoundRandom::Unseeded => self
+                .events
+                .pick(&instance.event, &mut JavaRandom::create())?,
         };
         let instance_volume = instance.volume * sound.volume;
         let attenuation_distance = instance_volume.max(1.0) * sound.attenuation_distance;

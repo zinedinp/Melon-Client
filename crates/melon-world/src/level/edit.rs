@@ -147,7 +147,10 @@ impl Level {
     /// `ClientboundBlockEntityDataPacket` for a vault: whether its
     /// `shared_data` shows an item (`VaultSharedData.hasDisplayItem`).
     pub fn set_vault_item(&mut self, [x, y, z]: [i32; 3], shown: bool) {
-        if !self.block_state(x, y, z).is_some_and(crate::ticker::is_vault) {
+        if !self
+            .block_state(x, y, z)
+            .is_some_and(crate::ticker::is_vault)
+        {
             return;
         }
         let Some(loaded) = self.chunks.get_mut(&(section_coord(x), section_coord(z))) else {
@@ -194,6 +197,36 @@ mod tests {
     use crate::chunk::{Chunk, Section};
     use crate::dimension::{DimensionType, Height};
     use crate::level::test_util::nether_chunk;
+
+    #[test]
+    fn a_vault_keeps_its_block_entity_through_its_own_state_changes() {
+        let mut level = Level::default();
+        level.insert(Chunk::new(
+            0,
+            0,
+            (0..24).map(|_| Section::empty()).collect(),
+        ));
+        let states = pumpkin_data::Block::VAULT.states;
+        let (a, b) = (states[0].id.as_u16(), states[1].id.as_u16());
+        let pos = [1, 64, 2];
+        level.set_game_time(5);
+        level.set_block(pos, a, false);
+        level.set_vault_item(pos, true);
+        level.set_game_time(9);
+        level.set_block(pos, b, false);
+        let kept = level.tickers().collect::<Vec<_>>();
+        assert_eq!(
+            (kept.len(), kept[0].since, kept[0].display_item),
+            (1, 5, true)
+        );
+        level.set_block(pos, 1, false);
+        level.set_block(pos, a, false);
+        let fresh = level.tickers().collect::<Vec<_>>();
+        assert_eq!(
+            (fresh.len(), fresh[0].since, fresh[0].display_item),
+            (1, 9, false)
+        );
+    }
 
     #[test]
     fn set_block_changes_the_block_and_reports_the_old_one() {
