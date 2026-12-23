@@ -283,7 +283,13 @@ impl WorldBorder {
         let hi_z = (camera.z + range).ceil().min(border_max_z);
         let lo_x = (camera.x - range).floor().max(border_min_x);
         let hi_x = (camera.x + range).ceil().min(border_max_x);
-        let start = |lo: f64| if lo.floor().rem_euclid(2.0) == 0.0 { 0.0 } else { 0.5 };
+        let start = |lo: f64| {
+            if lo.floor().rem_euclid(2.0) == 0.0 {
+                0.0
+            } else {
+                0.5
+            }
+        };
         let (u0x, u1x) = (start(lo_x), start(lo_x) + (hi_x - lo_x) * 0.5);
         let (u0z, u1z) = (start(lo_z), start(lo_z) + (hi_z - lo_z) * 0.5);
         // Vanilla's phase follows the camera when the buffer was last built;
@@ -408,7 +414,8 @@ mod tests {
         let border = at(20.0);
         let wall = border.wall(DVec3::new(0.0, 64.0, 0.0), glam::IVec3::ZERO, 32.0, 128.0);
         for quad in &wall {
-            let length = (quad[1].pos[0] - quad[0].pos[0]).abs() + (quad[1].pos[2] - quad[0].pos[2]).abs();
+            let length =
+                (quad[1].pos[0] - quad[0].pos[0]).abs() + (quad[1].pos[2] - quad[0].pos[2]).abs();
             assert!(((quad[1].uv[0] - quad[0].uv[0]) - length * 0.5).abs() < 1e-3);
             assert!(quad[0].uv[1] > quad[3].uv[1] && quad[0].pos[1] < quad[3].pos[1]);
         }
