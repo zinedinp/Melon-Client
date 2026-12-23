@@ -49,24 +49,17 @@ pub(super) fn click(
 /// `tryItemClickBehaviourOverride` on a result slot, whose `mayPlace` is
 /// false. Its `safeTake` runs `onTake` (crafting), so only the sound is
 /// predicted and the slots stay as they are. `may_pickup` is
-/// `Slot.mayPickup`, `None` when unknown.
+/// `Slot.mayPickup`.
 pub(super) fn result_click(
     slot: &ItemStack,
     carried: &ItemStack,
     button: i8,
-    may_pickup: Option<bool>,
+    may_pickup: bool,
 ) -> Option<BundleSound> {
-    let sound = |may_pickup| {
-        let (mut slot, mut carried) = (slot.clone(), carried.clone());
-        match click_with(&mut slot, &mut carried, button, |_| None, may_pickup) {
-            Override::Done(sound) => sound,
-            Override::Pass => None,
-        }
-    };
-    match may_pickup {
-        Some(may_pickup) => sound(may_pickup),
-        // Only a sound both answers agree on.
-        None => Some(sound(true)).filter(|&s| s == sound(false)).flatten(),
+    let (mut slot, mut carried) = (slot.clone(), carried.clone());
+    match click_with(&mut slot, &mut carried, button, |_| None, may_pickup) {
+        Override::Done(sound) => sound,
+        Override::Pass => None,
     }
 }
 
@@ -359,30 +352,26 @@ mod tests {
     fn a_cursor_bundle_on_a_result_slot_takes_all_or_fails() {
         let cursor = bundle(vec![ItemStack::new(32, &Item::DIRT)]);
         let sticks = ItemStack::new(4, &Item::STICK);
-        let sound = result_click(&sticks, &cursor, 0, Some(true));
+        let sound = result_click(&sticks, &cursor, 0, true);
         assert_eq!(sound, Some(BundleSound::Insert));
         // `allowModification` is false: no partial take.
         let planks = ItemStack::new(40, &Item::OAK_PLANKS);
-        let sound = result_click(&planks, &cursor, 0, Some(true));
+        let sound = result_click(&planks, &cursor, 0, true);
         assert_eq!(sound, Some(BundleSound::InsertFail));
-        let sound = result_click(&sticks, &cursor, 0, Some(false));
-        assert_eq!(sound, Some(BundleSound::InsertFail));
-        // Unknown `mayPickup`: only a sound both answers share.
-        assert_eq!(result_click(&sticks, &cursor, 0, None), None);
-        let sound = result_click(&planks, &cursor, 0, None);
+        let sound = result_click(&sticks, &cursor, 0, false);
         assert_eq!(sound, Some(BundleSound::InsertFail));
         // Nothing is dropped into it; the plain pickup is the server's.
-        assert_eq!(result_click(&empty(), &cursor, 1, Some(true)), None);
-        assert_eq!(result_click(&sticks, &cursor, 1, Some(true)), None);
+        assert_eq!(result_click(&empty(), &cursor, 1, true), None);
+        assert_eq!(result_click(&sticks, &cursor, 1, true), None);
     }
 
     #[test]
     fn a_result_slot_bundle_fails_on_a_left_click_and_keeps_its_contents() {
         let slot = bundle(vec![ItemStack::new(3, &Item::STONE)]);
         let dirt = ItemStack::new(10, &Item::DIRT);
-        let sound = result_click(&slot, &dirt, 0, Some(true));
+        let sound = result_click(&slot, &dirt, 0, true);
         assert_eq!(sound, Some(BundleSound::InsertFail));
-        assert_eq!(result_click(&slot, &empty(), 1, Some(true)), None);
+        assert_eq!(result_click(&slot, &empty(), 1, true), None);
         // A locked slot's `removeOne` is skipped, not dropped.
         let mut slot = slot;
         let mut cursor = empty();

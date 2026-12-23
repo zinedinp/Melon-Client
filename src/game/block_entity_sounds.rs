@@ -56,7 +56,7 @@ const VAULT_PARTICLE_TICKS: i64 = 20;
 
 /// A player as `Level.getPlayerByUUID` finds it: `position()` and `getBbHeight()`.
 #[derive(Clone, Copy)]
-struct Seen {
+pub(super) struct Seen {
     feet: DVec3,
     height: f32,
 }
@@ -77,7 +77,7 @@ fn keyhole(pos: [i32; 3], state: u16) -> DVec3 {
 /// `VaultBlockEntity.Client.emitConnectionParticlesForNearbyPlayers`: two to
 /// five from the keyhole toward the middle of each connected player in
 /// `connected_particles_range` (`isWithinConnectionRange`, block positions).
-fn vault_connection_particles(
+pub(super) fn vault_connection_particles(
     (pos, state): ([i32; 3], u16),
     shared: &VaultShared,
     player: impl Fn(uuid::Uuid) -> Option<Seen>,
@@ -200,7 +200,7 @@ fn potent_sulfur(level: &Level, sulfur: &Ticker, state: u16, now: i64) -> Option
 }
 
 /// `Level.getPlayerByUUID`: the local player or a tracked one.
-fn seen_player(
+pub(super) fn seen_player(
     entities: &melon_world::entity::tracker::Entities,
     own: (&melon_world::player::PlayerState, uuid::Uuid),
     id: uuid::Uuid,
@@ -241,7 +241,13 @@ impl InWorld {
                     if now % VAULT_PARTICLE_TICKS == 0 {
                         let player = |id| seen_player(&self.entities, own, id);
                         let shared = &ticker.vault;
-                        vault_connection_particles((pos, state), shared, player, random, &mut particles);
+                        vault_connection_particles(
+                            (pos, state),
+                            shared,
+                            player,
+                            random,
+                            &mut particles,
+                        );
                     }
                     vault_idle_particles(ticker, state, random, &mut particles);
                     vault_idle_sound(ticker, random).map(|s| (s, pos))
@@ -257,7 +263,8 @@ impl InWorld {
                             let sound = SoundInstance::of(event).on(SoundSource::Blocks);
                             self.audio.push(sound.at(at).seeded(random.next_long()));
                         }
-                        let block_at = |[x, y, z]: [i32; 3]| self.level.block_state(x, y, z).unwrap_or(0);
+                        let block_at =
+                            |[x, y, z]: [i32; 3]| self.level.block_state(x, y, z).unwrap_or(0);
                         launches.extend(geyser_launch(block_at, pos));
                         None
                     }
@@ -283,6 +290,46 @@ impl InWorld {
 mod tests {
     use super::*;
     use pumpkin_data::Block;
+
+    #[test]
+    fn a_vault_links_its_keyhole_to_connected_players_in_range() {
+        let state = Block::VAULT
+            .states
+            .iter()
+            .map(|s| s.id.as_u16())
+            .find(|&s| prop(s, "facing").as_deref() == Some("north"))
+            .unwrap();
+        let near = uuid::Uuid::from_u128(1);
+        let far = uuid::Uuid::from_u128(2);
+        let shared = VaultShared {
+            connected_players: vec![far, near, uuid::Uuid::from_u128(3)],
+            ..VaultShared::default()
+        };
+        let player = |id| {
+            let x = if id == near {
+                4.9
+            } else if id == far {
+                5.0
+            } else {
+                return None;
+            };
+            Some(Seen {
+                feet: DVec3::new(x, 0.0, 0.0),
+                height: 1.8,
+            })
+        };
+        let mut out = Vec::new();
+        let mut random = JavaRandom::new(5);
+        vault_connection_particles(([0, 0, 0], state), &shared, player, &mut random, &mut out);
+        // Block x 4 is 4.0 away, block x 5 past 4.5.
+        assert!((2..=5).contains(&out.len()), "{}", out.len());
+        let from = DVec3::new(0.5, 1.75, 0.0);
+        let to = DVec3::new(4.9, 0.9, 0.0) - from;
+        for spawn in &out {
+            assert_eq!(spawn.pos, from);
+            assert!((spawn.aux - to).abs().max_element() <= 0.5);
+        }
+    }
 
     #[test]
     fn only_a_spawner_that_can_spawn_hums() {

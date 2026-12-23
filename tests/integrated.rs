@@ -1748,7 +1748,13 @@ impl MenuWorld {
     /// A click as the game sends it: predicted, then with what it changed.
     fn click(&mut self, slot: i16, button: i8, kind: melon_world::inventory::ClickType) {
         let menu = self.menu.as_mut().expect("a menu is open");
-        let click = menu.click(slot, button, kind, false, &mut self.carried);
+        let click = menu.click(
+            slot,
+            button,
+            kind,
+            melon_world::inventory::Clicker::default(),
+            &mut self.carried,
+        );
         let changed: Vec<_> = click
             .changed
             .iter()

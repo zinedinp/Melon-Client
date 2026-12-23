@@ -252,7 +252,37 @@ impl InWorld {
             }
         }
         let (id, pos, data) = (event.event, event.pos, event.data);
+        if id == level_event::id::VAULT_ACTIVATE && !self.vault_activation_connections(pos) {
+            return;
+        }
         self.with_particles(|engine, world| level_event::spawn(engine, world, id, pos, data));
+    }
+
+    /// `VaultBlockEntity.Client.emitActivationParticles`' connections, before
+    /// its cage particles; `false` without a vault's block entity at `pos`,
+    /// which shows none (`LevelEventHandler`'s `VAULT_ACTIVATE`).
+    fn vault_activation_connections(&mut self, pos: [i32; 3]) -> bool {
+        let Some(vault) = self.level.ticker(pos) else {
+            return false;
+        };
+        let state = self.level.block_state(pos[0], pos[1], pos[2]).unwrap_or(0);
+        if !melon_world::ticker::is_vault(state) {
+            return false;
+        }
+        let own = (&self.player, self.uuid);
+        let player = |id| super::block_entity_sounds::seen_player(&self.entities, own, id);
+        let mut out = Vec::new();
+        let rng = self.particles.engine.rng();
+        let at = (pos, state);
+        super::block_entity_sounds::vault_connection_particles(
+            at,
+            &vault.vault,
+            player,
+            rng,
+            &mut out,
+        );
+        self.particles.engine.request_all(out);
+        true
     }
 
     /// The explosion packet's blast and debris (`handleExplosion`).

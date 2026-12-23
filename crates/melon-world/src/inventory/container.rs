@@ -10,6 +10,15 @@ use melon_assets::text::StyledText;
 use miraculix::cast::Cast;
 use pumpkin_data::item_stack::ItemStack;
 
+/// What a click reads of the clicking player.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Clicker {
+    /// `Player.hasInfiniteMaterials`.
+    pub infinite_materials: bool,
+    /// `Player.experienceLevel`, from `ClientboundSetExperiencePacket`.
+    pub experience_level: i32,
+}
+
 /// Player inventory portion of every vanilla container: 27 main + 9 hotbar.
 pub const PLAYER_SLOTS: usize = 36;
 
@@ -300,9 +309,10 @@ impl OpenContainer {
         slot: i16,
         button: i8,
         kind: ClickType,
-        creative: bool,
+        clicker: Clicker,
         carried: &mut ItemStack,
     ) -> Click {
+        let creative = clicker.infinite_materials;
         let before = self.slots.clone();
         let index = usize::try_from(slot).ok().filter(|&i| i < self.slots.len());
         if kind != ClickType::QuickCraft {
@@ -310,7 +320,7 @@ impl OpenContainer {
         }
         let mut sound = None;
         match kind {
-            ClickType::Pickup => sound = self.pickup(slot, button, creative, carried),
+            ClickType::Pickup => sound = self.pickup(slot, button, clicker, carried),
             ClickType::QuickMove => {
                 if let Some(index) = index {
                     self.quick_move(index);
@@ -365,7 +375,7 @@ impl OpenContainer {
         &mut self,
         slot: i16,
         button: i8,
-        creative: bool,
+        clicker: Clicker,
         carried: &mut ItemStack,
     ) -> Option<BundleSound> {
         if slot == OUTSIDE {
@@ -379,7 +389,7 @@ impl OpenContainer {
         }
         // A result slot's `safeTake` crafts: left to the server.
         if self.kind.is_result(index) {
-            let may_pickup = self.result_may_pickup(creative);
+            let may_pickup = self.result_may_pickup(clicker);
             return bundle::result_click(&self.slots[index], carried, button, may_pickup);
         }
         let stack = &mut self.slots[index];
@@ -416,14 +426,14 @@ impl OpenContainer {
         None
     }
 
-    /// The result slot's `Slot.mayPickup`, `None` when unknown: the anvil's
-    /// `AnvilMenu.mayPickup` needs the player's level unless creative.
-    fn result_may_pickup(&self, creative: bool) -> Option<bool> {
+    /// The result slot's `Slot.mayPickup`: the anvil's `AnvilMenu.mayPickup`
+    /// is a cost the player can pay, any with infinite materials.
+    fn result_may_pickup(&self, clicker: Clicker) -> bool {
         if self.kind != ContainerKind::Anvil {
-            return Some(true);
+            return true;
         }
-        let cost = self.data(0);
-        (creative || cost <= 0).then_some(cost > 0)
+        let cost = i32::from(self.data(0));
+        (clicker.infinite_materials || clicker.experience_level >= cost) && cost > 0
     }
 
     fn swap(&mut self, index: usize, button: i8) {
@@ -697,12 +707,12 @@ mod tests {
     fn nothing_is_placed_in_a_result_slot_and_the_server_moves_the_rest() {
         let mut menu = OpenContainer::new(1, ContainerKind::Stonecutter, String::new());
         let mut carried = ItemStack::new(3, &Item::STONE);
-        menu.click(1, 0, ClickType::Pickup, false, &mut carried);
+        menu.click(1, 0, ClickType::Pickup, Clicker::default(), &mut carried);
         assert!(menu.slots[1].is_empty());
         assert_eq!(carried.item_count, 3);
         let mut furnace = OpenContainer::new(1, ContainerKind::Furnace, String::new());
         furnace.slots[3] = ItemStack::new(3, &Item::STONE).into();
-        let click = furnace.click(3, 0, ClickType::QuickMove, false, &mut empty());
+        let click = furnace.click(3, 0, ClickType::QuickMove, Clicker::default(), &mut empty());
         assert_eq!(click.changed, [] as [i16; 0]);
         assert_eq!(furnace.slots[3].item_count, 3);
     }
@@ -717,21 +727,35 @@ mod tests {
         let mut menu = OpenContainer::new(1, ContainerKind::Furnace, String::new());
         menu.slots[2] = ItemStack::new(5, &Item::IRON_INGOT).into();
         let mut carried = bundle();
-        let click = menu.click(2, 0, ClickType::Pickup, false, &mut carried);
+        let click = menu.click(2, 0, ClickType::Pickup, Clicker::default(), &mut carried);
         assert_eq!(click.sound, Some(BundleSound::Insert));
         assert_eq!(click.changed, [] as [i16; 0]);
         assert_eq!(menu.slots[2].item_count, 5);
         assert!(stacks_equal(&carried, &bundle()));
-        // The anvil's `mayPickup` needs a cost, and the level unless creative.
+    }
+
+    #[test]
+    fn a_bundle_takes_the_anvil_result_only_when_its_cost_is_paid() {
+        let mut carried = ItemStack::new(1, &Item::BUNDLE);
+        carried.set_data_component(BundleContentsImpl::new(Vec::new()));
         let mut anvil = OpenContainer::new(1, ContainerKind::Anvil, String::new());
         anvil.slots[2] = ItemStack::new(1, &Item::IRON_SWORD).into();
-        let click = anvil.click(2, 0, ClickType::Pickup, false, &mut carried);
-        assert_eq!(click.sound, Some(BundleSound::InsertFail));
+        let sound = |anvil: &mut OpenContainer, infinite_materials, experience_level| {
+            let clicker = Clicker {
+                infinite_materials,
+                experience_level,
+            };
+            let mut carried = carried.clone();
+            anvil
+                .click(2, 0, ClickType::Pickup, clicker, &mut carried)
+                .sound
+        };
+        // No cost: not even creative takes it.
+        assert_eq!(sound(&mut anvil, true, 30), Some(BundleSound::InsertFail));
         anvil.set_data(0, 3);
-        let click = anvil.click(2, 0, ClickType::Pickup, false, &mut carried);
-        assert_eq!(click.sound, None);
-        let click = anvil.click(2, 0, ClickType::Pickup, true, &mut carried);
-        assert_eq!(click.sound, Some(BundleSound::Insert));
+        assert_eq!(sound(&mut anvil, false, 2), Some(BundleSound::InsertFail));
+        assert_eq!(sound(&mut anvil, false, 3), Some(BundleSound::Insert));
+        assert_eq!(sound(&mut anvil, true, 0), Some(BundleSound::Insert));
     }
 
     #[test]
@@ -757,7 +781,13 @@ mod tests {
 
     fn quick_move(menu: &mut OpenContainer, slot: i16) {
         let mut carried = empty();
-        menu.click(slot, 0, ClickType::QuickMove, false, &mut carried);
+        menu.click(
+            slot,
+            0,
+            ClickType::QuickMove,
+            Clicker::default(),
+            &mut carried,
+        );
     }
 
     #[test]

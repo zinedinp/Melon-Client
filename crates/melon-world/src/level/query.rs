@@ -60,6 +60,13 @@ impl Level {
             .flat_map(|loaded| loaded.tickers.iter())
     }
 
+    /// The block entity with a client ticker at `pos` (`getBlockEntity`).
+    #[must_use]
+    pub fn ticker(&self, [x, y, z]: [i32; 3]) -> Option<&Ticker> {
+        let loaded = self.chunks.get(&(section_coord(x), section_coord(z)))?;
+        loaded.tickers.iter().find(|t| t.pos == [x, y, z])
+    }
+
     /// The game time as the game last told ([`Self::set_game_time`]).
     #[must_use]
     pub fn game_time(&self) -> i64 {

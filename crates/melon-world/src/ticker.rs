@@ -250,7 +250,10 @@ mod tests {
 
     #[test]
     fn a_vault_keeps_its_connected_players_in_order_once_each() {
-        let (a, b) = (Uuid::from_u128(0x0123_4567_89ab_cdef_fedc_ba98_7654_3210), Uuid::from_u128(7));
+        let (a, b) = (
+            Uuid::from_u128(0x0123_4567_89ab_cdef_fedc_ba98_7654_3210),
+            Uuid::from_u128(7),
+        );
         let list = vec![NbtTag::uuid(a), NbtTag::uuid(b), NbtTag::uuid(a)];
         let read = shared(vec![
             ("connected_players", NbtTag::List(list)),
@@ -260,13 +263,19 @@ mod tests {
         assert!((read.connected_particles_range - 6.0).abs() < f64::EPSILON);
         // Four numbers in a list are a uuid too.
         let ints = [0, 0, 0, 7].map(NbtTag::Int).to_vec();
-        let read = shared(vec![("connected_players", NbtTag::List(vec![NbtTag::List(ints)]))]);
+        let read = shared(vec![(
+            "connected_players",
+            NbtTag::List(vec![NbtTag::List(ints)]),
+        )]);
         assert_eq!(read.connected_players, [b]);
     }
 
     #[test]
     fn a_bad_connected_player_empties_the_set_and_the_range_defaults() {
-        let list = vec![NbtTag::uuid(Uuid::from_u128(1)), NbtTag::IntArray(vec![1, 2, 3])];
+        let list = vec![
+            NbtTag::uuid(Uuid::from_u128(1)),
+            NbtTag::IntArray(vec![1, 2, 3]),
+        ];
         let read = shared(vec![
             ("connected_players", NbtTag::List(list)),
             ("connected_particles_range", NbtTag::String("far".into())),

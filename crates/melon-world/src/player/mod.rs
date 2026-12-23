@@ -734,7 +734,8 @@ impl PlayerState {
     /// column (`EFFECT_PREDICATE`: no spectator, alive), its fall checked
     /// (`checkFallDistanceAccumulation`), then pushed up unless flying or riding.
     pub fn geyser_launch(&mut self, launch: &crate::ticker::GeyserLaunch) {
-        let skipped = self.flags.on(PlayerFlag::Spectator) || self.flags.on(PlayerFlag::DeadOrDying);
+        let skipped =
+            self.flags.on(PlayerFlag::Spectator) || self.flags.on(PlayerFlag::DeadOrDying);
         if skipped || !launch.area.intersects(&self.bounding_box()) {
             return;
         }

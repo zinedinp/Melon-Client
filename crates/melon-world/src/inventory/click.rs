@@ -87,7 +87,7 @@ impl Inventory {
         }
         // The result slot's `safeTake` crafts: left to the server.
         if index == RESULT_SLOT {
-            return bundle::result_click(&self.slots[index], &self.carried, button, Some(true));
+            return bundle::result_click(&self.slots[index], &self.carried, button, true);
         }
         let stack = &mut self.slots[index];
         let carried = &mut self.carried;

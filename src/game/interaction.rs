@@ -949,7 +949,15 @@ impl InWorld {
             self.click_inventory(slot, button, kind);
             return;
         }
-        let creative = self.game_mode.current.has_infinite_materials();
+        let clicker = melon_world::inventory::Clicker {
+            // `Player.hasInfiniteMaterials`: `Abilities.instabuild`.
+            infinite_materials: self
+                .player
+                .abilities()
+                .flags
+                .on(melon_world::game_mode::Ability::Instabuild),
+            experience_level: self.status.experience_level,
+        };
         let click = {
             let Some(menu) = self.menus.open_container.as_mut() else {
                 return;
@@ -957,7 +965,7 @@ impl InWorld {
             if menu.id != container {
                 return;
             }
-            menu.click(slot, button, kind, creative, self.inventory.carried_mut())
+            menu.click(slot, button, kind, clicker, self.inventory.carried_mut())
         };
         if let Some(menu) = &self.menus.open_container {
             menu.copy_player_into(&mut self.inventory);

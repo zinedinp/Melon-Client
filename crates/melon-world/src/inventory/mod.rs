@@ -10,7 +10,7 @@ pub mod stonecutting;
 
 pub use bundle::BundleSound;
 pub use container::{
-    ContainerKind, MountLook, OpenContainer, PLAYER_SLOTS as CONTAINER_PLAYER_SLOTS,
+    Clicker, ContainerKind, MountLook, OpenContainer, PLAYER_SLOTS as CONTAINER_PLAYER_SLOTS,
 };
 
 use pumpkin_data::item_stack::ItemStack;

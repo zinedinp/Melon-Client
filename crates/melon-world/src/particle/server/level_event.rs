@@ -48,7 +48,7 @@ pub mod id {
     pub(crate) const TRIAL_SPAWNER_SPAWN_MOB_AT: i32 = 3012;
     pub(crate) const TRIAL_SPAWNER_DETECT_PLAYER: i32 = 3013;
     pub(crate) const TRIAL_SPAWNER_EJECT_ITEM: i32 = 3014;
-    pub(crate) const VAULT_ACTIVATE: i32 = 3015;
+    pub const VAULT_ACTIVATE: i32 = 3015;
     pub(crate) const VAULT_DEACTIVATE: i32 = 3016;
     pub(crate) const VAULT_EJECT_ITEM: i32 = 3017;
     pub(crate) const COBWEB_WEAVE: i32 = 3018;
