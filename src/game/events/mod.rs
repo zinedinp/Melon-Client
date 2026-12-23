@@ -179,21 +179,21 @@ impl InWorld {
     }
 
     /// `ClientPacketListener.handleBlockEntityData`: a head's profile, a
-    /// sign's text, whether a vault shows an item.
+    /// sign's text, a vault's shared data.
     fn on_block_entity_data(&mut self, event: GameEvent) {
         let GameEvent::BlockEntityData {
             pos,
             head,
             sign,
-            vault_item,
+            vault,
         } = event
         else {
             return;
         };
         self.level.set_head(pos, head);
         self.level.set_sign(pos, sign);
-        if let Some(shown) = vault_item {
-            self.level.set_vault_item(pos, shown);
+        if let Some(shared) = vault {
+            self.level.set_vault_shared(pos, shared);
         }
     }
 

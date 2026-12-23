@@ -730,6 +730,23 @@ impl PlayerState {
         self.velocity += impulse;
     }
 
+    /// `PotentSulfurBlockEntity.LAUNCH_ENTITY_TICKER` on this player: in the
+    /// column (`EFFECT_PREDICATE`: no spectator, alive), its fall checked
+    /// (`checkFallDistanceAccumulation`), then pushed up unless flying or riding.
+    pub fn geyser_launch(&mut self, launch: &crate::ticker::GeyserLaunch) {
+        let skipped = self.flags.on(PlayerFlag::Spectator) || self.flags.on(PlayerFlag::DeadOrDying);
+        if skipped || !launch.area.intersects(&self.bounding_box()) {
+            return;
+        }
+        if self.velocity.y > -0.5 && self.fall_distance > 1.0 {
+            self.fall_distance = 1.0;
+        }
+        if self.flying() || self.riding() {
+            return;
+        }
+        self.velocity = launch.launched(self.velocity);
+    }
+
     #[must_use]
     pub fn on_ground(&self) -> bool {
         self.flags.on(PlayerFlag::OnGround)
@@ -950,6 +967,36 @@ mod tests {
         player.abilities.flags.set(Ability::Flying, false);
         player.set_speed_effects(0.7);
         assert!(player.fov_modifier() < 1.0);
+    }
+
+    #[test]
+    fn a_geyser_launches_a_player_in_its_column_unless_flying_or_out_of_it() {
+        let launch = crate::ticker::GeyserLaunch {
+            area: Aabb {
+                min: DVec3::new(0.0, 1.0, 0.0),
+                max: DVec3::new(1.0, 5.0, 1.0),
+            },
+            water_blocks: 0,
+        };
+        let force = f64::from(0.2_f32);
+        let mut player = PlayerState::new(DVec3::new(0.5, 1.0, 0.5));
+        player.fall_distance = 3.0;
+        player.geyser_launch(&launch);
+        assert_eq!(player.velocity, DVec3::new(0.0, force, 0.0));
+        assert_eq!(player.fall_distance, 1.0);
+        // At the cap no more; flying only the fall is checked.
+        player.velocity.y = f64::from(0.3_f32);
+        player.geyser_launch(&launch);
+        assert_eq!(player.velocity.y, f64::from(0.3_f32));
+        player.velocity = DVec3::ZERO;
+        player.fall_distance = 2.0;
+        player.abilities.flags.set(Ability::Flying, true);
+        player.geyser_launch(&launch);
+        assert_eq!((player.velocity, player.fall_distance), (DVec3::ZERO, 1.0));
+        player.abilities.flags.set(Ability::Flying, false);
+        player.feet = DVec3::new(2.5, 1.0, 0.5);
+        player.geyser_launch(&launch);
+        assert_eq!(player.velocity, DVec3::ZERO);
     }
 
     #[test]

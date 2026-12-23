@@ -190,8 +190,8 @@ pub enum GameEvent {
         head: Option<melon_world::head_profile::HeadProfile>,
         /// The tag read as a sign's, for when a sign is at `pos`.
         sign: Sign,
-        /// The tag read as a vault's: whether it shows an item, if it says.
-        vault_item: Option<bool>,
+        /// The tag read as a vault's: its `shared_data`, if it has one.
+        vault: Option<melon_world::ticker::VaultShared>,
     },
     /// `ClientboundOpenSignEditorPacket`.
     OpenSignEditor {
@@ -770,9 +770,7 @@ fn block_entity_data(r: &mut Reader<'_>) -> Result<GameEvent> {
             .as_ref()
             .and_then(crate::play::level::chunk::head_of_tag),
         sign: tag.as_ref().map_or_default(Sign::from_nbt),
-        vault_item: tag
-            .as_ref()
-            .and_then(melon_world::ticker::vault_display_item),
+        vault: tag.as_ref().and_then(melon_world::ticker::vault_shared),
     })
 }
 

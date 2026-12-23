@@ -55,9 +55,9 @@ impl Level {
 
     /// The blocks with a client ticker but nothing drawn
     /// ([`crate::block_entity::TICKER_STATES`]).
-    pub fn tickers(&self) -> impl Iterator<Item = Ticker> + '_ {
+    pub fn tickers(&self) -> impl Iterator<Item = &Ticker> + '_ {
         self.furnished_chunks()
-            .flat_map(|loaded| loaded.tickers.iter().copied())
+            .flat_map(|loaded| loaded.tickers.iter())
     }
 
     /// The game time as the game last told ([`Self::set_game_time`]).

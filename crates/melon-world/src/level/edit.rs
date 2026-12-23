@@ -144,9 +144,9 @@ impl Level {
         }
     }
 
-    /// `ClientboundBlockEntityDataPacket` for a vault: whether its
-    /// `shared_data` shows an item (`VaultSharedData.hasDisplayItem`).
-    pub fn set_vault_item(&mut self, [x, y, z]: [i32; 3], shown: bool) {
+    /// `ClientboundBlockEntityDataPacket` for a vault: its `shared_data`
+    /// (`VaultSharedData.set`).
+    pub fn set_vault_shared(&mut self, [x, y, z]: [i32; 3], shared: crate::ticker::VaultShared) {
         if !self
             .block_state(x, y, z)
             .is_some_and(crate::ticker::is_vault)
@@ -157,7 +157,7 @@ impl Level {
             return;
         };
         if let Some(vault) = loaded.tickers.iter_mut().find(|t| t.pos == [x, y, z]) {
-            vault.display_item = shown;
+            vault.vault = shared;
         }
     }
 
@@ -211,19 +211,23 @@ mod tests {
         let pos = [1, 64, 2];
         level.set_game_time(5);
         level.set_block(pos, a, false);
-        level.set_vault_item(pos, true);
+        let shown = crate::ticker::VaultShared {
+            display_item: true,
+            ..Default::default()
+        };
+        level.set_vault_shared(pos, shown);
         level.set_game_time(9);
         level.set_block(pos, b, false);
         let kept = level.tickers().collect::<Vec<_>>();
         assert_eq!(
-            (kept.len(), kept[0].since, kept[0].display_item),
+            (kept.len(), kept[0].since, kept[0].vault.display_item),
             (1, 5, true)
         );
         level.set_block(pos, 1, false);
         level.set_block(pos, a, false);
         let fresh = level.tickers().collect::<Vec<_>>();
         assert_eq!(
-            (fresh.len(), fresh[0].since, fresh[0].display_item),
+            (fresh.len(), fresh[0].since, fresh[0].vault.display_item),
             (1, 9, false)
         );
     }

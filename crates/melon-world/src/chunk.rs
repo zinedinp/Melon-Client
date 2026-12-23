@@ -642,9 +642,8 @@ pub struct ChunkScan {
     /// World positions of the blocks with a client ticker but nothing drawn
     /// ([`crate::block_entity::TICKER_STATES`]).
     pub tickers: Vec<[i32; 3]>,
-    /// The vaults among them whose `shared_data` shows an item
-    /// (`VaultSharedData.hasDisplayItem`).
-    pub vault_items: Vec<[i32; 3]>,
+    /// The vaults among them with a `shared_data`, and what it holds.
+    pub vaults: Vec<([i32; 3], crate::ticker::VaultShared)>,
 }
 
 impl ChunkScan {

@@ -32,14 +32,21 @@ impl LoadedChunk {
     /// Takes the chunk's [`ChunkScan`](crate::chunk::ChunkScan); its block
     /// entities are made at game time `now`.
     pub(super) fn new(mut chunk: Chunk, now: i64) -> Self {
-        let scan = std::mem::take(&mut chunk.scan);
+        let mut scan = std::mem::take(&mut chunk.scan);
         let tickers = scan
             .tickers
             .iter()
-            .map(|&pos| Ticker {
-                pos,
-                since: now,
-                display_item: scan.vault_items.contains(&pos),
+            .map(|&pos| {
+                let vault = scan
+                    .vaults
+                    .iter()
+                    .position(|(p, _)| *p == pos)
+                    .map(|i| scan.vaults.swap_remove(i).1);
+                Ticker {
+                    pos,
+                    since: now,
+                    vault: vault.unwrap_or_default(),
+                }
             })
             .collect();
         Self {
@@ -85,7 +92,7 @@ impl LoadedChunk {
             self.tickers.push(Ticker {
                 pos,
                 since: now,
-                display_item: false,
+                vault: crate::ticker::VaultShared::default(),
             });
         }
     }
