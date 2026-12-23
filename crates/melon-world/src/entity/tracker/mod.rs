@@ -226,6 +226,8 @@ pub struct ClientEntity {
     golem: (i32, i32),
     /// A warden's tendrils and heartbeat.
     pub warden: mobs::warden::WardenClock,
+    /// `EnderDragon.flightHistory`; `None` for any other kind.
+    dragon_flight: Option<Box<mobs::dragon::FlightHistory>>,
     /// An illusioner's mirror images; `None` for any other kind.
     illusion: Option<Box<crate::entity::illusion::Illusion>>,
     /// Sounds the entity makes itself this tick (a warden's heartbeat),
@@ -352,9 +354,7 @@ pub(crate) const CUSTOM_MOVE_TICKS: u32 = 40;
 impl ClientEntity {
     /// `recreateFromPacket`; `None` for a type the registry doesn't know.
     pub fn spawn(add: &AddEntity) -> Option<Self> {
-        let ty = EntityType::from_raw(u16::try_from(add.kind).ok()?)?;
-        let kind = EntityKind::of(ty);
-        note_spawn(add, ty, kind);
+        let (ty, kind) = spawn_type(add)?;
         let (pos, attrs) = (DVec3::from_array(add.pos), type_attrs(ty));
         Some(Self {
             id: add.id,
@@ -396,6 +396,7 @@ impl ClientEntity {
             anim: Default::default(),
             golem: (0, 0),
             warden: mobs::warden::WardenClock::default(),
+            dragon_flight: None,
             illusion: (kind == EntityKind::Illusioner).then(Box::default),
             sounds: Vec::new(),
             random: JavaRandom::create(),
@@ -741,6 +742,14 @@ impl ClientEntity {
             _ => {}
         }
     }
+}
+
+/// The type and kind `add` spawns, noted for the probe.
+fn spawn_type(add: &AddEntity) -> Option<(&'static EntityType, EntityKind)> {
+    let ty = EntityType::from_raw(u16::try_from(add.kind).ok()?)?;
+    let kind = EntityKind::of(ty);
+    note_spawn(add, ty, kind);
+    Some((ty, kind))
 }
 
 /// The probe's count of spawns, and a note of the first of a kind not drawn.

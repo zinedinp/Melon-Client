@@ -150,6 +150,9 @@ pub struct Placement {
     /// A move in the scaled model's space before its 1.501 drop (a
     /// sulfur cube's `vOffset`).
     pub offset: Vec3,
+    /// `EnderDragonRenderer.submit`'s turn (degrees about Y, then X), in
+    /// place of a living body's.
+    pub dragon_turn: Option<(f32, f32)>,
 }
 
 impl Default for Placement {
@@ -163,6 +166,7 @@ impl Default for Placement {
             fish: None,
             extra_pitch: 0.0,
             offset: Vec3::ZERO,
+            dragon_turn: None,
         }
     }
 }
@@ -170,6 +174,15 @@ impl Default for Placement {
 /// `LivingEntityRenderer.submit`'s transform: `EntityRenderDispatcher`
 #[must_use]
 pub fn root_transform(state: &LivingRenderState, placement: Placement) -> Mat4 {
+    if let Some((y_degrees, x_degrees)) = placement.dragon_turn {
+        // Not a `LivingEntityRenderer`: no scale, body turn or death fall.
+        return Mat4::from_translation(state.position)
+            * Mat4::rot_y_deg(y_degrees)
+            * Mat4::rot_x_deg(x_degrees)
+            * Mat4::from_translation(Vec3::new(0.0, 0.0, 1.0))
+            * Mat4::from_scale(Vec3::new(-1.0, -1.0, 1.0))
+            * Mat4::from_translation(Vec3::new(0.0, -1.501, 0.0));
+    }
     let bob = placement.fish.map_or(0.0, |fish| fish.bob);
     // `poseStack.scale(scale)` before `setupRotations`, which takes its
     // moves in the scaled space (`boundingBoxHeight / entityScale`).

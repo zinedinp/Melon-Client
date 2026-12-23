@@ -1479,7 +1479,7 @@ impl MobModel {
                 ravager::setup_anim(parts, pose, &input.living, input.ravager);
             }
             Rig::Wither(parts) => wither::setup_anim(parts, pose, &input.living, input.wither),
-            Rig::Dragon(parts) => dragon::setup_anim(parts, pose, input.dragon),
+            Rig::Dragon(parts) => dragon::setup_anim(parts, pose, &input.dragon),
             Rig::Shulker(parts) => {
                 shulker::setup_anim(parts, pose, &input.living, input.shulker);
             }

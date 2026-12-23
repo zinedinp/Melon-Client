@@ -357,6 +357,12 @@ impl ClientEntity {
             EntityKind::Axolotl => self.tick_axolotl(),
             _ => {}
         }
+        // `EnderDragon.aiStep`: a living dragon records its height and turn.
+        if self.kind == EntityKind::EnderDragon && !self.appearance.dying() {
+            self.dragon_flight
+                .get_or_insert_default()
+                .record(self.pos.y, wrap_degrees(self.yaw));
+        }
         if self.kind.is_squid() {
             self.squid.tick(self.in_water, moved);
             self.body = self.squid.y_body;
@@ -577,6 +583,19 @@ impl ClientEntity {
     }
 
     /// `SquidRenderState`: the tentacle angle, and how the body lies.
+    /// `EnderDragonRenderState.getHistoricalPos` for delays 0 to 23; a
+    /// dying dragon's at partial 0 (`state.partialTicks`).
+    pub fn dragon_history(&self, partial: f32) -> [mobs::dragon::Sample; mobs::dragon::SAMPLES] {
+        let partial = if self.appearance.dying() {
+            0.0
+        } else {
+            partial
+        };
+        self.dragon_flight
+            .as_ref()
+            .map_or_else(Default::default, |history| history.samples(partial))
+    }
+
     pub(crate) fn squid_pose(&self, partial: f32) -> (f32, mobs::squid::Tilt) {
         (
             self.squid.tentacle_angle(partial),

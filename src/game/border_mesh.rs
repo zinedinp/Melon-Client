@@ -50,7 +50,9 @@ impl BorderMesh {
                     Ok(mesh) => sides.push(mesh),
                     Err(e) => {
                         melon_base::warn!("World border mesh failed: {e:#}");
-                        sides.into_iter().for_each(|m| renderer.free_mesh(m));
+                        for mesh in sides {
+                            renderer.free_mesh(mesh);
+                        }
                         return;
                     }
                 }
@@ -89,7 +91,9 @@ impl BorderMesh {
 
     pub(super) fn clear(&mut self, renderer: &mut ActiveRenderer) {
         if let Some(built) = self.built.take() {
-            built.sides.into_iter().for_each(|m| renderer.free_mesh(m));
+            for mesh in built.sides {
+                renderer.free_mesh(mesh);
+            }
         }
     }
 }

@@ -271,10 +271,121 @@ impl DragonParts {
     }
 }
 
-/// `flapTime` from `EnderDragonRenderState` (0..1 around a wingbeat).
+/// `DragonFlightHistory.LENGTH`.
+const HISTORY: usize = 64;
+/// The delays the renderer and the model read, 0 to 23.
+pub const SAMPLES: usize = 24;
+
+/// `DragonFlightHistory.Sample`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Sample {
+    pub y: f64,
+    pub y_rot: f32,
+}
+
+/// `DragonFlightHistory`: the height and turn of the last 64 ticks.
+#[derive(Clone, Debug)]
+pub struct FlightHistory {
+    samples: [Sample; HISTORY],
+    head: Option<usize>,
+}
+
+impl Default for FlightHistory {
+    fn default() -> Self {
+        Self {
+            samples: [Sample::default(); HISTORY],
+            head: None,
+        }
+    }
+}
+
+impl FlightHistory {
+    /// `record`: the first sample fills the whole history.
+    pub fn record(&mut self, y: f64, y_rot: f32) {
+        let sample = Sample { y, y_rot };
+        let head = match self.head {
+            None => {
+                self.samples = [sample; HISTORY];
+                0
+            }
+            Some(head) => (head + 1) % HISTORY,
+        };
+        self.head = Some(head);
+        self.samples[head] = sample;
+    }
+
+    fn get(&self, delay: usize) -> Sample {
+        let head = self.head.unwrap_or(HISTORY - 1);
+        self.samples[(head + HISTORY - delay % HISTORY) % HISTORY]
+    }
+
+    /// `get(delay, partialTicks)`.
+    #[must_use]
+    pub fn at(&self, delay: usize, partial: f32) -> Sample {
+        let (now, old) = (self.get(delay), self.get(delay + 1));
+        Sample {
+            y: old.y + f64::from(partial) * (now.y - old.y),
+            y_rot: crate::entity::living::rot_lerp(partial, old.y_rot, now.y_rot),
+        }
+    }
+
+    /// Delays 0 to 23 at `partial`.
+    #[must_use]
+    pub fn samples(&self, partial: f32) -> [Sample; SAMPLES] {
+        std::array::from_fn(|delay| self.at(delay, partial))
+    }
+}
+
+/// What `EnderDragonRenderState.getHeadPartYOffset` reads of the phase.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Perch {
+    #[default]
+    Flying,
+    /// `isSitting`.
+    Sitting,
+    /// `isLandingOrTakingOff`, with `distanceToEgg`.
+    Landing(f64),
+}
+
+impl Perch {
+    /// `EnderDragonPhase` id: LANDING 3, TAKEOFF 4, the sitting ones 5 to 7.
+    #[must_use]
+    pub fn of_phase(phase: i32, distance_to_egg: f64) -> Self {
+        match phase {
+            3 | 4 => Self::Landing(distance_to_egg),
+            5..=7 => Self::Sitting,
+            _ => Self::Flying,
+        }
+    }
+
+    /// `getHeadPartYOffset`.
+    fn head_offset(self, part: usize, body: Sample, at: Sample) -> f32 {
+        let part_f = part.nearest_as::<f64>();
+        let result = match self {
+            Self::Landing(distance) => part_f / (distance / 4.0).max(1.0),
+            Self::Sitting => part_f,
+            Self::Flying if part == 6 => 0.0,
+            Self::Flying => at.y - body.y,
+        };
+        result.nearest_as::<f32>()
+    }
+}
+
+/// `EnderDragonRenderState`: `flapTime` (0..1 around a wingbeat) and the
+/// flight history at the frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DragonPose {
     pub flap_time: f32,
+    pub history: [Sample; SAMPLES],
+    pub perch: Perch,
+}
+
+/// `EnderDragonRenderer.submit`'s turn, before the model: degrees about Y
+/// (`-yRot` of delay 7) and about X (the climb from delay 10 to 5, times 10).
+#[must_use]
+pub fn body_turn(history: &[Sample; SAMPLES]) -> (f32, f32) {
+    let climb = (history[5].y - history[10].y).nearest_as::<f32>();
+    (-history[7].y_rot, climb * 10.0)
 }
 
 /// `EnderDragonModel.posesLimbs`: each leg `[leg, tip, foot]`.
@@ -293,7 +404,7 @@ fn pose_limbs(
 }
 
 /// `EnderDragonModel.setupAnim` for idle flight.
-pub(crate) fn setup_anim(parts: &DragonParts, pose: &mut ModelPose, dragon: DragonPose) {
+pub(crate) fn setup_anim(parts: &DragonParts, pose: &mut ModelPose, dragon: &DragonPose) {
     let flap = dragon.flap_time * (PI * 2.0);
     pose[parts.jaw].pose.rotation.x = (angle::sin(flap) + 1.0) * 0.2;
     let mut bounce = angle::sin(flap - 1.0) + 1.0;
@@ -304,35 +415,7 @@ pub(crate) fn setup_anim(parts: &DragonParts, pose: &mut ModelPose, dragon: Drag
         root.offset.z = -48.0;
         root.rotation.x = bounce * 2.0 * (DEG_TO_RAD);
     }
-    let mut xx = pose[parts.neck[0]].pose.offset.x;
-    let mut yy = pose[parts.neck[0]].pose.offset.y;
-    let mut zz = pose[parts.neck[0]].pose.offset.z;
-    let rot2 = wrap_degrees(0.0);
-    let rot = wrap_degrees(rot2 / 2.0);
-    for i in 0..NECK {
-        let neck_x_rot = angle::cos(i.nearest_as::<f32>() * 0.45 + flap) * 0.15;
-        let neck = &mut pose[parts.neck[i]].pose;
-        neck.rotation.y = wrap_degrees(0.0) * (DEG_TO_RAD) * 1.5;
-        neck.rotation.x = neck_x_rot + 0.0;
-        neck.rotation.z = -wrap_degrees(0.0 - rot) * (DEG_TO_RAD) * 1.5;
-        neck.offset.y = yy;
-        neck.offset.z = zz;
-        neck.offset.x = xx;
-        let (sy, cy) = (angle::sin(neck.rotation.y), angle::cos(neck.rotation.y));
-        let (sx, cx) = (angle::sin(neck.rotation.x), angle::cos(neck.rotation.x));
-        xx -= sy * cx * 10.0;
-        yy += sx * 10.0;
-        zz -= cy * cx * 10.0;
-    }
-    {
-        let head = &mut pose[parts.head].pose;
-        head.offset.y = yy;
-        head.offset.z = zz;
-        head.offset.x = xx;
-        head.rotation.y = wrap_degrees(0.0) * (DEG_TO_RAD);
-        head.rotation.x = wrap_degrees(0.0) * (DEG_TO_RAD) * 1.5 * 5.0;
-        head.rotation.z = -wrap_degrees(0.0 - rot) * (DEG_TO_RAD);
-    }
+    let rot2 = pose_neck(parts, pose, dragon, flap);
     pose[parts.body].pose.rotation.z = -rot2 * 1.5 * (DEG_TO_RAD);
     {
         let wing = &mut pose[parts.left_wing].pose;
@@ -373,16 +456,68 @@ pub(crate) fn setup_anim(parts: &DragonParts, pose: &mut ModelPose, dragon: Drag
             parts.right_hind_foot,
         ],
     );
+    pose_tail(parts, pose, dragon, flap);
+}
+
+/// The neck and head of `setupAnim`, following the flight history; the
+/// body's roll (`rot2`, degrees).
+fn pose_neck(parts: &DragonParts, pose: &mut ModelPose, dragon: &DragonPose, flap: f32) -> f32 {
+    let mut xx = pose[parts.neck[0]].pose.offset.x;
+    let mut yy = pose[parts.neck[0]].pose.offset.y;
+    let mut zz = pose[parts.neck[0]].pose.offset.z;
+    let h = &dragon.history;
+    let start = h[6];
+    let rot2 = wrap_degrees(h[5].y_rot - h[10].y_rot);
+    let rot = wrap_degrees(h[5].y_rot + rot2 / 2.0);
+    for i in 0..NECK {
+        let point = h[5 - i];
+        let neck_x_rot = angle::cos(i.nearest_as::<f32>() * 0.45 + flap) * 0.15;
+        let offset = dragon.perch.head_offset(i, start, point);
+        let neck = &mut pose[parts.neck[i]].pose;
+        neck.rotation.y = wrap_degrees(point.y_rot - start.y_rot) * DEG_TO_RAD * 1.5;
+        neck.rotation.x = neck_x_rot + offset * DEG_TO_RAD * 1.5 * 5.0;
+        neck.rotation.z = -wrap_degrees(point.y_rot - rot) * DEG_TO_RAD * 1.5;
+        neck.offset.y = yy;
+        neck.offset.z = zz;
+        neck.offset.x = xx;
+        let (sy, cy) = (angle::sin(neck.rotation.y), angle::cos(neck.rotation.y));
+        let (sx, cx) = (angle::sin(neck.rotation.x), angle::cos(neck.rotation.x));
+        xx -= sy * cx * 10.0;
+        yy += sx * 10.0;
+        zz -= cy * cx * 10.0;
+    }
+    {
+        let head = &mut pose[parts.head].pose;
+        head.offset.y = yy;
+        head.offset.z = zz;
+        head.offset.x = xx;
+        let current = h[0];
+        let offset = dragon.perch.head_offset(6, start, current);
+        head.rotation.y = wrap_degrees(current.y_rot - start.y_rot) * DEG_TO_RAD;
+        head.rotation.x = wrap_degrees(offset) * DEG_TO_RAD * 1.5 * 5.0;
+        head.rotation.z = -wrap_degrees(current.y_rot - rot) * DEG_TO_RAD;
+    }
+    rot2
+}
+
+/// The tail of `setupAnim`, trailing the flight history.
+fn pose_tail(parts: &DragonParts, pose: &mut ModelPose, dragon: &DragonPose, flap: f32) {
+    let h = &dragon.history;
+    let rot2 = wrap_degrees(h[5].y_rot - h[10].y_rot);
+    let rot = wrap_degrees(h[5].y_rot + rot2 / 2.0);
     let mut tail_x_rot = 0.0;
-    yy = pose[parts.tail[0]].pose.offset.y;
-    zz = pose[parts.tail[0]].pose.offset.z;
-    xx = pose[parts.tail[0]].pose.offset.x;
+    let mut yy = pose[parts.tail[0]].pose.offset.y;
+    let mut zz = pose[parts.tail[0]].pose.offset.z;
+    let mut xx = pose[parts.tail[0]].pose.offset.x;
+    let start = h[11];
     for i in 0..TAIL {
+        let point = h[12 + i];
         tail_x_rot += angle::sin(i.nearest_as::<f32>() * 0.45 + flap) * 0.05;
+        let climb = (point.y - start.y).nearest_as::<f32>();
         let tail = &mut pose[parts.tail[i]].pose;
-        tail.rotation.y = (wrap_degrees(0.0) * 1.5 + 180.0) * (DEG_TO_RAD);
-        tail.rotation.x = tail_x_rot;
-        tail.rotation.z = wrap_degrees(0.0 - rot) * (DEG_TO_RAD) * 1.5;
+        tail.rotation.y = (wrap_degrees(point.y_rot - start.y_rot) * 1.5 + 180.0) * DEG_TO_RAD;
+        tail.rotation.x = tail_x_rot + climb * DEG_TO_RAD * 1.5 * 5.0;
+        tail.rotation.z = wrap_degrees(point.y_rot - rot) * DEG_TO_RAD * 1.5;
         tail.offset.y = yy;
         tail.offset.z = zz;
         tail.offset.x = xx;
@@ -411,7 +546,11 @@ mod tests {
         let parts = DragonParts::find(&model);
         let at = |flap_time: f32| {
             let mut pose = model.initial_pose();
-            setup_anim(&parts, &mut pose, DragonPose { flap_time });
+            let pose_in = DragonPose {
+                flap_time,
+                ..Default::default()
+            };
+            setup_anim(&parts, &mut pose, &pose_in);
             pose
         };
         let (a, b) = (at(0.0), at(0.25));
@@ -426,5 +565,22 @@ mod tests {
         );
         assert_eq!(texture(), TEXTURE);
         assert_eq!(eyes_texture(), EYES_TEXTURE);
+    }
+
+    /// The body faces `-yRot` of seven ticks back, and the history fills
+    /// from its first sample.
+    #[test]
+    fn the_body_turns_to_the_yaw_seven_ticks_back() {
+        let mut history = FlightHistory::default();
+        let mut yaw = 10.0;
+        history.record(70.0, yaw);
+        for _ in 0..7 {
+            yaw += 5.0;
+            history.record(70.0, yaw);
+        }
+        let samples = history.samples(1.0);
+        assert_eq!(samples[23].y_rot, 10.0);
+        assert_eq!(body_turn(&samples), (-10.0, 0.0));
+        assert_eq!(samples[0].y_rot, 45.0);
     }
 }

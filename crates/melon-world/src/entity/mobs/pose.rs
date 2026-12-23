@@ -498,8 +498,12 @@ fn mob_poses(input: &mut PoseInput, entity: &ClientEntity, partial: f32) {
             0.0
         },
     };
+    // `distanceToEgg`: to the podium's top, taken at the fight origin.
+    let egg = entity.pos(partial) - glam::DVec3::new(0.5, 64.5, 0.5);
     input.dragon = dragon::DragonPose {
         flap_time: (age_in_ticks * 0.1).fract(),
+        history: entity.dragon_history(partial),
+        perch: dragon::Perch::of_phase(a.dragon_phase, egg.length_squared()),
     };
     input.phantom_flap = phantom::flap_time(entity.id, age_in_ticks);
     input.flags.set(

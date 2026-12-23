@@ -1,8 +1,8 @@
 //! How the renderer places a mob.
 
 use super::{
-    ClientEntity, EntityKind, LivingRenderState, Placement, Vec3, creeper, fish, fox, golem,
-    phantom, projectile, sulfur_cube, wither,
+    ClientEntity, EntityKind, LivingRenderState, Placement, Vec3, creeper, dragon, fish, fox,
+    golem, phantom, projectile, sulfur_cube, wither,
 };
 use crate::entity::appearance::AppearanceFlag;
 use miraculix::cast::Cast;
@@ -88,6 +88,9 @@ pub fn placement(entity: &ClientEntity, partial: f32) -> Placement {
         }
         EntityKind::Wither => {
             placement.scale *= wither::scale(entity.appearance.wither_invul, partial);
+        }
+        EntityKind::EnderDragon => {
+            placement.dragon_turn = Some(dragon::body_turn(&entity.dragon_history(partial)));
         }
         _ => {}
     }
