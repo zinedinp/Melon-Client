@@ -9,7 +9,8 @@ use melon_core::util::random::JavaRandom;
 use melon_world::level::Level;
 use melon_world::particle::client::{block_name, prop};
 use melon_world::particle::{Kind, ParticleData, ParticleSpec, Spawn};
-use melon_world::ticker::{Ticker, noxious_gas_source};
+use melon_world::ticker::{Ticker, VaultShared, geyser_launch, noxious_gas_source};
+use miraculix::cast::Cast;
 
 /// `PotentSulfurBlockEntity.PARTICLE_FREQUENCY_TICKS`.
 const PARTICLE_TICKS: i64 = 20;
@@ -50,6 +51,69 @@ fn next_double(random: &mut JavaRandom, min: f64, max: f64) -> f64 {
     }
 }
 
+/// `VaultBlockEntity.Client.PARTICLE_TICK_RATE`.
+const VAULT_PARTICLE_TICKS: i64 = 20;
+
+/// A player as `Level.getPlayerByUUID` finds it: `position()` and `getBbHeight()`.
+#[derive(Clone, Copy)]
+struct Seen {
+    feet: DVec3,
+    height: f32,
+}
+
+/// `VaultBlockEntity.Client.keyholePos`: half a block out of its face, 1.75 up.
+fn keyhole(pos: [i32; 3], state: u16) -> DVec3 {
+    let (dx, dz) = match prop(state, "facing").as_deref() {
+        Some("north") => (0.0, -1.0),
+        Some("south") => (0.0, 1.0),
+        Some("west") => (-1.0, 0.0),
+        Some("east") => (1.0, 0.0),
+        _ => (0.0, 0.0),
+    };
+    let [x, y, z] = pos.map(f64::from);
+    DVec3::new(x + 0.5 + dx * 0.5, y + 1.75, z + 0.5 + dz * 0.5)
+}
+
+/// `VaultBlockEntity.Client.emitConnectionParticlesForNearbyPlayers`: two to
+/// five from the keyhole toward the middle of each connected player in
+/// `connected_particles_range` (`isWithinConnectionRange`, block positions).
+fn vault_connection_particles(
+    (pos, state): ([i32; 3], u16),
+    shared: &VaultShared,
+    player: impl Fn(uuid::Uuid) -> Option<Seen>,
+    random: &mut JavaRandom,
+    out: &mut Vec<Spawn>,
+) {
+    if shared.connected_players.is_empty() {
+        return;
+    }
+    let from = keyhole(pos, state);
+    let range = shared.connected_particles_range * shared.connected_particles_range;
+    for &id in &shared.connected_players {
+        let Some(seen) = player(id) else {
+            continue;
+        };
+        // `blockPosition().distSqr(pos)`.
+        let block = seen.feet.floor().to_array().map(Cast::saturating_as::<i32>);
+        let dist = (0..3)
+            .map(|i| f64::from(block[i]) - f64::from(pos[i]))
+            .map(|d| d * d)
+            .sum::<f64>();
+        if dist > range {
+            continue;
+        }
+        // `emitConnectionParticlesForPlayer`.
+        let middle = seen.feet + DVec3::new(0.0, f64::from(seen.height / 2.0), 0.0);
+        let to = middle - from;
+        let count = random.next_int(4) + 2;
+        for _ in 0..count {
+            let mut jitter = || f64::from(random.next_float() - 0.5);
+            let vel = to + DVec3::new(jitter(), jitter(), jitter());
+            out.push(Spawn::simple(Kind::VaultConnection, from, vel));
+        }
+    }
+}
+
 /// `VaultBlockEntity.Client.emitIdleParticles`: half the ticks a smoke
 /// somewhere in the cage (`randomPosInsideCage`), and a flame with it while
 /// it shows an item.
@@ -64,7 +128,7 @@ fn vault_idle_particles(vault: &Ticker, state: u16, random: &mut JavaRandom, out
         z + next_double(random, 0.1, 0.9),
     );
     out.push(Spawn::simple(Kind::Smoke, at, DVec3::ZERO));
-    if vault.display_item {
+    if vault.vault.display_item {
         let flame = if prop(state, "ominous").as_deref() == Some("true") {
             Kind::SoulFireFlame
         } else {
@@ -77,7 +141,7 @@ fn vault_idle_particles(vault: &Ticker, state: u16, random: &mut JavaRandom, out
 /// `VaultBlockEntity.Client.playIdleSounds`: while it shows an item, a 2%
 /// chance a tick of its ambience.
 fn vault_idle_sound(vault: &Ticker, random: &mut JavaRandom) -> Option<SoundInstance<'static>> {
-    if !vault.display_item || random.next_float() > 0.02 {
+    if !vault.vault.display_item || random.next_float() > 0.02 {
         return None;
     }
     let volume = random.next_float() * 0.25 + 0.75;
