@@ -1,7 +1,9 @@
 //! What the loom offers and shows.
 
 use pumpkin_data::banner_pattern::BannerPattern;
-use pumpkin_data::data_component_impl::{BannerPatternsImpl, DyeImpl, ProvidesBannerPatternsImpl};
+use pumpkin_data::data_component_impl::{
+    BannerPatternHolder, BannerPatternsImpl, DyeImpl, ProvidesBannerPatternsImpl,
+};
 use pumpkin_data::dye_color::DyeColor;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::tag::{self, RegistryKey};
@@ -52,7 +54,11 @@ pub fn layers(banner: &ItemStack) -> Vec<(BannerPattern, DyeColor)> {
             patterns
                 .layers
                 .iter()
-                .filter_map(|layer| Some((BannerPattern::from_name(&layer.pattern)?, layer.color)))
+                .filter_map(|layer| match &layer.pattern {
+                    BannerPatternHolder::Reference(pattern) => Some((*pattern, layer.color)),
+                    // Inline patterns carry no built-in registry entry.
+                    BannerPatternHolder::Inline { .. } => None,
+                })
                 .collect()
         })
 }
