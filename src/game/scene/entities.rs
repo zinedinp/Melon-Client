@@ -149,11 +149,14 @@ impl InWorld {
             params,
             &mut draws,
         );
+        // `renderDistance * 16`, and `Camera.depthFar`: four render
+        // distances, or the cloud range when farther.
+        let range = f64::from(config.render_distance) * 16.0;
+        let depth_far = (range * 4.0).max(f64::from(config.cloud_range) * 16.0);
         self.border_mesh.draw(
             renderer,
             &self.border,
-            camera.position,
-            (f64::from(config.render_distance) * 16.0).max(3.0),
+            (camera.position, range.max(3.0), depth_far),
             assets.forcefield,
             &mut draws,
         );

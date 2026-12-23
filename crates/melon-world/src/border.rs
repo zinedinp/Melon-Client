@@ -225,83 +225,106 @@ impl WorldBorder {
         ]
     }
 
-    /// `WorldBorderRenderer`'s wall.
+    /// `WorldBorderRenderer.extract`'s alpha: one for every side, from the
+    /// nearest; zero when the camera is deep inside or far outside.
+    #[must_use]
+    pub fn wall_alpha(&self, camera: DVec3, range: f64) -> f64 {
+        let (min_x, min_z, max_x, max_z) = self.bounds();
+        let deep_inside = camera.x < max_x - range
+            && camera.x > min_x + range
+            && camera.z < max_z - range
+            && camera.z > min_z + range;
+        let far_outside = camera.x < min_x - range
+            || camera.x > max_x + range
+            || camera.z < min_z - range
+            || camera.z > max_z + range;
+        if deep_inside || far_outside {
+            return 0.0;
+        }
+        (1.0 - self.distance_to(camera.x, camera.z) / range)
+            .powi(4)
+            .clamp(0.0, 1.0)
+    }
+
+    /// `WorldBorderRenderState.closestBorder` and `WorldBorderRenderer.draw`:
+    /// which sides of [`Self::wall`] are nearer than `range` (outside, all).
+    #[must_use]
+    pub fn wall_sides(&self, camera: DVec3, range: f64) -> [bool; 4] {
+        let (min_x, min_z, max_x, max_z) = self.bounds();
+        [
+            max_z - camera.z,
+            camera.x - min_x,
+            camera.z - min_z,
+            max_x - camera.x,
+        ]
+        .map(|distance| distance < range)
+    }
+
+    /// `WorldBorderRenderer.rebuildWorldBorderBuffer`: the four sides in
+    /// `Direction.get2DDataValue` order (south, west, north, east), each
+    /// from world height `-half_height` to `half_height`, `range` round
+    /// the camera, relative to `origin`, uncoloured (`ColorModulator` tints
+    /// them). Each wall runs its own way round, two blocks a texture and
+    /// `v` growing downward, so the stripes wind round the corners.
     #[must_use]
     pub fn wall(
         &self,
         camera: DVec3,
         origin: glam::IVec3,
         range: f64,
-        height: f64,
-        scroll: f32,
-    ) -> Vec<WorldVertex> {
+        half_height: f64,
+    ) -> [[WorldVertex; 4]; 4] {
+        const OFFSET: f64 = 0.01;
         let (min_x, min_z, max_x, max_z) = self.bounds();
-        let [r, g, b] = self.status().color();
         let at = origin.as_dvec3();
-        let mut out = Vec::new();
-        let sides = [
-            (camera.x - min_x, min_x, true),
-            (max_x - camera.x, max_x, true),
-            (camera.z - min_z, min_z, false),
-            (max_z - camera.z, max_z, false),
-        ];
-        for (distance, line, along_z) in sides {
-            let distance = distance.abs();
-            if distance >= range {
-                continue;
-            }
-            let alpha = ((1.0 - distance / range).powi(4).nearest_as::<f32>() * 255.0)
-                .round()
-                .saturating_as::<u8>();
-            if alpha == 0 {
-                continue;
-            }
-            let (start, end) = if along_z {
-                (camera.z - range, camera.z + range)
-            } else {
-                (camera.x - range, camera.x + range)
-            };
-            let (lo, hi) = if along_z {
-                (min_z, max_z)
-            } else {
-                (min_x, max_x)
-            };
-            let (start, end) = (start.max(lo), end.min(hi));
-            if end <= start {
-                continue;
-            }
-            let u0 = scroll + (start * 0.5).rem_euclid(1.0).nearest_as::<f32>();
-            let u1 = u0 + ((end - start) * 0.5).nearest_as::<f32>();
-            let bottom = camera.y - height;
-            let top = camera.y + height;
-            let v_of = |y: f64| scroll + (y * 0.5).rem_euclid(1.0).nearest_as::<f32>();
-            let v_bottom = v_of(bottom);
-            let v_top = v_bottom + ((top - bottom) * 0.5).nearest_as::<f32>();
-            let corner = |along: f64, y: f64, u: f32, v: f32| {
-                let p = if along_z {
-                    DVec3::new(line, y, along)
-                } else {
-                    DVec3::new(along, y, line)
-                };
-                WorldVertex {
-                    pos: (p - at).as_vec3().to_array(),
-                    uv: [u, v],
-                    color: [r, g, b, alpha],
-                    light: WorldVertex::SENTINEL_LIGHT,
-                    face: 0,
-                    block_id: 0,
-                }
-            };
-            let quad = [
-                corner(start, bottom, u0, v_bottom),
-                corner(end, bottom, u1, v_bottom),
-                corner(end, top, u1, v_top),
-                corner(start, top, u0, v_top),
-            ];
-            out.extend(quad);
-            out.extend([quad[3], quad[2], quad[1], quad[0]]);
-        }
-        out
+        let (border_min_x, border_max_x) = (min_x + OFFSET, max_x - OFFSET);
+        let (border_min_z, border_max_z) = (min_z + OFFSET, max_z - OFFSET);
+        let lo_z = (camera.z - range).floor().max(border_min_z);
+        let hi_z = (camera.z + range).ceil().min(border_max_z);
+        let lo_x = (camera.x - range).floor().max(border_min_x);
+        let hi_x = (camera.x + range).ceil().min(border_max_x);
+        let start = |lo: f64| if lo.floor().rem_euclid(2.0) == 0.0 { 0.0 } else { 0.5 };
+        let (u0x, u1x) = (start(lo_x), start(lo_x) + (hi_x - lo_x) * 0.5);
+        let (u0z, u1z) = (start(lo_z), start(lo_z) + (hi_z - lo_z) * 0.5);
+        // Vanilla's phase follows the camera when the buffer was last built;
+        // a fixed one here.
+        let v0 = -(half_height * 0.5).rem_euclid(1.0);
+        let v1 = v0 + half_height;
+        let vertex = |x: f64, y: f64, z: f64, u: f64, v: f64| WorldVertex {
+            pos: (DVec3::new(x, y, z) - at).as_vec3().to_array(),
+            uv: [u.nearest_as::<f32>(), v.nearest_as::<f32>()],
+            color: [255; 4],
+            light: WorldVertex::SENTINEL_LIGHT,
+            face: 0,
+            block_id: 0,
+        };
+        let (bottom, top) = (-half_height, half_height);
+        [
+            [
+                vertex(lo_x, bottom, border_max_z, u0x, v1),
+                vertex(hi_x, bottom, border_max_z, u1x, v1),
+                vertex(hi_x, top, border_max_z, u1x, v0),
+                vertex(lo_x, top, border_max_z, u0x, v0),
+            ],
+            [
+                vertex(lo_x, bottom, lo_z, u0z, v1),
+                vertex(lo_x, bottom, hi_z, u1z, v1),
+                vertex(lo_x, top, hi_z, u1z, v0),
+                vertex(lo_x, top, lo_z, u0z, v0),
+            ],
+            [
+                vertex(hi_x, bottom, lo_z, u0x, v1),
+                vertex(lo_x, bottom, lo_z, u1x, v1),
+                vertex(lo_x, top, lo_z, u1x, v0),
+                vertex(hi_x, top, lo_z, u0x, v0),
+            ],
+            [
+                vertex(border_max_x, bottom, hi_z, u0z, v1),
+                vertex(border_max_x, bottom, lo_z, u1z, v1),
+                vertex(border_max_x, top, lo_z, u1z, v0),
+                vertex(border_max_x, top, hi_z, u0z, v0),
+            ],
+        ]
     }
 }
 
@@ -371,22 +394,25 @@ mod tests {
     #[test]
     fn the_wall_shows_only_sides_in_range_and_fades_in() {
         let border = at(100.0);
-        let far = border.wall(
-            DVec3::new(0.0, 64.0, 0.0),
-            glam::IVec3::ZERO,
-            32.0,
-            64.0,
-            0.0,
-        );
-        assert_eq!(far, [] as [crate::mesh::WorldVertex; 0]);
-        let near = border.wall(
-            DVec3::new(48.0, 64.0, 0.0),
-            glam::IVec3::ZERO,
-            32.0,
-            64.0,
-            0.0,
-        );
-        assert_eq!(near.len(), 8);
-        assert!(near[0].color[3] > 0);
+        let middle = DVec3::new(0.0, 64.0, 0.0);
+        assert_eq!(border.wall_alpha(middle, 32.0), 0.0);
+        let near = DVec3::new(48.0, 64.0, 0.0);
+        assert!(border.wall_alpha(near, 32.0) > 0.0);
+        assert_eq!(border.wall_sides(near, 32.0), [false, false, false, true]);
+    }
+
+    /// Two blocks a texture along each wall, `v` growing downward, and the
+    /// north wall running from east to west.
+    #[test]
+    fn the_texture_runs_round_the_walls_two_blocks_a_tile() {
+        let border = at(20.0);
+        let wall = border.wall(DVec3::new(0.0, 64.0, 0.0), glam::IVec3::ZERO, 32.0, 128.0);
+        for quad in &wall {
+            let length = (quad[1].pos[0] - quad[0].pos[0]).abs() + (quad[1].pos[2] - quad[0].pos[2]).abs();
+            assert!(((quad[1].uv[0] - quad[0].uv[0]) - length * 0.5).abs() < 1e-3);
+            assert!(quad[0].uv[1] > quad[3].uv[1] && quad[0].pos[1] < quad[3].pos[1]);
+        }
+        let north = &wall[2];
+        assert!(north[0].pos[0] > north[1].pos[0]);
     }
 }

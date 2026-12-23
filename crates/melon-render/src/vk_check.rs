@@ -237,6 +237,7 @@ fn world_pipelines(
         Mode::Lightning,
         Mode::EnergySwirl,
         Mode::Scrolled,
+        Mode::WorldBorder,
         Mode::Text,
         Mode::EntityTranslucent,
         Mode::TranslucentTerrain,

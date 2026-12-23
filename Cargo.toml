@@ -103,7 +103,7 @@ windows-sys = "0.101.0"
 winit = "0.30.13"
 # The login's key exchange.
 x25519-dalek = { version = "3.0.0", default-features = false }
-zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2"] }
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2"] }
 
 [workspace.lints.rust]
 # `pub` only where another crate can reach it; `pub(crate)` inside.

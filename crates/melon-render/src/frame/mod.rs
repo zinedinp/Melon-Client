@@ -279,6 +279,10 @@ pub enum Blending {
     /// Added onto what is behind it (`BlendFunction.LIGHTNING`: source
     /// alpha and one), depth tested and written: lightning bolts.
     Additive,
+    /// Slid by [`EntityDraw::scroll`] and added on without fog
+    /// (`RenderPipelines.worldBorder`, `BlendFunction.OVERLAY`): the world
+    /// border's wall, in [`RenderLayer::Border`].
+    Overlay,
 }
 
 impl Blending {
@@ -382,6 +386,9 @@ pub enum RenderLayer {
     Particles,
     /// Clouds and rain/snow, over the translucent terrain.
     Atmosphere,
+    /// The world border, after the weather (`LevelRenderer`'s
+    /// `worldBorderRenderer.render` last in the translucent part).
+    Border,
     /// The first-person hand: on top of the world, never inside a wall.
     Hand,
     /// `RenderTypes.outline`: an invisible glowing body, drawn only into the outline target.
@@ -389,7 +396,7 @@ pub enum RenderLayer {
 }
 
 impl RenderLayer {
-    pub(crate) const ORDER: [RenderLayer; 10] = [
+    pub(crate) const ORDER: [RenderLayer; 11] = [
         RenderLayer::Terrain,
         RenderLayer::Sky,
         RenderLayer::Entities,
@@ -399,6 +406,7 @@ impl RenderLayer {
         RenderLayer::Translucent,
         RenderLayer::Particles,
         RenderLayer::Atmosphere,
+        RenderLayer::Border,
         RenderLayer::Hand,
     ];
 

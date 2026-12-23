@@ -57,6 +57,8 @@ pub(crate) fn gbuffers(layer: RenderLayer, mode: Mode, block: bool) -> Option<&'
         (RenderLayer::Sky, Mode::Celestial) => "gbuffers_skytextured",
         (RenderLayer::Atmosphere, Mode::Clouds) => "gbuffers_clouds",
         (RenderLayer::Atmosphere, Mode::Weather) => "gbuffers_weather",
+        // Iris draws the world border through `gbuffers_textured`.
+        (RenderLayer::Border, Mode::WorldBorder) => "gbuffers_textured",
         (RenderLayer::Entities, Mode::Lightning) => "gbuffers_lightning",
         (RenderLayer::Entities, Mode::EntityTranslucent | Mode::Translucent) => {
             "gbuffers_entities_translucent"
@@ -103,6 +105,7 @@ pub(crate) fn render_stage(layer: RenderLayer, mode: Mode, block: bool) -> i32 {
         (RenderLayer::Particles, _) => 19,
         (RenderLayer::Atmosphere, Mode::Weather) => 21,
         (RenderLayer::Atmosphere, _) => 20,
+        (RenderLayer::Border, _) => 22,
         (RenderLayer::Sky, _) => 1,
         _ => 0,
     }

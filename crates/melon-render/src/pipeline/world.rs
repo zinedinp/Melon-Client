@@ -205,6 +205,9 @@ pub(crate) enum Mode {
     EnergySwirl,
     /// `RenderPipelines.BREEZE_WIND`.
     Scrolled,
+    /// `RenderPipelines.worldBorder`: slid, added on (`BlendFunction.OVERLAY`),
+    /// no cull, depth tested and written, no fog.
+    WorldBorder,
 }
 
 /// What a pipeline draws.
@@ -301,7 +304,8 @@ fn mode_cull(mode: Mode) -> Cull {
         | Mode::Celestial
         | Mode::SkyDisc
         | Mode::SkyGlow
-        | Mode::Outline => Cull::None,
+        | Mode::Outline
+        | Mode::WorldBorder => Cull::None,
     }
 }
 
@@ -328,7 +332,8 @@ fn mode_depth(mode: Mode) -> Option<DepthTest> {
         | Mode::Lightning
         | Mode::EnergySwirl
         | Mode::Scrolled
-        | Mode::WaterMask => Some(tested(true)),
+        | Mode::WaterMask
+        | Mode::WorldBorder => Some(tested(true)),
     }
 }
 
@@ -354,7 +359,9 @@ fn mode_blend(mode: Mode) -> Option<Blend> {
         | Mode::SkyGlow => Some(TRANSLUCENT),
         Mode::Lightning => Some(added((F::SrcAlpha, F::One), (F::SrcAlpha, F::One))),
         Mode::EnergySwirl => Some(added((F::One, F::One), (F::One, F::One))),
-        Mode::Celestial => Some(added((F::SrcAlpha, F::One), (F::One, F::Zero))),
+        Mode::Celestial | Mode::WorldBorder => {
+            Some(added((F::SrcAlpha, F::One), (F::One, F::Zero)))
+        }
         Mode::Crumbling => Some(added((F::DstColor, F::SrcColor), (F::One, F::Zero))),
         Mode::Glint => Some(added((F::SrcColor, F::One), (F::Zero, F::One))),
     }
@@ -516,6 +523,7 @@ fn fragment_shader(mode: Mode, geometry: Geometry) -> Shader {
         Mode::WaterMask => Shader::WorldWaterMaskFrag,
         Mode::Glint => Shader::WorldGlintFrag,
         Mode::EnergySwirl | Mode::Scrolled => Shader::WorldScrollFrag,
+        Mode::WorldBorder => Shader::WorldBorderFrag,
         _ => Shader::WorldFrag,
     }
 }

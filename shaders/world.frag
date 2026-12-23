@@ -147,6 +147,18 @@ void shade() {
     out_color = apply_fog(drop, frag_fog);
     return;
 #endif
+#ifdef WORLD_BORDER
+    // Vanilla `core/world_border.fsh`: the texture slid by `TextureMat`
+    // (`pc.params.xy`, the sampler repeats) times `ColorModulator` (the
+    // status colour, `pc.ambient`'s alpha in `frag_color.a`). No fog; the
+    // blend adds it on (`BlendFunction.OVERLAY`).
+    vec4 field = texture(atlas_sampler, frag_uv + pc.params.xy);
+    if (field.a == 0.0) {
+        discard;
+    }
+    out_color = field * vec4(frag_color.rgb * pc.ambient.rgb, frag_color.a);
+    return;
+#endif
 #ifdef SCROLL
     // `APPLY_TEXTURE_MATRIX` with an `OffsetTextureTransform` (energy swirl,
     // breeze wind). The offset rides in `pc.params.xy`: these meshes are

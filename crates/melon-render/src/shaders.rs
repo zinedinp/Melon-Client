@@ -104,6 +104,8 @@ pub enum Shader {
     WorldWaterMaskFrag,
     /// `world_scroll.frag`.
     WorldScrollFrag,
+    /// `world_border.frag`.
+    WorldBorderFrag,
     /// `world_outline.frag`.
     WorldOutlineFrag,
     /// Improved Transparency's stages (`pass::oit`) of the translucent

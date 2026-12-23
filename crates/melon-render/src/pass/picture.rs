@@ -164,7 +164,9 @@ impl<P: crate::Platform> Renderer<P> {
             let mode = match entity.blend {
                 Blending::Opaque => Mode::Opaque,
                 Blending::Text => Mode::Text,
-                Blending::Translucent | Blending::Additive => Mode::EntityTranslucent,
+                Blending::Translucent | Blending::Additive | Blending::Overlay => {
+                    Mode::EntityTranslucent
+                }
             };
             let at = (picture.view_proj * entity.model, Vec3::ZERO);
             let [r, g, b] = entity.light.unwrap_or([1.0; 3]);

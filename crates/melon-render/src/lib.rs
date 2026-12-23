@@ -261,6 +261,8 @@ struct Pipelines<B: majestix_core::backend::Backend> {
     energy_swirl: B::Pipeline,
     /// Slid and blended: the breeze's wind.
     scrolled: B::Pipeline,
+    /// Slid and added on, unfogged: the world border.
+    world_border: B::Pipeline,
     /// Text displays: blended, depth written.
     text: B::Pipeline,
     /// See-through models: blended, depth written, not offset.

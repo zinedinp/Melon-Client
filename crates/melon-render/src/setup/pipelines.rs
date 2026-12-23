@@ -102,6 +102,7 @@ fn create_vanilla<B: UiShaders>(
         lightning: world(Mode::Lightning)?,
         energy_swirl: world(Mode::EnergySwirl)?,
         scrolled: world(Mode::Scrolled)?,
+        world_border: world(Mode::WorldBorder)?,
         text: world(Mode::Text)?,
         entity_translucent: world(Mode::EntityTranslucent)?,
         clouds: world(Mode::Clouds)?,

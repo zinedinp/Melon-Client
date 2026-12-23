@@ -47,6 +47,7 @@ fn spirv_of(shader: Shader) -> &'static majestix_vk::Spirv<'static> {
         WorldCloudsFrag => "world_clouds.frag",
         WorldWaterMaskFrag => "world_water_mask.frag",
         WorldScrollFrag => "world_scroll.frag",
+        WorldBorderFrag => "world_border.frag",
         WorldOutlineFrag => "world_outline.frag",
         WorldTranslucentTerrainOitBoundsFrag => "world_translucent_terrain_oit_bounds.frag",
         WorldTranslucentTerrainOitTransmittanceFrag => "world_translucent_terrain_oit_transmittance.frag",

@@ -1,6 +1,6 @@
 //! The world border's wall (`WorldBorderRenderer`).
 
-use glam::{DVec3, Mat4};
+use glam::{DVec3, IVec3, Mat4};
 
 use crate::render::ActiveRenderer;
 use melon_base::gfx::TextureId;
@@ -8,62 +8,88 @@ use melon_render::{EntityDraw, MeshId, RenderLayer};
 use melon_world::border::WorldBorder;
 use miraculix::cast::Cast;
 
-/// How far above and below the camera the wall reaches.
-const HEIGHT: f64 = 256.0;
 /// The texture slides once around in this many milliseconds.
 const SCROLL_MILLIS: u128 = 3000;
 
+/// The wall's sides as last built, kept while the border stays where it is
+/// (`shouldRebuildWorldBorderBuffer`): rebuilt round a moving camera, the
+/// north and east walls' `u` would shift with it.
+struct Built {
+    sides: [MeshId; 4],
+    origin: IVec3,
+    bounds: (f64, f64, f64, f64),
+}
+
 #[derive(Default)]
 pub(super) struct BorderMesh {
-    mesh: Option<MeshId>,
+    built: Option<Built>,
 }
 
 impl BorderMesh {
-    /// The wall as seen from `camera`, `range` blocks around it, into `out`.
+    /// The wall as seen from `camera`, `range` blocks around it, into `out`;
+    /// `depth_far`: how far up and down from height 0 it reaches.
     pub(super) fn draw(
         &mut self,
         renderer: &mut ActiveRenderer,
         border: &WorldBorder,
-        camera: DVec3,
-        range: f64,
+        (camera, range, depth_far): (DVec3, f64, f64),
         texture: TextureId,
         out: &mut Vec<EntityDraw>,
     ) {
-        if let Some(old) = self.mesh.take() {
-            renderer.free_mesh(old);
-        }
-        let origin = camera.floor().as_ivec3();
-        let scroll = scroll_now();
-        let vertices = border.wall(camera, origin, range, HEIGHT, scroll);
-        if vertices.is_empty() {
+        let alpha = border.wall_alpha(camera, range);
+        if alpha <= 0.0 {
             return;
         }
-        match renderer.upload_mesh(&vertices) {
-            Ok(mesh) => {
-                self.mesh = Some(mesh);
-                out.push(EntityDraw {
-                    item: "",
-                    pack: melon_render::PackId::None,
-                    scroll: None,
-                    alpha: 1.0,
-                    mesh,
-                    atlas: texture,
-                    model: Mat4::IDENTITY,
-                    origin,
-                    layer: RenderLayer::Shadows,
-                    blend: melon_render::Blending::Opaque,
-                    light: None,
-                    overlay: 0.0,
-                    glint: melon_render::Glint::None,
-                });
+        let bounds = border.bounds();
+        if self.built.as_ref().is_none_or(|b| b.bounds != bounds) {
+            self.clear(renderer);
+            let origin = camera.floor().as_ivec3();
+            let mut sides = Vec::with_capacity(4);
+            for quad in border.wall(camera, origin, range, depth_far) {
+                match renderer.upload_mesh(&quad) {
+                    Ok(mesh) => sides.push(mesh),
+                    Err(e) => {
+                        melon_base::warn!("World border mesh failed: {e:#}");
+                        sides.into_iter().for_each(|m| renderer.free_mesh(m));
+                        return;
+                    }
+                }
             }
-            Err(e) => melon_base::warn!("World border mesh failed: {e:#}"),
+            let Ok(sides) = <[MeshId; 4]>::try_from(sides) else {
+                return;
+            };
+            self.built = Some(Built {
+                sides,
+                origin,
+                bounds,
+            });
+        }
+        let Some(built) = &self.built else { return };
+        let tint = border.status().color().map(|c| f32::from(c) / 255.0);
+        let offset = scroll_now();
+        let shown = border.wall_sides(camera, range);
+        for (mesh, _) in built.sides.iter().zip(shown).filter(|(_, on)| *on) {
+            out.push(EntityDraw {
+                item: "",
+                pack: melon_render::PackId::None,
+                scroll: Some([offset, offset]),
+                alpha: alpha.nearest_as::<f32>(),
+                mesh: *mesh,
+                atlas: texture,
+                model: Mat4::IDENTITY,
+                origin: built.origin,
+                layer: RenderLayer::Border,
+                blend: melon_render::Blending::Overlay,
+                light: Some(tint),
+                overlay: 0.0,
+                glint: melon_render::Glint::None,
+            });
         }
     }
 
     pub(super) fn clear(&mut self, renderer: &mut ActiveRenderer) {
-        if let Some(mesh) = self.mesh.take() {
-            renderer.free_mesh(mesh);
+        if let Some(built) = self.built.take() {
+            built.sides.into_iter().for_each(|m| renderer.free_mesh(m));
         }
     }
 }

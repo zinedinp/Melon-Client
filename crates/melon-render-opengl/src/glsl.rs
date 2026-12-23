@@ -61,6 +61,7 @@ pub(crate) fn code(shader: Shader, zero_to_one: bool) -> &'static str {
         Shader::WorldCloudsFrag => fragment!("world_clouds.frag"),
         Shader::WorldWaterMaskFrag => fragment!("world_water_mask.frag"),
         Shader::WorldScrollFrag => fragment!("world_scroll.frag"),
+        Shader::WorldBorderFrag => fragment!("world_border.frag"),
         Shader::WorldOutlineFrag => fragment!("world_outline.frag"),
         Shader::TerrainVert => vertex(vertex!("terrain.vert")),
         Shader::TerrainIndirectVert => vertex(vertex!("terrain_indirect.vert")),

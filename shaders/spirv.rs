@@ -97,7 +97,7 @@ const INCLUDES: [&str; 10] = [
 
 /// Every one of Melon's shaders the renderer names
 /// (`melon_render::shaders::Shader`).
-const SHADERS: [Build; 53] = [
+const SHADERS: [Build; 54] = [
     // The sky (a cubemap).
     plain("sky.vert", "vertex"),
     plain("sky.frag", "fragment"),
@@ -186,6 +186,8 @@ const SHADERS: [Build; 53] = [
     variant("world.frag", "fragment", "world_water_mask.frag", &["WATER_MASK"]),
     // A texture slid by an offset (`APPLY_TEXTURE_MATRIX`).
     variant("world.frag", "fragment", "world_scroll.frag", &["SCROLL"]),
+    // The world border (`core/world_border`): slid, tinted, no fog.
+    variant("world.frag", "fragment", "world_border.frag", &["WORLD_BORDER"]),
     // A glowing entity's flat outline colour (`core/rendertype_outline`).
     variant("world.frag", "fragment", "world_outline.frag", &["OUTLINE"]),
     // Improved Transparency's stages (vanilla 26.4's order-independent

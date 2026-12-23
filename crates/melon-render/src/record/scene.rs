@@ -45,6 +45,7 @@ fn layer_label(layer: RenderLayer) -> Option<&'static str> {
         RenderLayer::Crumbling => "crumbling",
         RenderLayer::WaterMask => "water_mask",
         RenderLayer::Atmosphere => "atmosphere",
+        RenderLayer::Border => "world_border",
         RenderLayer::Hand => "hand",
         RenderLayer::Terrain | RenderLayer::Translucent | RenderLayer::OutlineOnly => return None,
     })
@@ -54,6 +55,7 @@ fn layer_label(layer: RenderLayer) -> Option<&'static str> {
 /// depth (entities and the hand, not particles).
 fn model_mode(entity: &crate::EntityDraw, writes_depth: bool) -> Mode {
     match entity.blend {
+        Blending::Overlay => Mode::WorldBorder,
         Blending::Additive if entity.scroll.is_some() => Mode::EnergySwirl,
         _ if entity.scroll.is_some() => Mode::Scrolled,
         Blending::Translucent if writes_depth => Mode::EntityTranslucent,
@@ -87,6 +89,7 @@ impl ScenePart {
                     | RenderLayer::Translucent
                     | RenderLayer::Particles
                     | RenderLayer::Atmosphere
+                    | RenderLayer::Border
                     | RenderLayer::Hand
             ),
         }
@@ -197,7 +200,10 @@ impl<P: crate::Platform> Renderer<P> {
                     }
                 }
             }
-            RenderLayer::Entities | RenderLayer::Particles | RenderLayer::Hand => {
+            RenderLayer::Entities
+            | RenderLayer::Particles
+            | RenderLayer::Border
+            | RenderLayer::Hand => {
                 let Some(world) = &scene.world else { return };
                 self.record_models(pass.in_pass(), scene, world, layer);
             }
@@ -833,6 +839,7 @@ impl<P: crate::Platform> Renderer<P> {
             Mode::Lightning => self.pipelines.lightning,
             Mode::EnergySwirl => self.pipelines.energy_swirl,
             Mode::Scrolled => self.pipelines.scrolled,
+            Mode::WorldBorder => self.pipelines.world_border,
             Mode::TranslucentTerrain => self.pipelines.translucent_terrain,
             Mode::Text => self.pipelines.text,
             Mode::EntityTranslucent => self.pipelines.entity_translucent,
@@ -997,7 +1004,8 @@ impl<P: crate::Platform> Renderer<P> {
             | Mode::Lines
             | Mode::LinesDepthBias
             | Mode::LinesTranslucent
-            | Mode::LinesNoDepthWrite => return None,
+            | Mode::LinesNoDepthWrite
+            | Mode::WorldBorder => return None,
         })
     }
 
