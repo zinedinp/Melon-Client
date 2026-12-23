@@ -199,12 +199,37 @@ fn potent_sulfur(level: &Level, sulfur: &Ticker, state: u16, now: i64) -> Option
     Some(Sulfur::Geyser { plume, sound })
 }
 
+/// `Level.getPlayerByUUID`: the local player or a tracked one.
+fn seen_player(
+    entities: &melon_world::entity::tracker::Entities,
+    own: (&melon_world::player::PlayerState, uuid::Uuid),
+    id: uuid::Uuid,
+) -> Option<Seen> {
+    let (player, own_id) = own;
+    if id == own_id {
+        return Some(Seen {
+            feet: player.feet(),
+            height: player.box_height().nearest_as::<f32>(),
+        });
+    }
+    let entity = entities
+        .iter()
+        .find(|e| e.kind == melon_world::entity::kind::EntityKind::Player && e.uuid == id)?;
+    Some(Seen {
+        feet: entity.tick_pos(),
+        height: entity.size().1,
+    })
+}
+
 impl InWorld {
-    /// `Level.tickBlockEntities`' client tickers that sound or show:
-    /// `playLocalSound`, seeded from the level's random, and `addParticle`.
+    /// `Level.tickBlockEntities`' client tickers: `playLocalSound`, seeded
+    /// from the level's random, `addParticle`, and the geyser's push of the
+    /// local player (`LAUNCH_ENTITY_TICKER`, after the plume).
     pub(super) fn tick_block_entity_sounds(&mut self) {
         let now = self.clocks.game_time();
         let mut particles = Vec::new();
+        let own = (&self.player, self.uuid);
+        let mut launches = Vec::new();
         for ticker in self.level.tickers() {
             let pos = ticker.pos;
             let state = self.level.block_state(pos[0], pos[1], pos[2]).unwrap_or(0);
@@ -212,10 +237,16 @@ impl InWorld {
             let sound = match block_name(state) {
                 "trial_spawner" => trial_spawner(state, random).map(|s| (s, pos)),
                 "vault" => {
-                    vault_idle_particles(&ticker, state, random, &mut particles);
-                    vault_idle_sound(&ticker, random).map(|s| (s, pos))
+                    // `VaultBlockEntity.Client.tick`: connections, idle particles, sound.
+                    if now % VAULT_PARTICLE_TICKS == 0 {
+                        let player = |id| seen_player(&self.entities, own, id);
+                        let shared = &ticker.vault;
+                        vault_connection_particles((pos, state), shared, player, random, &mut particles);
+                    }
+                    vault_idle_particles(ticker, state, random, &mut particles);
+                    vault_idle_sound(ticker, random).map(|s| (s, pos))
                 }
-                "potent_sulfur" => match potent_sulfur(&self.level, &ticker, state, now) {
+                "potent_sulfur" => match potent_sulfur(&self.level, ticker, state, now) {
                     Some(Sulfur::Gas(at)) => {
                         particles.push(Spawn::simple(Kind::NoxiousGasCloud, at, DVec3::ZERO));
                         None
@@ -226,6 +257,8 @@ impl InWorld {
                             let sound = SoundInstance::of(event).on(SoundSource::Blocks);
                             self.audio.push(sound.at(at).seeded(random.next_long()));
                         }
+                        let block_at = |[x, y, z]: [i32; 3]| self.level.block_state(x, y, z).unwrap_or(0);
+                        launches.extend(geyser_launch(block_at, pos));
                         None
                     }
                     None => None,
@@ -237,6 +270,10 @@ impl InWorld {
                 let sound = sound.at(at).seeded(random.next_long());
                 self.audio.push(sound);
             }
+        }
+        // Velocity draws nothing from the random: after the loop is the same.
+        for launch in &launches {
+            self.player.geyser_launch(launch);
         }
         self.particles.engine.request_all(particles);
     }
