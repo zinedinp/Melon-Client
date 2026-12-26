@@ -35,6 +35,7 @@ fn engine(cache_dir: &Path) -> wasmtime::Result<Engine> {
     let mut config = wasmtime::Config::new();
     config.wasm_component_model(true);
     config.wasm_component_model_async(true);
+    config.wasm_component_model_async_stackful(true);
     config.concurrency_support(true);
     config.epoch_interruption(true);
     let mut cache = CacheConfig::new();
@@ -49,7 +50,6 @@ fn engine(cache_dir: &Path) -> wasmtime::Result<Engine> {
 
 fn linker(engine: &Engine) -> wasmtime::Result<Linker<HostState>> {
     let mut linker = Linker::<HostState>::new(engine);
-    wasmtime_wasi::p2::add_to_linker_async(&mut linker)?;
     wasmtime_wasi::p3::add_to_linker(&mut linker)?;
     Module::add_to_linker::<_, HasSelf<_>>(&mut linker, |state: &mut HostState| state)?;
     Ok(linker)

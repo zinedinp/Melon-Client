@@ -2741,6 +2741,8 @@ checksum = "dae608c151f68243f2b000364e1f7b186d9c29845f7d2d85bd31b9ad77ad552b"
 [[package]]
 name = "majestix-core"
 version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5b44af3dc85ff525bff9dc3c10f41c8feaf49c59a1d3c0739247b6eb5c926108"
 dependencies = [
  "numerobis",
 ]
@@ -2748,6 +2750,8 @@ dependencies = [
 [[package]]
 name = "majestix-display"
 version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3c32cab55d8cfcc4d2047080f44edfb54929045d8d646ccb07f85b2e0292ebc1"
 dependencies = [
  "keinbonus",
  "numerobis",
@@ -2758,8 +2762,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "majestix-dx11"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e187915cc38fec107de1f21929688c9f5b48a258b4e008efb28e54d1efd68883"
+dependencies = [
+ "majestix-core",
+ "majestix-dxgi",
+ "majestix-hlsl",
+ "numerobis",
+ "windows 0.101.0",
+]
+
+[[package]]
 name = "majestix-dx12"
 version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7c1dd643d6424d9a49063b44f6154d43bda5d1a8a5b832932dcaa6da6e2398e1"
 dependencies = [
  "majestix-core",
  "majestix-dxgi",
@@ -2771,6 +2790,8 @@ dependencies = [
 [[package]]
 name = "majestix-dxgi"
 version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "be6b487d80a6d04658a9ff0997bf027e297136af5a5a7d0a68f36deb06782da3"
 dependencies = [
  "numerobis",
  "windows 0.101.0",
@@ -2779,6 +2800,8 @@ dependencies = [
 [[package]]
 name = "majestix-gl"
 version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a7b939a72ab0bda9f1470a0181f3ed60ce9e63eb3bebbd70b1283cc0ef67cd49"
 dependencies = [
  "glow",
  "majestix-core",
@@ -2787,7 +2810,9 @@ dependencies = [
 
 [[package]]
 name = "majestix-hlsl"
-version = "0.1.0"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f690a0843ab76ef58db4a84828a1d4410b88965ffa1e4c963035ee7eafb91839"
 dependencies = [
  "majestix-core",
  "windows 0.101.0",
@@ -2796,6 +2821,8 @@ dependencies = [
 [[package]]
 name = "majestix-vk"
 version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e775a4701170d930f1b27b8e5756af4a1c15f8e0ac16173116c09d141134f480"
 dependencies = [
  "ash",
  "ash-window",
@@ -2869,6 +2896,7 @@ dependencies = [
  "melon-net",
  "melon-protocol",
  "melon-render",
+ "melon-render-dx11",
  "melon-render-dx12",
  "melon-render-opengl",
  "melon-render-vulkan",
@@ -2945,7 +2973,9 @@ dependencies = [
  "hmac 0.13.0",
  "image",
  "majestix-core",
+ "majestix-dx11",
  "majestix-dx12",
+ "majestix-dxgi",
  "majestix-gl",
  "majestix-hlsl",
  "majestix-vk",
@@ -3136,6 +3166,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "melon-render-dx11"
+version = "0.16.1+mc26.4.1"
+dependencies = [
+ "anyhow",
+ "glam",
+ "image",
+ "keinbonus",
+ "majestix-core",
+ "majestix-dx11",
+ "majestix-hlsl",
+ "melon-assets",
+ "melon-base",
+ "melon-render",
+ "melon-render-dxgi",
+ "melon-render-vulkan",
+ "melon-world",
+ "miraculix",
+ "numerobis",
+ "winit",
+]
+
+[[package]]
 name = "melon-render-dx12"
 version = "0.16.1+mc26.4.1"
 dependencies = [
@@ -3149,12 +3201,26 @@ dependencies = [
  "melon-assets",
  "melon-base",
  "melon-render",
+ "melon-render-dxgi",
  "melon-render-vulkan",
  "melon-world",
  "miraculix",
  "numerobis",
- "sha1 0.11.0",
  "winit",
+]
+
+[[package]]
+name = "melon-render-dxgi"
+version = "0.16.1+mc26.4.1"
+dependencies = [
+ "keinbonus",
+ "majestix-core",
+ "majestix-hlsl",
+ "melon-base",
+ "melon-render",
+ "miraculix",
+ "numerobis",
+ "sha1 0.11.0",
 ]
 
 [[package]]
@@ -3202,7 +3268,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
- "tungstenite",
+ "tungstenite 0.30.0",
  "ureq",
  "uuid",
 ]
@@ -3345,9 +3411,9 @@ dependencies = [
 
 [[package]]
 name = "miraculix"
-version = "0.8.4"
+version = "0.8.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "14dd5d6c2b80fb109c8210131bc4c71c9dfeca85364cea95dfed74dbd3d807f2"
+checksum = "be6f903c25613991a625bfa9baff2fd41c523677cc1ae22b9516abefb678d771"
 dependencies = [
  "libc",
  "raw-cpuid",
@@ -3623,6 +3689,8 @@ dependencies = [
 [[package]]
 name = "numerobis"
 version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "99841ebdef1e63031230c7b146621410b6ad230104816ea748d354db236ebcf8"
 dependencies = [
  "keinbonus",
  "libc",
@@ -6473,7 +6541,7 @@ dependencies = [
  "futures-util",
  "log",
  "tokio",
- "tungstenite",
+ "tungstenite 0.29.0",
 ]
 
 [[package]]
@@ -6701,6 +6769,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "tungstenite"
+version = "0.30.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e48ac77174b19c110a50ab2128b24215ac9cb40e0e12e093fb602d175c569d22"
+dependencies = [
+ "bytes",
+ "data-encoding",
+ "http",
+ "httparse",
+ "log",
+ "rand 0.10.5",
+ "sha1 0.11.0",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "twox-hash"
 version = "1.6.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6824,9 +6908,9 @@ checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
 
 [[package]]
 name = "uuid"
-version = "1.29.3"
+version = "1.30.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3c14b15dffa2f4bd712103e857140aa04a4f2ff6e955c77d7eb8e53ee02a3b64"
+checksum = "22fba122fa19a06b197404c06a270ca3f71336b6be37e3caacbb1f8060bd844b"
 dependencies = [
  "getrandom 0.4.4",
  "js-sys",

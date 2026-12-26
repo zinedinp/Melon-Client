@@ -1,6 +1,6 @@
 //! Draws one fixed 2D frame with [`Renderer2d`] on the API given
-//! (`vulkan`, `directx12` or `opengl`) for a few seconds, and prints where the window's
-//! inside is on screen, so the two can be compared pixel by pixel.
+//! (`vulkan`, `directx12`, `directx11` or `opengl`) for a few seconds, and prints
+//! where the window's inside is on screen, so the two can be compared pixel by pixel.
 //!
 //! `cargo run -p melon-base --features opengl --example renderer2d -- opengl`
 
@@ -107,6 +107,7 @@ fn main() {
     let api = match std::env::args().nth(1).as_deref() {
         Some("opengl") => Api::OpenGl,
         Some("directx12") => Api::DirectX12,
+        Some("directx11") => Api::DirectX11,
         _ => Api::Vulkan,
     };
     let event_loop = EventLoop::new().expect("an event loop");

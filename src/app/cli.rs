@@ -14,8 +14,8 @@ pub enum Command {
 }
 
 pub struct LaunchOptions {
-    /// `--api vulkan|directx12|opengl`: the graphics API; without it
-    /// Vulkan, and the others where it doesn't come up.
+    /// `--api vulkan|directx12|directx11|opengl` (DirectX on Windows): the
+    /// graphics API; without it Vulkan, and the others where it doesn't come up.
     pub api: Option<melon_base::gfx::renderer2d::Api>,
     /// `--validation` (or `--vulkan-validation`): Vulkan's validation
     /// layers, Direct3D's debug layer, GL's debug output.
@@ -36,12 +36,23 @@ pub struct LaunchOptions {
     pub mods_prepared: bool,
 }
 
+/// What `--api` takes, in this build or not: DirectX on Windows only.
+const SELECTABLE: &[melon_base::gfx::renderer2d::Api] = &[
+    melon_base::gfx::renderer2d::Api::Vulkan,
+    #[cfg(windows)]
+    melon_base::gfx::renderer2d::Api::DirectX12,
+    #[cfg(windows)]
+    melon_base::gfx::renderer2d::Api::DirectX11,
+    melon_base::gfx::renderer2d::Api::OpenGl,
+];
+
 /// `api` as `--api` and `--apis` name it.
 #[must_use]
 pub const fn api_flag(api: melon_base::gfx::renderer2d::Api) -> &'static str {
     match api {
         melon_base::gfx::renderer2d::Api::Vulkan => "vulkan",
         melon_base::gfx::renderer2d::Api::DirectX12 => "directx12",
+        melon_base::gfx::renderer2d::Api::DirectX11 => "directx11",
         melon_base::gfx::renderer2d::Api::OpenGl => "opengl",
     }
 }
@@ -86,17 +97,14 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
     }
     let api = match args.iter().position(|a| a == "--api") {
         None => None,
-        Some(pos) => Some(match args.get(pos + 1).map(String::as_str) {
-            Some("vulkan") => melon_base::gfx::renderer2d::Api::Vulkan,
-            Some("directx12") => melon_base::gfx::renderer2d::Api::DirectX12,
-            Some("opengl") => melon_base::gfx::renderer2d::Api::OpenGl,
-            other => {
-                return Err(format!(
-                    "--api needs vulkan, directx12 or opengl, not {}",
-                    other.unwrap_or("nothing")
-                ));
-            }
-        }),
+        Some(pos) => {
+            let given = args.get(pos + 1).map_or("nothing", String::as_str);
+            let api = SELECTABLE.iter().find(|&&api| api_flag(api) == given);
+            Some(*api.ok_or_else(|| {
+                let flags: Vec<_> = SELECTABLE.iter().map(|&api| api_flag(api)).collect();
+                format!("--api needs one of {}, not {given}", flags.join(", "))
+            })?)
+        }
     };
     Ok(Command::Play(LaunchOptions {
         api,
@@ -253,11 +261,18 @@ mod tests {
             panic!("expected Play");
         };
         assert_eq!(gl.api, Some(melon_base::gfx::renderer2d::Api::OpenGl));
-        let Ok(Command::Play(dx)) = parse(&args(&["melon", "--api", "directx12"])) else {
-            panic!("expected Play");
-        };
-        assert_eq!(dx.api, Some(melon_base::gfx::renderer2d::Api::DirectX12));
-        assert_eq!(dx.api.map(api_flag), Some("directx12"));
+        for (flag, here) in [
+            ("vulkan", true),
+            ("directx12", cfg!(windows)),
+            ("directx11", cfg!(windows)),
+            ("opengl", true),
+        ] {
+            match parse(&args(&["melon", "--api", flag])) {
+                Ok(Command::Play(on)) => assert_eq!(on.api.map(api_flag), here.then_some(flag)),
+                Ok(_) => panic!("expected Play"),
+                Err(_) => assert!(!here, "{flag}"),
+            }
+        }
         assert!(matches!(
             parse(&args(&["melon", "--apis", "--connect"])),
             Ok(Command::Apis)

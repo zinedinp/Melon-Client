@@ -7,7 +7,7 @@ mod player;
 mod scoreboard;
 mod teleport;
 
-use super::{InWorld, LoadingReason, Received};
+use super::{InWorld, LoadingReason, ModHooks, Received};
 use crate::render::ActiveRenderer;
 use melon_assets::i18n::Lang;
 use melon_gui::text::{StyledText, font::Font};

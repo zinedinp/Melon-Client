@@ -52,9 +52,12 @@ majestix-vk = "^0.11.0"
 majestix-core = "^0.6.0"
 # The safe OpenGL 3.3+ / GLES 3.0+ call layer.
 majestix-gl = "^0.6.0"
-# The safe Direct3D 12 call layer, and SPIR-V to the DXIL it takes.
+# The safe Direct3D 12 and 11 call layers, the DXGI under both, and SPIR-V to
+# the DXIL and DXBC they take.
+majestix-dx11 = "^0.1.1"
 majestix-dx12 = "^0.1.0"
-majestix-hlsl = "^0.1.0"
+majestix-dxgi = "^0.1.0"
+majestix-hlsl = "^0.1.1"
 # GL contexts on the window (WGL, GLX, EGL, CGL).
 glutin = "0.32.3"
 miraculix = "^0.8.5"
@@ -101,23 +104,12 @@ uuid = { version = "1.30.0", features = ["v3", "v4", "v5"] }
 webpki-roots = "1.0.12"
 # Client mods' WASM modules (`melon-mods`), with Pumpkin's engine features.
 wasmtime = { version = "51.0.1", default-features = false, features = ["runtime", "component-model", "component-model-async", "async", "cache", "cranelift", "gc", "gc-drc", "threads", "std"] }
-wasmtime-wasi = { version = "51.0.1", default-features = false, features = ["p2", "p3"] }
+wasmtime-wasi = { version = "51.0.1", default-features = false, features = ["p3"] }
 windows-sys = "0.101.0"
 winit = "0.30.13"
 # The login's key exchange.
 x25519-dalek = { version = "3.0.0", default-features = false }
 zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2"] }
-
-# While these versions aren't published.
-[patch.crates-io]
-numerobis = { path = "../../numerobis" }
-majestix-core = { path = "../../majestix/crates/majestix-core" }
-majestix-display = { path = "../../majestix/crates/majestix-display" }
-majestix-dx12 = { path = "../../majestix/crates/majestix-dx12" }
-majestix-dxgi = { path = "../../majestix/crates/majestix-dxgi" }
-majestix-gl = { path = "../../majestix/crates/majestix-gl" }
-majestix-hlsl = { path = "../../majestix/crates/majestix-hlsl" }
-majestix-vk = { path = "../../majestix/crates/majestix-vk" }
 
 [workspace.lints.rust]
 # `pub` only where another crate can reach it; `pub(crate)` inside.
@@ -141,7 +133,6 @@ melon-render = { path = "crates/melon-render", default-features = false }
 # The renderer's platforms; `ActiveRenderer` holds the one the client picked.
 melon-render-vulkan = { path = "crates/melon-render-vulkan", default-features = false }
 melon-render-opengl = { path = "crates/melon-render-opengl", optional = true }
-melon-render-dx12 = { path = "crates/melon-render-dx12", default-features = false, optional = true }
 melon-settings = { path = "crates/melon-settings" }
 melon-shaderpack = { path = "crates/melon-shaderpack" }
 melon-world = { path = "crates/melon-world" }
@@ -173,24 +164,31 @@ keinbonus.workspace = true
 exr = { workspace = true, optional = true }
 png = { workspace = true, optional = true }
 
+[target.'cfg(windows)'.dependencies]
+melon-render-dx11 = { path = "crates/melon-render-dx11", default-features = false, optional = true }
+melon-render-dx12 = { path = "crates/melon-render-dx12", default-features = false, optional = true }
+
 [dev-dependencies]
 melon-core = { path = "crates/melon-core", features = ["test-support"] }
 melon-world = { path = "crates/melon-world", features = ["test-support"] }
 
 [features]
-default = ["directx12", "hdr", "mods"]
+default = ["hdr", "mods"]
 # Zip mods: their data, assets and creative tabs, client WASM modules and the
 # integrated server's plugins. Without it Melon is a plain vanilla client.
 mods = ["dep:melon-mods", "melon-net/mods"]
 # HDR output: wide colour spaces, HDR metadata, the display's own values,
 # full HDR's 16-bit float scene, the HDR settings and EXR screenshots.
 # Without it Melon draws SDR only.
-hdr = ["melon-base/hdr", "melon-render/hdr", "melon-render-vulkan/hdr", "melon-render-dx12?/hdr", "melon-gui/hdr", "dep:exr", "dep:png"]
+hdr = ["melon-base/hdr", "melon-render/hdr", "melon-render-vulkan/hdr", "melon-render-dx12?/hdr", "melon-render-dx11?/hdr", "melon-gui/hdr", "dep:exr", "dep:png"]
 # The renderer on OpenGL beside Vulkan (`--api opengl`): the GL floor.
 opengl = ["melon-base/opengl", "dep:melon-render-opengl"]
-# The renderer on Direct3D 12 beside Vulkan (`--api directx12`), on Windows;
-# without effect elsewhere.
+# The renderer on Direct3D 12 beside Vulkan (`--api directx12`), for Windows
+# only: elsewhere the build ends with an error.
 directx12 = ["melon-base/directx12", "dep:melon-render-dx12"]
+# The same on Direct3D 11 (`--api directx11`), for GPUs with neither. Only
+# built on Windows, whose own compiler its shaders need.
+directx11 = ["melon-base/directx11", "dep:melon-render-dx11"]
 
 [profile.dev]
 opt-level = 1

@@ -6,7 +6,7 @@
 //! ```text
 //! melon (game, app, render: the renderer on the API picked)
 //! melon-gui         widgets, screens, HUD, fonts
-//! melon-render      the renderer, over majestix (-vulkan, -dx12, -opengl: the APIs)
+//! melon-render      the renderer, over majestix (-vulkan, -dx12, -dx11, -opengl: the APIs)
 //! melon-net         login, play session, dialogs, the integrated server
 //! melon-settings    options.txt, key binds, server list
 //! melon-world       chunks, models, entities, particles, their meshes

@@ -1,6 +1,7 @@
-//! Pack shaders on Direct3D 12: the packs' SPIR-V becomes DXIL when a
-//! pipeline is made, by SPIRV-Cross and DXC. Their two DLLs are loaded for
-//! the first shader the disk doesn't have yet (`<home>/cache/cache-GL-VK/dxil`).
+//! Pack shaders on Direct3D: the packs' SPIR-V becomes the version's
+//! bytecode ([`Code`]) when a pipeline is made, by SPIRV-Cross and DXC or
+//! Windows' own compiler. Their DLLs are loaded for the first shader the
+//! disk doesn't have yet (`<home>/cache/cache-GL-VK/dxil` and `dxbc`).
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -9,7 +10,7 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 
 use majestix_core::desc::Constant;
 use majestix_core::translate;
-use majestix_dx12::Source;
+use majestix_hlsl::flat::Flat;
 use majestix_hlsl::library::Library;
 use majestix_hlsl::{Error, Model, Stage, is_container};
 use melon_render::platform::PackStage;
@@ -20,15 +21,105 @@ const TRANSLATOR_VERSION: u32 = 1;
 /// The files kept; what is older goes at the next start.
 const KEEP: usize = 4096;
 
+/// The bytecode a version of Direct3D takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Code {
+    /// Direct3D 12's, for a shader model.
+    Dxil(Model),
+    /// Direct3D 11's with its registers, as [`Flat::seal`] writes both.
+    Dxbc,
+}
+
+impl Code {
+    const fn model(self) -> Model {
+        match self {
+            Self::Dxil(model) => model,
+            Self::Dxbc => Model::FLAT,
+        }
+    }
+
+    /// The folder it is kept in and its files' extension.
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Dxil(_) => "dxil",
+            Self::Dxbc => "dxbc",
+        }
+    }
+
+    /// Whether `bytes` are a whole file of it.
+    fn is_whole(self, bytes: &[u8]) -> bool {
+        match self {
+            Self::Dxil(_) => is_container(bytes),
+            Self::Dxbc => Flat::open(bytes).is_ok(),
+        }
+    }
+
+    fn translate(self, words: &[u32], stage: Stage) -> Result<Vec<u8>, Error> {
+        let library = self.library()?;
+        match self {
+            Self::Dxil(model) => library.build_for(words, stage, model),
+            Self::Dxbc => Ok(library.build_flat(words, stage)?.seal()),
+        }
+    }
+
+    /// The translators, from beside the client or a Vulkan SDK; the reason
+    /// they are missing is kept as well.
+    fn library(self) -> Result<Library, Error> {
+        type Loaded = OnceLock<Result<Library, Error>>;
+        static DXIL: Loaded = OnceLock::new();
+        static DXBC: Loaded = OnceLock::new();
+        let (kept, load): (_, fn(Option<&Path>) -> _) = match self {
+            Self::Dxil(_) => (&DXIL, Library::load),
+            Self::Dxbc => (&DXBC, Library::load_flat),
+        };
+        kept.get_or_init(|| {
+            load(None).or_else(|missing| {
+                let sdk = std::env::var_os("VULKAN_SDK").ok_or(missing)?;
+                load(Some(&Path::new(&sdk).join("Bin")))
+            })
+            .map_err(|e| match e {
+                Error::Missing { what, why } => Error::Missing {
+                    what,
+                    why: format!(
+                        "{} (DirectX needs it for shader packs: put it beside melon.exe or install the Vulkan SDK)",
+                        why.trim_end()
+                    ),
+                },
+                e => e,
+            })
+        })
+        .clone()
+    }
+
+    /// Beside the packs' SPIR-V, so clearing their cache clears both.
+    fn cache_dir(self) -> &'static Path {
+        static DXIL: OnceLock<PathBuf> = OnceLock::new();
+        static DXBC: OnceLock<PathBuf> = OnceLock::new();
+        let kept = match self {
+            Self::Dxil(_) => &DXIL,
+            Self::Dxbc => &DXBC,
+        };
+        kept.get_or_init(|| {
+            let dir = melon_base::home::dir()
+                .join("cache")
+                .join("cache-GL-VK")
+                .join(self.name());
+            trim(&dir, KEEP);
+            dir
+        })
+    }
+}
+
 /// A pack shader's stage as SPIR-V.
-pub(crate) struct SpirvSource {
+pub struct SpirvSource {
     words: Vec<u32>,
     stage: Stage,
 }
 
 impl SpirvSource {
     /// `None` when `words` aren't SPIR-V of a stage packs have.
-    pub(crate) fn new(words: Vec<u32>) -> Option<Self> {
+    #[must_use]
+    pub fn new(words: Vec<u32>) -> Option<Self> {
         let stage = match translate::execution_model(&words)? {
             0 => Stage::Vertex,
             4 => Stage::Fragment,
@@ -39,10 +130,10 @@ impl SpirvSource {
     }
 
     /// The name of the file that holds this build.
-    fn name(&self, constants: &[(u32, Constant)], model: Model) -> String {
+    fn name(&self, constants: &[(u32, Constant)], code: Code) -> String {
         let mut hasher = Sha1::new();
         hasher.update(TRANSLATOR_VERSION.to_le_bytes());
-        hasher.update(model.profile(self.stage).as_bytes());
+        hasher.update(code.model().profile(self.stage).as_bytes());
         for (id, value) in constants {
             hasher.update(id.to_le_bytes());
             hasher.update(value.bits().to_le_bytes());
@@ -58,26 +149,45 @@ impl SpirvSource {
             let _ = write!(name, "{byte:02x}");
             name
         });
-        name.push_str(".dxil");
+        name.push('.');
+        name.push_str(code.name());
         name
     }
-}
 
-impl Source for SpirvSource {
-    fn build(&self, constants: &[(u32, Constant)], model: Model) -> Result<Vec<u8>, Error> {
-        let name = self.name(constants, model);
-        let path = cache_dir().join(&name);
+    /// The stage as `code` with `constants`, `(constant_id, value)`: from disk,
+    /// else translated and kept there.
+    ///
+    /// # Errors
+    ///
+    /// What a compiler said, or which library is missing.
+    pub fn build(&self, constants: &[(u32, Constant)], code: Code) -> Result<Vec<u8>, Error> {
+        let name = self.name(constants, code);
+        let path = code.cache_dir().join(&name);
         let _claim = Claim::take(name);
-        if let Some(kept) = std::fs::read(&path).ok().filter(|b| is_container(b)) {
+        if let Some(kept) = std::fs::read(&path).ok().filter(|b| code.is_whole(b)) {
             return Ok(kept);
         }
         let words = translate::specialize(&self.words, constants);
-        let dxil = library()?.build_for(&words, self.stage, model)?;
-        if let Err(e) = crate::cache::write(&path, &dxil) {
+        let built = code.translate(&words, self.stage)?;
+        if let Err(e) = write(&path, &built) {
             melon_base::warn!("renderer: {} not saved: {e}", path.display());
         }
-        Ok(dxil)
+        Ok(built)
     }
+}
+
+/// Writes `data` beside `path` first, so a crash midway leaves the old file.
+///
+/// # Errors
+///
+/// When the folder or the file can't be written.
+pub fn write(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let partial = path.with_extension("part");
+    std::fs::write(&partial, data)?;
+    std::fs::rename(&partial, path)
 }
 
 /// The builds under way, by name.
@@ -108,10 +218,10 @@ impl Drop for Claim {
     }
 }
 
-/// Translates `stages` for `model` on threads of their own, all cores but
+/// Translates `stages` as `code` on threads of their own, all cores but
 /// the frame's; the pipelines made meanwhile take what is done and wait for
 /// what is under way. Those for a pack given before stop.
-pub(crate) fn translate_ahead(stages: Vec<PackStage>, model: Model) {
+pub fn translate_ahead(stages: Vec<PackStage>, code: Code) {
     static PACK: AtomicUsize = AtomicUsize::new(0);
     let pack = PACK.fetch_add(1, Ordering::Relaxed) + 1;
     let threads = std::thread::available_parallelism().map_or(1, usize::from);
@@ -119,7 +229,7 @@ pub(crate) fn translate_ahead(stages: Vec<PackStage>, model: Model) {
     for _ in 0..threads.saturating_sub(1).clamp(1, work.0.len().max(1)) {
         let work = Arc::clone(&work);
         let spawned = std::thread::Builder::new()
-            .name("pack-dxil".to_owned())
+            .name("pack-hlsl".to_owned())
             .spawn(move || {
                 melon_base::platform::lower_thread_priority();
                 let (stages, next) = &*work;
@@ -131,7 +241,7 @@ pub(crate) fn translate_ahead(stages: Vec<PackStage>, model: Model) {
                     // Told where the pipeline is made; without the
                     // translators nothing more comes of it.
                     if let Some(Err(Error::Missing { .. })) =
-                        source.map(|s| s.build(&stage.constants, model))
+                        source.map(|s| s.build(&stage.constants, code))
                     {
                         return;
                     }
@@ -141,19 +251,6 @@ pub(crate) fn translate_ahead(stages: Vec<PackStage>, model: Model) {
             return;
         }
     }
-}
-
-/// Beside the packs' SPIR-V, so clearing their cache clears both.
-fn cache_dir() -> &'static Path {
-    static DIR: OnceLock<PathBuf> = OnceLock::new();
-    DIR.get_or_init(|| {
-        let dir = melon_base::home::dir()
-            .join("cache")
-            .join("cache-GL-VK")
-            .join("dxil");
-        trim(&dir, KEEP);
-        dir
-    })
 }
 
 /// Deletes the oldest files of `dir` past `keep`.
@@ -172,20 +269,6 @@ fn trim(dir: &Path, keep: usize) {
     for (_, path) in &files[..files.len() - keep] {
         let _ = std::fs::remove_file(path);
     }
-}
-
-/// The translators, from beside the client or a Vulkan SDK; the reason
-/// they are missing is kept as well.
-fn library() -> Result<Library, Error> {
-    static LIBRARY: OnceLock<Result<Library, Error>> = OnceLock::new();
-    LIBRARY
-        .get_or_init(|| {
-            Library::load(None).or_else(|missing| {
-                let sdk = std::env::var_os("VULKAN_SDK").ok_or(missing)?;
-                Library::load(Some(&Path::new(&sdk).join("Bin")))
-            })
-        })
-        .clone()
 }
 
 #[cfg(test)]
@@ -210,19 +293,16 @@ mod tests {
     fn a_build_is_named_after_all_that_decides_it() {
         let source = SpirvSource::new(words(4)).expect("a fragment shader");
         assert_eq!(source.stage, Stage::Fragment);
-        let plain = source.name(&[], Model::FLOOR);
-        assert_eq!(plain, source.name(&[], Model::FLOOR));
-        assert_ne!(plain, source.name(&[], Model::DRAW_PARAMETERS));
-        let half = source.name(&[(0, Constant::Float(0.5))], Model::FLOOR);
+        let floor = Code::Dxil(Model::FLOOR);
+        let plain = source.name(&[], floor);
+        assert_eq!(plain, source.name(&[], floor));
+        let newer = Code::Dxil(Model::DRAW_PARAMETERS);
+        assert_ne!(plain, source.name(&[], newer));
+        assert_ne!(plain, source.name(&[], Code::Dxbc));
+        let half = source.name(&[(0, Constant::Float(0.5))], floor);
         assert_ne!(plain, half);
-        assert_ne!(
-            half,
-            source.name(&[(1, Constant::Float(0.5))], Model::FLOOR)
-        );
-        assert_ne!(
-            half,
-            source.name(&[(0, Constant::Float(0.1))], Model::FLOOR)
-        );
+        assert_ne!(half, source.name(&[(1, Constant::Float(0.5))], floor));
+        assert_ne!(half, source.name(&[(0, Constant::Float(0.1))], floor));
     }
 
     #[test]

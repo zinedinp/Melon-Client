@@ -327,11 +327,6 @@ Devices come from `automatix` (sibling repo, SDL3 built in), started in
 - Not tried in the window yet: the layout at the smallest window size, the
   tabs, the browse lists and an export.
 
-## melon-base
-
-- **A Direct3D 11 backend** beside Vulkan, Direct3D 12 and OpenGL, for cards
-  with neither of the first two (optional; `notes/directx.md`).
-
 ## majestix-vk
 
 What Melon's renderer needs from it, most important first.

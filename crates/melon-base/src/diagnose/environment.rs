@@ -121,6 +121,7 @@ pub struct Adapter {
 pub enum GraphicsApi {
     Vulkan,
     DirectX12,
+    DirectX11,
     OpenGl,
 }
 
@@ -362,6 +363,8 @@ impl Device {
             kind,
             api: if info.backend.starts_with("Vulkan") {
                 GraphicsApi::Vulkan
+            } else if info.backend.starts_with("Direct3D 11") {
+                GraphicsApi::DirectX11
             } else if info.backend.starts_with("Direct3D") {
                 GraphicsApi::DirectX12
             } else {

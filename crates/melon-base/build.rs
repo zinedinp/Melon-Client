@@ -1,11 +1,15 @@
 //! Compiles the UI shaders to SPIR-V with `glslc`; with the `opengl`
 //! feature also to GLSL for GL 3.3 and GLES 3.0, by SPIRV-Cross from that
 //! SPIR-V once named as majestix-gl binds (`majestix_core::translate`); with
-//! `directx12` on Windows also to DXIL, by SPIRV-Cross and DXC.
+//! `directx12` on Windows also to DXIL, by SPIRV-Cross and DXC; with
+//! `directx11` to DXBC, by SPIRV-Cross and Windows' own compiler.
 
 use std::fmt::Write as _;
 use std::path::Path;
 use std::process::Command;
+
+#[cfg(any(feature = "directx11", feature = "directx12"))]
+include!("../../shaders/directx.rs");
 
 /// `shaders/<name>` compiled to `<out_dir>/<name>.spv` and checked with `spirv-val`.
 fn compile_shader(name: &str, out_dir: &str, stage: &str) {
@@ -45,18 +49,41 @@ fn words(name: &str, out_dir: &str) -> Vec<u32> {
         .collect()
 }
 
+/// `stage` as majestix-hlsl names it.
+#[cfg(any(feature = "directx11", feature = "directx12"))]
+fn hlsl_stage(stage: &str) -> majestix_hlsl::Stage {
+    if stage == "vertex" {
+        majestix_hlsl::Stage::Vertex
+    } else {
+        majestix_hlsl::Stage::Fragment
+    }
+}
+
+/// `<out_dir>/<name>.spv` for shader model 5.0, as `<name>.dxbc`.
+#[cfg(feature = "directx11")]
+fn translate_for_dx11(name: &str, stage: &str, out_dir: &str) {
+    let flat = majestix_hlsl::cli::Tools::default()
+        .build_flat(
+            &words(name, out_dir),
+            hlsl_stage(stage),
+            Path::new(out_dir),
+            name,
+        )
+        .unwrap_or_else(|e| panic!("{name} as DXBC: {e}"));
+    std::fs::write(format!("{out_dir}/{name}.dxbc"), flat.seal()).expect("the DXBC written");
+}
+
 /// `<out_dir>/<name>.spv` as DXIL: `<name>.dxil` for shader model 6.0 and
 /// `<name>.6_8.dxil` for 6.8, empty where nothing differs.
 #[cfg(feature = "directx12")]
 fn translate_for_dx12(name: &str, stage: &str, out_dir: &str) {
-    use majestix_hlsl::{Stage, cli};
-    let stage = if stage == "vertex" {
-        Stage::Vertex
-    } else {
-        Stage::Fragment
-    };
-    let built = cli::Tools::default()
-        .build(&words(name, out_dir), stage, Path::new(out_dir), name)
+    let built = majestix_hlsl::cli::Tools::default()
+        .build(
+            &words(name, out_dir),
+            hlsl_stage(stage),
+            Path::new(out_dir),
+            name,
+        )
         .unwrap_or_else(|e| panic!("{name} as DXIL: {e}"));
     let write = |suffix: &str, bytes: &[u8]| {
         std::fs::write(format!("{out_dir}/{name}.{suffix}"), bytes).expect("the DXIL written");
@@ -137,6 +164,13 @@ fn main() {
     println!("cargo:rustc-env=MELON_TARGET={target}");
     println!("cargo:rerun-if-changed=shaders/glint.glsl");
     let gl = std::env::var_os("CARGO_FEATURE_OPENGL").is_some();
+    #[cfg(any(feature = "directx11", feature = "directx12"))]
+    let directx =
+        |feature| std::env::var_os("CARGO_CFG_WINDOWS").is_some() && directx_tools(feature);
+    #[cfg(feature = "directx12")]
+    let dx12 = directx("directx12");
+    #[cfg(feature = "directx11")]
+    let dx11 = directx("directx11");
     for (name, stage) in [
         ("ui.vert", "vertex"),
         ("ui.frag", "fragment"),
@@ -147,8 +181,12 @@ fn main() {
             translate_for_gl(name, &out_dir);
         }
         #[cfg(feature = "directx12")]
-        if std::env::var_os("CARGO_CFG_WINDOWS").is_some() {
+        if dx12 {
             translate_for_dx12(name, stage, &out_dir);
+        }
+        #[cfg(feature = "directx11")]
+        if dx11 {
+            translate_for_dx11(name, stage, &out_dir);
         }
     }
 }

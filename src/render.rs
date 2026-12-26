@@ -22,11 +22,13 @@ use melon_world::mesh::{LineSegment, TerrainQuad, WorldVertex};
 use melon_world::particle::mesh::ParticleQuad;
 use melon_world::translucent_quad::TranslucentQuad;
 
-/// The renderer on Vulkan, Direct3D 12 or OpenGL.
+/// The renderer on Vulkan, Direct3D 12 or 11, or OpenGL.
 pub enum ActiveRenderer {
     Vulkan(Box<melon_render::Renderer<VulkanPlatform>>),
     #[cfg(all(windows, feature = "directx12"))]
     DirectX12(Box<melon_render::Renderer<melon_render_dx12::DxPlatform>>),
+    #[cfg(all(windows, feature = "directx11"))]
+    DirectX11(Box<melon_render::Renderer<melon_render_dx11::DxPlatform>>),
     #[cfg(feature = "opengl")]
     OpenGl(Box<melon_render::Renderer<melon_render_opengl::GlPlatform>>),
 }
@@ -38,6 +40,8 @@ macro_rules! each {
             $crate::render::ActiveRenderer::Vulkan($r) => $body,
             #[cfg(all(windows, feature = "directx12"))]
             $crate::render::ActiveRenderer::DirectX12($r) => $body,
+            #[cfg(all(windows, feature = "directx11"))]
+            $crate::render::ActiveRenderer::DirectX11($r) => $body,
             #[cfg(feature = "opengl")]
             $crate::render::ActiveRenderer::OpenGl($r) => $body,
         }
@@ -52,6 +56,8 @@ impl ActiveRenderer {
         Api::Vulkan,
         #[cfg(all(windows, feature = "directx12"))]
         Api::DirectX12,
+        #[cfg(all(windows, feature = "directx11"))]
+        Api::DirectX11,
         #[cfg(feature = "opengl")]
         Api::OpenGl,
     ];
@@ -119,10 +125,18 @@ impl ActiveRenderer {
                 enable_validation,
                 hdr_scene,
             )?)),
+            #[cfg(all(windows, feature = "directx11"))]
+            Api::DirectX11 => Self::DirectX11(Box::new(melon_render::Renderer::new(
+                window,
+                enable_validation,
+                hdr_scene,
+            )?)),
             #[cfg(not(all(windows, feature = "directx12")))]
-            Api::DirectX12 => anyhow::bail!("Direct3D 12 isn't in this build"),
+            Api::DirectX12 => anyhow::bail!("DirectX 12 isn't in this build (feature `directx12`)"),
+            #[cfg(not(all(windows, feature = "directx11")))]
+            Api::DirectX11 => anyhow::bail!("DirectX 11 isn't in this build (feature `directx11`)"),
             #[cfg(not(feature = "opengl"))]
-            Api::OpenGl => anyhow::bail!("OpenGL isn't in this build"),
+            Api::OpenGl => anyhow::bail!("OpenGL isn't in this build (feature `opengl`)"),
         })
     }
 
@@ -133,6 +147,8 @@ impl ActiveRenderer {
             Self::Vulkan(_) => Api::Vulkan,
             #[cfg(all(windows, feature = "directx12"))]
             Self::DirectX12(_) => Api::DirectX12,
+            #[cfg(all(windows, feature = "directx11"))]
+            Self::DirectX11(_) => Api::DirectX11,
             #[cfg(feature = "opengl")]
             Self::OpenGl(_) => Api::OpenGl,
         }
@@ -145,6 +161,9 @@ impl ActiveRenderer {
         #[cfg(all(windows, feature = "directx12"))]
         let lost =
             lost || melon_render::Renderer::<melon_render_dx12::DxPlatform>::is_device_lost(e);
+        #[cfg(all(windows, feature = "directx11"))]
+        let lost =
+            lost || melon_render::Renderer::<melon_render_dx11::DxPlatform>::is_device_lost(e);
         #[cfg(feature = "opengl")]
         let lost =
             lost || melon_render::Renderer::<melon_render_opengl::GlPlatform>::is_device_lost(e);
@@ -158,6 +177,9 @@ impl ActiveRenderer {
         #[cfg(all(windows, feature = "directx12"))]
         let out =
             out || melon_render::Renderer::<melon_render_dx12::DxPlatform>::is_out_of_memory(e);
+        #[cfg(all(windows, feature = "directx11"))]
+        let out =
+            out || melon_render::Renderer::<melon_render_dx11::DxPlatform>::is_out_of_memory(e);
         #[cfg(feature = "opengl")]
         let out =
             out || melon_render::Renderer::<melon_render_opengl::GlPlatform>::is_out_of_memory(e);

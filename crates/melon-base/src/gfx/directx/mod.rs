@@ -1,33 +1,72 @@
-//! The 2D base on Direct3D 12: the adapter through DXGI, majestix-dx12's
-//! device on it, and the UI shaders as DXIL (SPIRV-Cross and DXC from the
-//! Vulkan SPIR-V, `build.rs`). Feature level `11_0` is the floor; the
-//! faster paths a newer driver has are majestix-dx12's to take.
+//! The 2D base on Direct3D: an adapter through DXGI, the device on it, and
+//! the UI shaders as Direct3D takes them (from the Vulkan SPIR-V,
+//! `build.rs`). Feature level `11_0` is the floor of both versions; the
+//! faster paths a newer driver has are majestix's to take.
+//!
+//! - `adapter`: which GPU, what F3 shows of it, the debug layer's messages.
+//! - [`dx12`], [`dx11`] (features `directx12`, `directx11`): each version's
+//!   device, swap chain and shaders.
 
-pub mod device;
-mod renderer2d;
+mod adapter;
+#[cfg(feature = "directx11")]
+pub mod dx11;
+#[cfg(feature = "directx12")]
+pub mod dx12;
 
-pub(crate) use renderer2d::DirectX2d;
+pub use adapter::debug_errors;
 
-/// The DXIL of the shader `$name` a build script put into `OUT_DIR`:
-/// `<name>.dxil` for shader model 6.0, `<name>.6_8.dxil` for 6.8 (empty
-/// where nothing differs).
-#[macro_export]
-macro_rules! built_dxil {
-    ($name:literal) => {
-        $crate::gfx::directx::dxil(
-            include_bytes!(concat!(env!("OUT_DIR"), "/", $name, ".dxil")),
-            include_bytes!(concat!(env!("OUT_DIR"), "/", $name, ".6_8.dxil")),
-        )
-    };
+use majestix_core::desc::Format;
+use numerobis::directx::FeatureLevel;
+
+use super::DeviceInfo;
+use super::renderer2d::Ui2d;
+use super::ui::UiShaders;
+
+/// The 2D renderer and what it draws with on one version of Direct3D.
+pub(crate) struct DirectX2d<B: UiShaders> {
+    ui: Ui2d<B>,
+    info: DeviceInfo,
+    /// The feature level, e.g. `12_2`.
+    version: String,
 }
 
-/// The two builds of [`built_dxil`](crate::built_dxil) as one shader.
-#[must_use]
-pub const fn dxil(floor: &'static [u8], draw_parameters: &'static [u8]) -> majestix_dx12::Dxil {
-    let draw_parameters = if draw_parameters.is_empty() {
-        None
-    } else {
-        Some(draw_parameters)
-    };
-    majestix_dx12::Dxil::new(floor, draw_parameters)
+impl<B: UiShaders> DirectX2d<B> {
+    /// On a device of feature level `level` that presents to `window` in
+    /// `format`.
+    fn of(
+        window: &winit::window::Window,
+        (device, frames, presenter): (B::Device, B::Frames, B::Presenter),
+        format: Option<Format>,
+        info: DeviceInfo,
+        level: FeatureLevel,
+    ) -> anyhow::Result<Self> {
+        let format = format
+            .ok_or_else(|| anyhow::anyhow!("a swap chain format majestix-core doesn't name"))?;
+        let size = (window.inner_size().width, window.inner_size().height);
+        Ok(Self {
+            ui: Ui2d::new(device, frames, presenter, format, size)?,
+            info,
+            version: level.name().to_owned(),
+        })
+    }
+
+    pub(crate) fn info(&self) -> &DeviceInfo {
+        &self.info
+    }
+
+    pub(crate) fn version(&self) -> String {
+        self.version.clone()
+    }
+
+    pub(crate) fn ui(&self) -> &Ui2d<B> {
+        &self.ui
+    }
+
+    pub(crate) fn ui_mut(&mut self) -> &mut Ui2d<B> {
+        &mut self.ui
+    }
+
+    pub(crate) fn resize(&mut self, width: u32, height: u32) {
+        self.ui.resize(width, height);
+    }
 }

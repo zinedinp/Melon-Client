@@ -9,7 +9,7 @@ repository = "https://github.com/zinedinp/Melon-Client"
 license = "GPL-3.0"
 
 [features]
-default = ["directx12", "hdr", "opengl", "vulkan"]
+default = ["hdr", "opengl", "vulkan"]
 # Wide colour spaces and HDR metadata on the instance and device, and the
 # display's HDR values from the OS.
 hdr = ["vulkan"]
@@ -21,7 +21,9 @@ vulkan = ["gfx", "dep:ash", "dep:majestix-vk"]
 # The OpenGL parts of `gfx`: GL 3.3+ or GLES 3.0+ through glutin.
 opengl = ["gfx", "dep:glutin", "dep:majestix-gl"]
 # The Direct3D 12 parts of `gfx`; without effect but on Windows.
-directx12 = ["gfx", "dep:majestix-dx12", "dep:majestix-hlsl"]
+directx12 = ["gfx", "numerobis/directx", "dep:majestix-dxgi", "dep:majestix-dx12", "dep:majestix-hlsl"]
+# The same for Direct3D 11.
+directx11 = ["gfx", "numerobis/directx", "dep:majestix-dxgi", "dep:majestix-dx11", "dep:majestix-hlsl"]
 # Controller and keyboard glyphs and controller pictures, embedded
 # (`glyphs`, from `assets/controller/`).
 glyphs = []
@@ -79,13 +81,15 @@ x25519-dalek = { workspace = true, optional = true }
 zip.workspace = true
 
 # The SPIR-V names GL binds by, written before SPIRV-Cross translates
-# (`opengl`), and the UI's DXIL (`directx12`).
+# (`opengl`), and the UI's DXIL and DXBC (`directx12`, `directx11`).
 [build-dependencies]
 majestix-core.workspace = true
 majestix-hlsl = { workspace = true, features = ["cli"], optional = true }
 
 [target.'cfg(windows)'.dependencies]
+majestix-dx11 = { workspace = true, optional = true }
 majestix-dx12 = { workspace = true, optional = true }
+majestix-dxgi = { workspace = true, optional = true }
 # The Credential Manager keeps the account tokens; the rest describes the
 # machine, the process's memory and its threads, opens the file dialogs and
 # keeps the screen on for controller input.

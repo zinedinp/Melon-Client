@@ -7,9 +7,17 @@ mod actions;
 
 use super::InWorld;
 use crate::game::controls::WorldContext;
+use melon_gui::nav::Node;
 #[cfg(feature = "mods")]
 use melon_gui::overlay::{Overlay, OverlayKind};
 use melon_gui::screen::ScreenAction;
+#[cfg(feature = "mods")]
+pub use melon_mods::PanelNode;
+
+/// A part of a module's panel; without modules there is none.
+#[cfg(not(feature = "mods"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PanelNode {}
 
 /// `EffectsInInventory`: the full column when 120 pixels fit, else the
 /// compact one.
@@ -54,6 +62,9 @@ pub trait ModHooks {
     /// The modules' tick: the game's state, then `tick`; then what they asked for.
     fn tick_mods(&mut self, ui: &WorldContext);
 
+    /// A packet on an agreed mod channel, for the modules of its mod.
+    fn mod_packet(&mut self, channel: &str, packet: pumpkin_mod::channel::Packet);
+
     /// A mouse button; whether a module's panel took it.
     fn mods_mouse_button(
         &mut self,
@@ -82,6 +93,12 @@ pub trait ModHooks {
 
     /// Whether module panels show over the open menu.
     fn mods_shown(&self) -> bool;
+
+    /// The parts of the shown panels the keys and a controller can focus.
+    fn mods_nav_nodes(&self) -> Vec<Node<PanelNode>>;
+
+    /// Whether a panel's text field has the keys.
+    fn mods_typing(&self) -> bool;
 
     /// Whether a modal panel takes the open menu's place: the menu is not
     /// drawn, a screen's background is.
@@ -194,6 +211,10 @@ impl InWorld {
 
 #[cfg(feature = "mods")]
 impl ModHooks for InWorld {
+    fn mod_packet(&mut self, channel: &str, packet: pumpkin_mod::channel::Packet) {
+        self.mods.packet(channel, packet);
+    }
+
     fn tick_mods(&mut self, ui: &WorldContext) {
         if !self.mods.running() {
             return;
@@ -303,6 +324,18 @@ impl ModHooks for InWorld {
         self.overlay.is_some() && self.mods.shown()
     }
 
+    fn mods_nav_nodes(&self) -> Vec<Node<PanelNode>> {
+        if self.mods.shown() {
+            self.mods.nav_nodes()
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn mods_typing(&self) -> bool {
+        self.mods.typing()
+    }
+
     fn mods_hide_menu(&self) -> bool {
         self.mods_shown() && self.mods.hides_menu()
     }
@@ -371,6 +404,8 @@ impl ModHooks for InWorld {
 impl ModHooks for InWorld {
     fn tick_mods(&mut self, _ui: &WorldContext) {}
 
+    fn mod_packet(&mut self, _channel: &str, _packet: pumpkin_mod::channel::Packet) {}
+
     fn mods_mouse_button(
         &mut self,
         _button: melon_gui::overlay::container_input::MouseButtonKind,
@@ -402,6 +437,14 @@ impl ModHooks for InWorld {
     }
 
     fn mods_shown(&self) -> bool {
+        false
+    }
+
+    fn mods_nav_nodes(&self) -> Vec<Node<PanelNode>> {
+        Vec::new()
+    }
+
+    fn mods_typing(&self) -> bool {
         false
     }
 
@@ -440,14 +483,6 @@ impl ModHooks for InWorld {
 }
 
 impl InWorld {
-    /// A packet on an agreed mod channel, for the modules of its mod.
-    pub(super) fn mod_packet(&mut self, channel: &str, packet: pumpkin_mod::channel::Packet) {
-        #[cfg(feature = "mods")]
-        self.mods.packet(channel, packet);
-        #[cfg(not(feature = "mods"))]
-        let _ = (channel, packet);
-    }
-
     /// [`ModHooks::mods_key`] as the action of a key press.
     pub(super) fn mods_took_key(
         &mut self,

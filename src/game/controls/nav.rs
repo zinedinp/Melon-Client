@@ -4,12 +4,11 @@
 //! click through the same path as the mouse (the panels first, then the menu).
 
 use super::WorldContext;
-use crate::game::{InWorld, ModHooks};
+use crate::game::{InWorld, ModHooks, PanelNode};
 use melon_gui::nav::{self, NavKey, Node};
 use melon_gui::overlay::{OverlayKind, OverlayNode};
 use melon_gui::screen::ScreenAction;
 use melon_gui::widgets::Rect;
-use melon_mods::PanelNode;
 use melon_settings::input::InputBind;
 
 /// What the keys can focus in a world.
@@ -34,14 +33,11 @@ impl InWorld {
                     .map(|node| node.map_id(NavId::Overlay)),
             );
         }
-        if self.mods.shown() {
-            nodes.extend(
-                self.mods
-                    .nav_nodes()
-                    .into_iter()
-                    .map(|node| node.map_id(NavId::Panel)),
-            );
-        }
+        nodes.extend(
+            self.mods_nav_nodes()
+                .into_iter()
+                .map(|node| node.map_id(NavId::Panel)),
+        );
         nodes
     }
 
@@ -63,7 +59,7 @@ impl InWorld {
         if overlay.kind() == OverlayKind::Chat && !self.mods_modal() {
             return None;
         }
-        let typing = overlay.typing() || self.mods.typing();
+        let typing = overlay.typing() || self.mods_typing();
         // A text field keeps its arrows, Space and Enter; Tab leaves it, and Enter
         // clicks once the keys have moved off it.
         if typing && bind.name() != "key.keyboard.tab" && !(self.nav.leads() && nav::is_press(bind))

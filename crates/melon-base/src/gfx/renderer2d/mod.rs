@@ -23,6 +23,8 @@ pub enum Api {
     Vulkan,
     /// Direct3D 12 from feature level `11_0` up; Windows only.
     DirectX12,
+    /// Direct3D 11, likewise.
+    DirectX11,
     /// OpenGL 3.3+ or OpenGL ES 3.0+.
     OpenGl,
 }
@@ -34,6 +36,8 @@ impl Api {
         Self::Vulkan,
         #[cfg(all(windows, feature = "directx12"))]
         Self::DirectX12,
+        #[cfg(all(windows, feature = "directx11"))]
+        Self::DirectX11,
         #[cfg(feature = "opengl")]
         Self::OpenGl,
     ];
@@ -43,6 +47,7 @@ impl Api {
         match self {
             Self::Vulkan => "Vulkan",
             Self::DirectX12 => "DirectX 12",
+            Self::DirectX11 => "DirectX 11",
             Self::OpenGl => "OpenGL",
         }
     }
@@ -57,7 +62,9 @@ enum Inner {
     #[cfg(feature = "vulkan")]
     Vulkan(Box<super::vulkan::Vulkan2d>),
     #[cfg(all(windows, feature = "directx12"))]
-    DirectX12(Box<super::directx::DirectX2d>),
+    DirectX12(Box<super::directx::DirectX2d<majestix_dx12::Direct3D12>>),
+    #[cfg(all(windows, feature = "directx11"))]
+    DirectX11(Box<super::directx::DirectX2d<majestix_dx11::Direct3D11>>),
     #[cfg(feature = "opengl")]
     OpenGl(Box<super::opengl::OpenGl2d>),
 }
@@ -70,6 +77,8 @@ macro_rules! each {
             Inner::Vulkan($r) => $body,
             #[cfg(all(windows, feature = "directx12"))]
             Inner::DirectX12($r) => $body,
+            #[cfg(all(windows, feature = "directx11"))]
+            Inner::DirectX11($r) => $body,
             #[cfg(feature = "opengl")]
             Inner::OpenGl($r) => $body,
         }
@@ -112,10 +121,17 @@ impl Renderer2d {
                 enable_validation,
             )?)),
             #[cfg(all(windows, feature = "directx12"))]
-            Api::DirectX12 => Inner::DirectX12(Box::new(super::directx::DirectX2d::new(
-                window,
-                enable_validation,
-            )?)),
+            Api::DirectX12 => {
+                Inner::DirectX12(Box::new(super::directx::DirectX2d::<
+                    majestix_dx12::Direct3D12,
+                >::new(window, enable_validation)?))
+            }
+            #[cfg(all(windows, feature = "directx11"))]
+            Api::DirectX11 => {
+                Inner::DirectX11(Box::new(super::directx::DirectX2d::<
+                    majestix_dx11::Direct3D11,
+                >::new(window, enable_validation)?))
+            }
             #[cfg(feature = "opengl")]
             Api::OpenGl => Inner::OpenGl(Box::new(super::opengl::OpenGl2d::new(
                 window,
@@ -125,6 +141,8 @@ impl Renderer2d {
             Api::Vulkan => anyhow::bail!("Vulkan isn't in this build"),
             #[cfg(not(all(windows, feature = "directx12")))]
             Api::DirectX12 => anyhow::bail!("DirectX 12 isn't in this build"),
+            #[cfg(not(all(windows, feature = "directx11")))]
+            Api::DirectX11 => anyhow::bail!("DirectX 11 isn't in this build"),
             #[cfg(not(feature = "opengl"))]
             Api::OpenGl => anyhow::bail!("OpenGL isn't in this build"),
         };
@@ -139,6 +157,8 @@ impl Renderer2d {
             Inner::Vulkan(_) => Api::Vulkan,
             #[cfg(all(windows, feature = "directx12"))]
             Inner::DirectX12(_) => Api::DirectX12,
+            #[cfg(all(windows, feature = "directx11"))]
+            Inner::DirectX11(_) => Api::DirectX11,
             #[cfg(feature = "opengl")]
             Inner::OpenGl(_) => Api::OpenGl,
         }

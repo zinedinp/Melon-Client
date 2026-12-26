@@ -2058,7 +2058,7 @@ fn a_published_world_takes_a_lan_guest_and_sends_it_off() {
 /// `pong` of the same fields. `None`, with a note, when it is not built.
 fn echo_fixture() -> Option<(PathBuf, PathBuf)> {
     let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../fork-Pumpkin-melonmc/crates/pumpkin-wasm-host/tests/mod_fixture");
+        .join("../Pumpkin-mod-zip/crates/pumpkin-wasm-host/tests/mod_fixture");
     let wasm = fixture.join("target/wasm32-wasip3/release/counter.wasm");
     let spec = fixture.join("data/counter/channels/echo.toml");
     if wasm.is_file() && spec.is_file() {

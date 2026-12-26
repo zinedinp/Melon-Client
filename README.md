@@ -15,7 +15,7 @@ The game links the shaderc library.
 ### Windows
 
 1. Install the [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with the "Desktop development with C++" workload. rustup's default `x86_64-pc-windows-msvc` toolchain uses them.
-2. Install the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home#windows). Its installer sets `VULKAN_SDK` and puts `glslc` and `spirv-val` on `PATH`; shaderc is found through `VULKAN_SDK`. The DirectX 12 renderer's shaders are built with its `spirv-cross` and `dxc`.
+2. Install the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home#windows). Its installer sets `VULKAN_SDK` and puts `glslc` and `spirv-val` on `PATH`; shaderc is found through `VULKAN_SDK`. With the features `directx12` and `directx11`, their shaders are built with its `spirv-cross` and `dxc` (DirectX 12) or Windows' own `d3dcompiler_47.dll` (DirectX 11).
 3. Open a new terminal, so the new `PATH` applies.
 
 ### Linux
@@ -61,13 +61,22 @@ cargo run --release -- --bench              # benchmark, results in target/melon
 
 ### Graphics API
 
-`--api vulkan`, `--api directx12` (Windows) or `--api opengl` (with `--features opengl`)
-picks one; without it Vulkan is tried first, then the others. `--apis` lists
-what a build has.
+`--api vulkan`, `--api directx12`, `--api directx11` or `--api opengl` picks one; without
+it Vulkan is tried first, then the others. `--apis` lists what a build has: by
+default Vulkan only, the others are features. DirectX can be picked on Windows only; for
+other systems a build with these features ends with an error. `directx11` has to be built on Windows as
+well, `directx12` can be cross-built with the Vulkan SDK's `dxc` and `spirv-cross`.
 
-On DirectX 12, shader packs and resource packs' shaders are translated while
-the game runs. That needs `dxcompiler.dll` and `spirv-cross-c-shared.dll`
-beside `melon.exe`, or an installed Vulkan SDK.
+```sh
+cargo run --release --features directx12,directx11 -- --api directx12
+```
+
+DirectX 11 is for GPUs with neither Vulkan nor DirectX 12. It draws the terrain
+section by section, without the multi-draws and the GPU culling of the others.
+
+On DirectX, shader packs and resource packs' shaders are translated while the
+game runs. That needs `spirv-cross-c-shared.dll` beside `melon.exe`, for
+DirectX 12 `dxcompiler.dll` as well, or an installed Vulkan SDK.
 
 ### Graphics switches
 
@@ -105,6 +114,8 @@ launcher's driver menu passes the same flags.
 | `crates/melon-render` | Renderer, generic over the graphics API (`Platform`): pipelines, terrain draws, post effects |
 | `crates/melon-render-vulkan` | The renderer on Vulkan: bring-up (numerobis, majestix-vk) |
 | `crates/melon-render-dx12` | The renderer on Direct3D 12 (Windows): bring-up (majestix-dx12), its DXIL shaders |
+| `crates/melon-render-dx11` | The renderer on Direct3D 11 (Windows): bring-up (majestix-dx11), its DXBC shaders |
+| `crates/melon-render-dxgi` | What both share: HDR output through DXGI, GPU timer, the packs' translated shaders |
 | `crates/melon-render-opengl` | The renderer on OpenGL 3.3+ / GLES 3.0+: the glutin context |
 | `crates/melon-gui` | Widgets, screens, HUD, text |
 | `crates/melon-assets` | Assets, resource packs, languages |

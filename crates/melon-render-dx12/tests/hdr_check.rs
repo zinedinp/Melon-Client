@@ -7,18 +7,18 @@
 mod hdr;
 
 use majestix_dx12::{Device, Direct3D12, Frames};
-use melon_base::gfx::directx::device;
+use melon_base::gfx::directx::{debug_errors, dx12};
 use melon_render::Platform as _;
 use melon_render_dx12::DxPlatform;
 
 /// `test` on a device with the debug layer and one frame, no error left.
 fn on_the_device(test: impl FnOnce(&Device, &mut Frames)) {
-    let made = device::create(true).expect("a Direct3D 12 device");
+    let made = dx12::create(true).expect("a Direct3D 12 device");
     let mut frames = Frames::new(&made.device, 1).expect("frames");
     test(&made.device, &mut frames);
     drop(frames);
-    device::log_messages(&made.device);
-    assert_eq!(device::debug_errors(), 0, "errors of the debug layer");
+    dx12::log_messages(&made.device);
+    assert_eq!(debug_errors(), 0, "errors of the debug layer");
 }
 
 #[test]

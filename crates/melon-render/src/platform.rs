@@ -1,8 +1,8 @@
 //! What one graphics API brings to the renderer: its majestix backend, how
 //! it starts on a window, and the hooks only it fills (the way to the
 //! window, the timer, uploads at once). `melon-render-vulkan`,
-//! `melon-render-dx12` and `melon-render-opengl` implement it; the renderer
-//! is generic over it.
+//! `melon-render-dx12`, `melon-render-dx11` and `melon-render-opengl`
+//! implement it; the renderer is generic over it.
 
 use majestix_core::backend::Backend;
 use majestix_core::desc::{Constant, Format, Memory};

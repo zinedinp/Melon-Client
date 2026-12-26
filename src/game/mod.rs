@@ -44,7 +44,7 @@ mod light_effects;
 mod loading;
 mod locator;
 mod mods;
-pub use mods::ModHooks;
+pub use mods::{ModHooks, PanelNode};
 mod look;
 mod nametags;
 mod outline;

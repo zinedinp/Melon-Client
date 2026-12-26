@@ -1,4 +1,5 @@
-//! The executable's Windows icon and manifest. The renderer's shaders are built by
+//! The executable's Windows icon and manifest, and a clear end for DirectX
+//! features elsewhere. The renderer's shaders are built by
 //! `crates/melon-render/build.rs`, `MELON_RUSTC` by `crates/melon-gui/build.rs`.
 
 /// The icons the Windows executable carries, smallest first: what Explorer,
@@ -97,7 +98,23 @@ fn push_resource(out: &mut Vec<u8>, kind: u16, name: u16, data: &[u8]) {
     out.resize(out.len().next_multiple_of(4), 0);
 }
 
+/// Ends the build where a DirectX feature is on for a system without it.
+fn refuse_directx_elsewhere() {
+    if std::env::var_os("CARGO_CFG_WINDOWS").is_some() {
+        return;
+    }
+    let target = std::env::var("TARGET").unwrap_or_default();
+    for feature in ["directx11", "directx12"] {
+        if std::env::var_os(format!("CARGO_FEATURE_{}", feature.to_uppercase())).is_some() {
+            println!(
+                "cargo::error=the feature `{feature}` needs Windows, there is no DirectX on {target}: build without it"
+            );
+        }
+    }
+}
+
 fn main() {
+    refuse_directx_elsewhere();
     let out_dir = std::env::var("OUT_DIR").unwrap();
     embed_windows_resources(&out_dir);
 }

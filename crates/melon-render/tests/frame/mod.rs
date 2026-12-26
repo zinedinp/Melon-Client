@@ -1,6 +1,6 @@
-//! The frame the platforms' window checks (`gl_check`, `dx12_check`) draw
-//! and compare: UI quads in every blend mode over a terrain face, a
-//! translucent one in front of it and a cloud beside that.
+//! The frame the platforms' window checks (`gl_check`, `dx12_check`,
+//! `dx11_check`) draw and compare: UI quads in every blend mode over a
+//! terrain face, a translucent one in front of it and a cloud beside that.
 
 use std::path::Path;
 
