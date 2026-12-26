@@ -708,23 +708,58 @@ fn blends<B: Backend>(
         .collect()
 }
 
+/// The SPIR-V of a geometry pipeline's stages, and their constants.
+pub(crate) struct Stages<'a> {
+    pub vertex: &'a [u32],
+    pub fragment: &'a [u32],
+    pub vertex_constants: &'static [(u32, Constant)],
+    pub fragment_constants: [(u32, Constant); 3],
+}
+
+/// `key`'s stages of `program`; `None` when it has none for its draws.
+pub(crate) fn stages<'a>(
+    pack: &melon_shaderpack::ir::CompiledPack,
+    program: &'a Program,
+    key: Key,
+) -> Option<Stages<'a>> {
+    let shadow = key.phase == super::gbuffers::SHADOW;
+    let late = key.phase == super::gbuffers::TRANSLUCENT;
+    // `alphaTest.<program>` over the category's.
+    let alpha = pack
+        .alpha_test(&program.name)
+        .unwrap_or_else(|| alpha_reference(key.mode));
+    Some(Stages {
+        vertex: program.vertex_for(key.kind.name())?,
+        fragment: if late && !program.fragment_translucent.is_empty() {
+            &program.fragment_translucent
+        } else {
+            &program.fragment
+        },
+        // The prelude's `_m_shadow`: the shadow camera's matrices.
+        vertex_constants: if shadow {
+            &[(1, Constant::Uint(1))]
+        } else {
+            &[]
+        },
+        // The fragment prelude's `_m_shadow` too: its matrices.
+        fragment_constants: [
+            (0, Constant::Float(alpha.reference)),
+            (1, Constant::Uint(u32::from(shadow))),
+            (2, Constant::Uint(alpha.func)),
+        ],
+    })
+}
+
 /// The pipeline of `key` (`key.program` is `build.program`).
 pub(crate) fn pipeline<B: Backend>(build: &Build<'_, B>, key: Key) -> anyhow::Result<B::Pipeline> {
     let program = build.program;
-    let vertex = program
-        .vertex_for(key.kind.name())
+    let stages = stages(build.pack, program, key)
         .ok_or_else(|| anyhow::anyhow!("{}: no {} stage", program.name, key.kind.name()))?;
     let shadow = key.phase == super::gbuffers::SHADOW;
-    let late = key.phase == super::gbuffers::TRANSLUCENT;
-    let fragment = if late && !program.fragment_translucent.is_empty() {
-        &program.fragment_translucent
-    } else {
-        &program.fragment
-    };
-    let vert =
-        (build.code)(vertex).map_err(|e| anyhow::anyhow!("{}: vertex: {e:#}", program.name))?;
-    let frag =
-        (build.code)(fragment).map_err(|e| anyhow::anyhow!("{}: fragment: {e:#}", program.name))?;
+    let vert = (build.code)(stages.vertex)
+        .map_err(|e| anyhow::anyhow!("{}: vertex: {e:#}", program.name))?;
+    let frag = (build.code)(stages.fragment)
+        .map_err(|e| anyhow::anyhow!("{}: fragment: {e:#}", program.name))?;
     let (cull, depth, blend, mask) = mode_parts(key.mode);
     // `rain.depth=true`: rain and snow write depth.
     let rain_depth = key.mode == Mode::Weather && build.pack.switches().on(Switch::RainDepth);
@@ -733,24 +768,7 @@ pub(crate) fn pipeline<B: Backend>(build: &Build<'_, B>, key: Key) -> anyhow::Re
         compare: forward(d.compare),
     });
     let colors = blends(build, (blend, mask), shadow);
-    let (bindings, attributes) = vertex_input(key.kind, &input_locations(vertex));
-    // `alphaTest.<program>` over the category's.
-    let alpha = build
-        .pack
-        .alpha_test(&program.name)
-        .unwrap_or_else(|| alpha_reference(key.mode));
-    // The fragment prelude's `_m_shadow` too: its matrices.
-    let constants = [
-        (0, Constant::Float(alpha.reference)),
-        (1, Constant::Uint(u32::from(shadow))),
-        (2, Constant::Uint(alpha.func)),
-    ];
-    // The prelude's `_m_shadow`: the shadow camera's matrices.
-    let vertex_constants: &[(u32, Constant)] = if shadow {
-        &[(1, Constant::Uint(1))]
-    } else {
-        &[]
-    };
+    let (bindings, attributes) = vertex_input(key.kind, &input_locations(stages.vertex));
     let sets = world_sets(key.kind, build.samplers);
     let made = build.device.create_graphics_pipeline(&Graphics {
         sets: &sets,
@@ -771,8 +789,8 @@ pub(crate) fn pipeline<B: Backend>(build: &Build<'_, B>, key: Key) -> anyhow::Re
         colors: &colors,
         depth_format: Some(build.phase.depth),
         ..Graphics::new(
-            Shader::new(&*vert).with_constants(vertex_constants),
-            Some(Shader::new(&*frag).with_constants(&constants)),
+            Shader::new(&*vert).with_constants(stages.vertex_constants),
+            Some(Shader::new(&*frag).with_constants(&stages.fragment_constants)),
         )
     })?;
     Ok(made)

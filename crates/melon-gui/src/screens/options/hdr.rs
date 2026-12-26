@@ -593,13 +593,15 @@ fn info_lines(status: &HdrStatus, lang: &Lang) -> Vec<(String, [f32; 4])> {
         lines.push((edid, WHITE));
     }
     let s = &status.surface;
-    lines.push((
-        lang.format(
-            "melon.options.hdr.info.vulkan",
-            &[&on_off(s.color_spaces), &on_off(s.hdr_metadata)],
-        ),
-        WHITE,
-    ));
+    if let Some(e) = s.extensions {
+        lines.push((
+            lang.format(
+                "melon.options.hdr.info.vulkan",
+                &[&on_off(e.color_spaces), &on_off(e.hdr_metadata)],
+            ),
+            WHITE,
+        ));
+    }
     if let Some(dimming) = s.local_dimming {
         lines.push((
             lang.format("melon.options.hdr.info.freesync", &[&on_off(dimming)]),

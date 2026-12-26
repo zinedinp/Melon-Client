@@ -25,8 +25,8 @@ macro_rules! fragment {
 }
 
 /// `shader`'s GLSL, `zero_to_one`: the device has clip control. Empty for
-/// the compact translucent quads' and the compute shaders: the floor makes
-/// none of their pipelines.
+/// the compact translucent quads', the compute and the HDR output's
+/// shaders: the floor makes none of their pipelines.
 pub(crate) fn code(shader: Shader, zero_to_one: bool) -> &'static str {
     let vertex = |(own, fixup): Vertex| if zero_to_one { own } else { fixup };
     match shader {
@@ -91,6 +91,14 @@ pub(crate) fn code(shader: Shader, zero_to_one: bool) -> &'static str {
         | Shader::HizLevelComp
         | Shader::OcclusionSelectComp
         | Shader::OcclusionComp
-        | Shader::CompactComp => "",
+        | Shader::CompactComp
+        | Shader::OutputPqFrag
+        | Shader::OutputHlgFrag
+        | Shader::OutputScrgbFrag
+        | Shader::OutputSrgbFrag
+        | Shader::OutputLinearFrag
+        | Shader::OutputGamma22Frag
+        | Shader::OutputMergeFrag
+        | Shader::HdrStatsComp => "",
     }
 }

@@ -15,7 +15,7 @@ The game links the shaderc library.
 ### Windows
 
 1. Install the [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with the "Desktop development with C++" workload. rustup's default `x86_64-pc-windows-msvc` toolchain uses them.
-2. Install the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home#windows). Its installer sets `VULKAN_SDK` and puts `glslc` and `spirv-val` on `PATH`; shaderc is found through `VULKAN_SDK`.
+2. Install the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home#windows). Its installer sets `VULKAN_SDK` and puts `glslc` and `spirv-val` on `PATH`; shaderc is found through `VULKAN_SDK`. The DirectX 12 renderer's shaders are built with its `spirv-cross` and `dxc`.
 3. Open a new terminal, so the new `PATH` applies.
 
 ### Linux
@@ -59,6 +59,16 @@ cargo run --release -- --join <address>     # connect to a server straight away
 cargo run --release -- --bench              # benchmark, results in target/melon-bench/
 ```
 
+### Graphics API
+
+`--api vulkan`, `--api directx12` (Windows) or `--api opengl` (with `--features opengl`)
+picks one; without it Vulkan is tried first, then the others. `--apis` lists
+what a build has.
+
+On DirectX 12, shader packs and resource packs' shaders are translated while
+the game runs. That needs `dxcompiler.dll` and `spirv-cross-c-shared.dll`
+beside `melon.exe`, or an installed Vulkan SDK.
+
 ### Graphics switches
 
 For a driver that misbehaves. Each flag (or its variable) is set at start; the
@@ -69,6 +79,7 @@ launcher's driver menu passes the same flags.
 | `--gpu <index or name>` | `MELON_GPU` | Which GPU to use |
 | `--vulkan-version 1.0` | `MELON_VULKAN` | The newest Vulkan version asked for |
 | `--gl-floor` | `MELON_GL=3.3` | OpenGL 3.3 core only (with `--features opengl`) |
+| `--dx-floor` | `MELON_DX=11_0` | Direct3D 12 with feature level 11_0 only (Windows) |
 | `--occlusion` | `MELON_OCCLUSION=1` | Occlusion culling, off by default |
 | `--disable multi-draw` | `MELON_NO_MULTIDRAW` | No multi-draws or GPU draw count |
 | `--disable expand` | `MELON_NO_EXPAND=1` | Terrain not expanded on the GPU |
@@ -93,6 +104,7 @@ launcher's driver menu passes the same flags.
 | `crates/melon-world` | Chunks, blocks and models, entities, inventories, terrain meshing |
 | `crates/melon-render` | Renderer, generic over the graphics API (`Platform`): pipelines, terrain draws, post effects |
 | `crates/melon-render-vulkan` | The renderer on Vulkan: bring-up (numerobis, majestix-vk) |
+| `crates/melon-render-dx12` | The renderer on Direct3D 12 (Windows): bring-up (majestix-dx12), its DXIL shaders |
 | `crates/melon-render-opengl` | The renderer on OpenGL 3.3+ / GLES 3.0+: the glutin context |
 | `crates/melon-gui` | Widgets, screens, HUD, text |
 | `crates/melon-assets` | Assets, resource packs, languages |

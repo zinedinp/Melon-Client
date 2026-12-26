@@ -345,6 +345,7 @@ fn graphics(lower: &str, env: &Environment) -> Option<Diagnosis> {
         lower,
         &[
             "the logical device has been lost",
+            "direct3d 12 device was lost",
             "error_device_lost",
             "gl_context_lost",
             "context lost",
@@ -383,6 +384,7 @@ fn graphics(lower: &str, env: &Environment) -> Option<Diagnosis> {
         lower,
         &[
             "no usable vulkan gpu found",
+            "no usable direct3d 12 gpu found",
             "has no family to draw with",
             "requested feature is not available on this device",
             "extension specified does not exist",

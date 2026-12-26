@@ -9,6 +9,11 @@
 layout(local_size_x = 64) in;
 
 struct Command {
+#ifdef DRAW_BASES
+    // Direct3D below shader model 6.8 hands them to the vertex shader.
+    int base_vertex;
+    uint base_instance;
+#endif
     uint index_count;
     uint instance_count;
     uint first_index;
@@ -62,7 +67,12 @@ vec4 bound;
 void emit(uint first, uint quads) {
     for (uint done = 0u; done < quads; done += QUADS_PER_DRAW) {
         uint n = min(quads - done, QUADS_PER_DRAW);
+#ifdef DRAW_BASES
+        int corner = int((first + done) * 4u);
+        commands[at] = Command(corner, at, n * 6u, 1u, 0u, corner, at);
+#else
         commands[at] = Command(n * 6u, 1u, 0u, int((first + done) * 4u), at);
+#endif
         offsets[at] = offset;
         if (pc.info.y != 0u) {
             bounds[at] = bound;

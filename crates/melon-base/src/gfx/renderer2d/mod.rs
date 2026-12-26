@@ -21,6 +21,8 @@ use super::{DeviceInfo, TextureId};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Api {
     Vulkan,
+    /// Direct3D 12 from feature level `11_0` up; Windows only.
+    DirectX12,
     /// OpenGL 3.3+ or OpenGL ES 3.0+.
     OpenGl,
 }
@@ -30,6 +32,8 @@ impl Api {
     pub const BUILT: &'static [Self] = &[
         #[cfg(feature = "vulkan")]
         Self::Vulkan,
+        #[cfg(all(windows, feature = "directx12"))]
+        Self::DirectX12,
         #[cfg(feature = "opengl")]
         Self::OpenGl,
     ];
@@ -38,6 +42,7 @@ impl Api {
     pub fn name(self) -> &'static str {
         match self {
             Self::Vulkan => "Vulkan",
+            Self::DirectX12 => "DirectX 12",
             Self::OpenGl => "OpenGL",
         }
     }
@@ -51,6 +56,8 @@ pub struct Renderer2d {
 enum Inner {
     #[cfg(feature = "vulkan")]
     Vulkan(Box<super::vulkan::Vulkan2d>),
+    #[cfg(all(windows, feature = "directx12"))]
+    DirectX12(Box<super::directx::DirectX2d>),
     #[cfg(feature = "opengl")]
     OpenGl(Box<super::opengl::OpenGl2d>),
 }
@@ -61,6 +68,8 @@ macro_rules! each {
         match $self {
             #[cfg(feature = "vulkan")]
             Inner::Vulkan($r) => $body,
+            #[cfg(all(windows, feature = "directx12"))]
+            Inner::DirectX12($r) => $body,
             #[cfg(feature = "opengl")]
             Inner::OpenGl($r) => $body,
         }
@@ -69,8 +78,8 @@ macro_rules! each {
 
 impl Renderer2d {
     /// The 2D renderer for `window` on the first API of [`Api::BUILT`] that
-    /// comes up, with the validation layer (Vulkan) or debug output (GL)
-    /// if asked for.
+    /// comes up, with the validation layer (Vulkan, Direct3D) or debug
+    /// output (GL) if asked for.
     ///
     /// # Errors
     ///
@@ -102,6 +111,11 @@ impl Renderer2d {
                 window,
                 enable_validation,
             )?)),
+            #[cfg(all(windows, feature = "directx12"))]
+            Api::DirectX12 => Inner::DirectX12(Box::new(super::directx::DirectX2d::new(
+                window,
+                enable_validation,
+            )?)),
             #[cfg(feature = "opengl")]
             Api::OpenGl => Inner::OpenGl(Box::new(super::opengl::OpenGl2d::new(
                 window,
@@ -109,6 +123,8 @@ impl Renderer2d {
             )?)),
             #[cfg(not(feature = "vulkan"))]
             Api::Vulkan => anyhow::bail!("Vulkan isn't in this build"),
+            #[cfg(not(all(windows, feature = "directx12")))]
+            Api::DirectX12 => anyhow::bail!("DirectX 12 isn't in this build"),
             #[cfg(not(feature = "opengl"))]
             Api::OpenGl => anyhow::bail!("OpenGL isn't in this build"),
         };
@@ -121,6 +137,8 @@ impl Renderer2d {
         match &self.inner {
             #[cfg(feature = "vulkan")]
             Inner::Vulkan(_) => Api::Vulkan,
+            #[cfg(all(windows, feature = "directx12"))]
+            Inner::DirectX12(_) => Api::DirectX12,
             #[cfg(feature = "opengl")]
             Inner::OpenGl(_) => Api::OpenGl,
         }
@@ -133,7 +151,8 @@ impl Renderer2d {
     }
 
     /// The API's version as its loader or driver tells it: the Vulkan
-    /// loader's ("1.4.304"), or the GL context's ("4.6", "ES 3.2").
+    /// loader's ("1.4.304"), Direct3D's feature level (`12_2`), or the GL
+    /// context's ("4.6", "ES 3.2").
     #[must_use]
     pub fn loader_version(&self) -> String {
         each!(&self.inner, r => r.version())

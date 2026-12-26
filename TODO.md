@@ -329,8 +329,8 @@ Devices come from `automatix` (sibling repo, SDL3 built in), started in
 
 ## melon-base
 
-- **OpenGL and DirectX backends** beside Vulkan, for systems without a
-  usable Vulkan driver, behind majestix-vk.
+- **A Direct3D 11 backend** beside Vulkan, Direct3D 12 and OpenGL, for cards
+  with neither of the first two (optional; `notes/directx.md`).
 
 ## majestix-vk
 

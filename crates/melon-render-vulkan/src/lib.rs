@@ -2,9 +2,9 @@
 //! (numerobis decides, majestix-vk calls) and hands it to
 //! [`melon_render::Renderer`].
 //!
-//! What only Vulkan has lives here: the HDR output ([`HdrOutput`]), the
-//! timestamp and pipeline statistics queries ([`GpuTimer`]), the pipeline
-//! cache; next the SPIR-V build.
+//! What only Vulkan has lives here: its part of the HDR output
+//! ([`HdrOutput`]), the timestamp and pipeline statistics queries
+//! ([`GpuTimer`]), the pipeline cache and the SPIR-V build.
 
 mod cache;
 mod hdr;
@@ -23,9 +23,7 @@ use melon_render::{MAX_FRAMES_IN_FLIGHT, Platform};
 use miraculix::cast::Cast;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
-pub use hdr::HdrOutput;
-#[cfg(feature = "hdr")]
-pub use hdr::HdrShot;
+pub use hdr::{HdrOutput, VulkanScreen};
 pub use timer::GpuTimer;
 
 /// Vulkan, for [`melon_render::Renderer`].
@@ -137,7 +135,9 @@ impl Platform for VulkanPlatform {
         }
         #[cfg(not(all(windows, feature = "hdr")))]
         let _ = window;
-        HdrOutput::new(started, hdr_scene)
+        let color_spaces = started.kept.color_spaces;
+        let surface = hdr::surface(&started.presenter, color_spaces, hdr_scene);
+        HdrOutput::new(started, VulkanScreen, surface)
     }
 
     fn upload_now(

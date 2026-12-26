@@ -266,7 +266,7 @@ impl<P: crate::Platform> Renderer<P> {
         self.recording.stage.set(17);
         ip.bind_sets(1, &[tables, &draws]);
         self.push_world(ip, view_proj, Vec3::ZERO, &light.fogged(FogInput::Chunk));
-        let stride = crate::cull::indirect::COMMAND_SIZE;
+        let stride = indirect.stride();
         for run in runs {
             let (Some(quads), Some(orders)) = (
                 self.memory.translucent_quads.block_buffer(run.vertices),
@@ -278,8 +278,7 @@ impl<P: crate::Platform> Renderer<P> {
                 continue;
             };
             ip.bind_set(4, set, &[]);
-            let offset = u64::from(run.first) * u64::from(stride);
-            ip.draw_indexed_indirect(commands, offset, run.count, stride);
+            draw_sorted_run::<P>(ip, commands, stride, run, indirect.sorted_commands_of(run));
         }
         // Set 4 holds other buffers now than the terrain's quads.
         self.recording.quads.set(None);
@@ -318,7 +317,7 @@ impl<P: crate::Platform> Renderer<P> {
             return false;
         }
         self.recording.stage.set(17);
-        let stride = crate::cull::indirect::COMMAND_SIZE;
+        let stride = indirect.stride();
         ip.bind_set(2, &set, &[]);
         self.push_world(ip, view_proj, Vec3::ZERO, &light.fogged(FogInput::Chunk));
         for run in runs {
@@ -330,11 +329,11 @@ impl<P: crate::Platform> Renderer<P> {
             };
             self.bind_vertices(ip, vertices);
             InPassOf::bind_index_buffer(ip, indices, 0, run.kind);
+            let known = indirect.sorted_commands_of(run);
             if indirect.multi() {
-                let offset = u64::from(run.first) * u64::from(stride);
-                ip.draw_indexed_indirect(commands, offset, run.count, stride);
+                draw_sorted_run::<P>(ip, commands, stride, run, known);
             } else {
-                draw_one_by_one::<P>(ip, indirect.sorted_commands_of(run));
+                draw_one_by_one::<P>(ip, known);
             }
         }
         // What follows draws through the shared quad indices again.
@@ -436,7 +435,7 @@ impl<P: crate::Platform> Renderer<P> {
             draw_one_by_one::<P>(ip, indirect.commands_of(run));
             return;
         }
-        let stride = crate::cull::indirect::COMMAND_SIZE;
+        let stride = indirect.stride();
         let counts = indirect.counts(self.frames.current);
         match (packed, counts) {
             (Some((run, phase)), Some(counts)) => {
@@ -522,6 +521,27 @@ impl<P: crate::Platform> Renderer<P> {
             return;
         };
         ip.bind_set(4, set, &[]);
+    }
+}
+
+/// Runs up to this long are drawn one by one: far to near the blocks
+/// alternate, so most hold a draw or two, and an indirect draw costs more
+/// than a plain one (on Direct3D 12 several times as much).
+const SHORT_RUN: usize = 4;
+
+/// `run` of the translucent `commands`, which the CPU knows as `known`.
+fn draw_sorted_run<P: crate::Platform>(
+    ip: &mut crate::PassOf<'_, '_, P>,
+    commands: crate::BufOf<P>,
+    stride: u32,
+    run: &crate::cull::indirect::SortedRun,
+    known: &[crate::cull::indirect::DrawCommand],
+) {
+    if known.len() <= SHORT_RUN {
+        draw_one_by_one::<P>(ip, known);
+    } else {
+        let offset = u64::from(run.first) * u64::from(stride);
+        ip.draw_indexed_indirect(commands, offset, run.count, stride);
     }
 }
 

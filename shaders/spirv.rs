@@ -42,7 +42,8 @@ struct Build {
     out: &'static str,
     defines: &'static [&'static str],
     /// Built for the GL floor too: no compute, no storage buffer read in a
-    /// vertex shader (the multi-draws' shaders are the fast GL path's).
+    /// vertex shader (the multi-draws' shaders are the fast GL path's), no
+    /// HDR output.
     floor: bool,
 }
 
@@ -73,7 +74,7 @@ const fn variant(
     }
 }
 
-/// Only where the multi-draws or compute run.
+/// Not for the GL floor.
 const fn fast(build: Build) -> Build {
     Build {
         floor: false,
@@ -82,7 +83,7 @@ const fn fast(build: Build) -> Build {
 }
 
 /// The includes the shaders share.
-const INCLUDES: [&str; 10] = [
+const INCLUDES: [&str; 19] = [
     "lightmap.glsl",
     "globals.glsl",
     "fog.glsl",
@@ -93,11 +94,20 @@ const INCLUDES: [&str; 10] = [
     "occlusion.glsl",
     "sky_occluder.glsl",
     "oit.glsl",
+    "hdr/params.glsl",
+    "hdr/decode.glsl",
+    "hdr/pq.glsl",
+    "hdr/expand.glsl",
+    "hdr/tone.glsl",
+    "hdr/compose.glsl",
+    "hdr/gamut.glsl",
+    "hdr/encode.glsl",
+    "hdr/pattern.glsl",
 ];
 
 /// Every one of Melon's shaders the renderer names
 /// (`melon_render::shaders::Shader`).
-const SHADERS: [Build; 54] = [
+const SHADERS: [Build; 62] = [
     // The sky (a cubemap).
     plain("sky.vert", "vertex"),
     plain("sky.frag", "fragment"),
@@ -257,6 +267,18 @@ const SHADERS: [Build; 54] = [
     fast(plain("compact.comp", "compute")),
     fast(variant("occlusion.comp", "compute", "occlusion_select.comp", &["SELECT"])),
     fast(plain("occlusion.comp", "compute")),
+    // The HDR output pass, one variant per swapchain encoding, its stages
+    // in `hdr/`; GL has no HDR output.
+    fast(variant("output.frag", "fragment", "output_pq.frag", &["ENCODE_PQ"])),
+    fast(variant("output.frag", "fragment", "output_hlg.frag", &["ENCODE_HLG"])),
+    fast(variant("output.frag", "fragment", "output_scrgb.frag", &["ENCODE_SCRGB"])),
+    fast(variant("output.frag", "fragment", "output_srgb.frag", &["ENCODE_SRGB"])),
+    fast(variant("output.frag", "fragment", "output_linear.frag", &["ENCODE_LINEAR"])),
+    fast(variant("output.frag", "fragment", "output_gamma22.frag", &["ENCODE_GAMMA22"])),
+    // A screenshot's UI layer laid over the scene image.
+    fast(plain("output_merge.frag", "fragment")),
+    // Full HDR's frame statistics for the HDR10+ curve.
+    fast(plain("hdr_stats.comp", "compute")),
 ];
 
 /// Melon's shaders (`only_floor`: those of the GL floor), built with

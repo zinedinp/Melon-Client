@@ -29,7 +29,7 @@ use std::time::{Duration, Instant};
 
 use majestix_core::backend::{Backend, Device as _, Frames as _, Resource, View};
 use majestix_core::desc::{
-    AddressMode, BufferUsage, Compare, Extent, Filter, Format, SamplerDesc, TextureUsage,
+    AddressMode, BufferUsage, Compare, Constant, Extent, Filter, Format, SamplerDesc, TextureUsage,
 };
 use melon_base::gfx::texture_update::PendingInit;
 use melon_shaderpack::ir::{CompiledPack, Kind};
@@ -42,6 +42,7 @@ pub(crate) use self::record::PackFrame;
 use self::programs::ProgramGpu;
 use self::targets::{Buffer, BufferFormat, Clear, Depth, Placeholders, Plain};
 use self::uniforms::Uniforms;
+use crate::platform::PackStage;
 use melon_core::bits::Bits;
 
 /// The colour buffers a pack may have.
@@ -594,6 +595,41 @@ impl<B: Backend> PackGpu<B> {
             self.resize(extent)?;
         }
         Ok(true)
+    }
+
+    /// Every stage of the pipelines still to build, each once, in the order
+    /// they come up.
+    fn pending_stages(&self) -> Vec<PackStage> {
+        let Some(own) = &self.own else {
+            return Vec::new();
+        };
+        let programs = own.pending.iter().flat_map(|(at, _)| {
+            let program = &self.pack.programs[*at];
+            [&program.vertex, &program.fragment].map(|words| (words.as_slice(), &[][..]))
+        });
+        let mut out: Vec<PackStage> = Vec::new();
+        let mut add = |words: &[u32], constants: &[(u32, Constant)]| {
+            let known = |s: &PackStage| s.constants == constants && s.words == words;
+            // A compute program has no fragment stage.
+            if !words.is_empty() && !out.iter().any(known) {
+                out.push(PackStage {
+                    words: words.to_vec(),
+                    constants: constants.to_vec(),
+                });
+            }
+        };
+        for (words, constants) in programs {
+            add(words, constants);
+        }
+        for stages in own
+            .gbuffers
+            .iter()
+            .flat_map(|g| g.pending_stages(&self.pack))
+        {
+            add(stages.vertex, stages.vertex_constants);
+            add(stages.fragment, &stages.fragment_constants);
+        }
+        out
     }
 
     /// Of the pipelines, how many are built and how many there are.
@@ -1405,6 +1441,9 @@ impl<P: crate::Platform> crate::Renderer<P> {
         }
         for init in inits {
             self.queue_init(init);
+        }
+        if P::TRANSLATES_PACKS {
+            P::translate_ahead(&self.device, gpu.pending_stages());
         }
         self.pack = Some(gpu);
         Ok(())

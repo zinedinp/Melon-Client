@@ -1,5 +1,5 @@
 //! The UI shaders, as each backend takes them: SPIR-V for Vulkan, GLSL
-//! from SPIRV-Cross for GL (`build.rs`). Each backend's module implements
+//! from SPIRV-Cross for GL, DXIL for Direct3D 12 (`build.rs`). Each backend's module implements
 //! [`UiShaders`].
 
 use majestix_core::backend::Backend;

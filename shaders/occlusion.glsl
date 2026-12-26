@@ -5,6 +5,11 @@
 // (`renderer/occlusion.rs`).
 
 struct Command {
+#ifdef DRAW_BASES
+    // Direct3D below shader model 6.8 hands them to the vertex shader.
+    int base_vertex;
+    uint base_instance;
+#endif
     uint index_count;
     uint instance_count;
     uint first_index;

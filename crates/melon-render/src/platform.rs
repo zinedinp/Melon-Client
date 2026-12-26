@@ -1,12 +1,23 @@
 //! What one graphics API brings to the renderer: its majestix backend, how
 //! it starts on a window, and the hooks only it fills (the way to the
-//! window, the timer, uploads at once). `melon-render-vulkan` and
-//! `melon-render-opengl` implement it; the renderer is generic over it.
+//! window, the timer, uploads at once). `melon-render-vulkan`,
+//! `melon-render-dx12` and `melon-render-opengl` implement it; the renderer
+//! is generic over it.
 
 use majestix_core::backend::Backend;
-use majestix_core::desc::{Format, Memory};
+use majestix_core::desc::{Constant, Format, Memory};
 use melon_base::gfx::DeviceInfo;
 use melon_base::gfx::texture_update::PendingInit;
+
+/// One stage of a shader pack's pipelines, for
+/// [`Platform::translate_ahead`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct PackStage {
+    /// Its SPIR-V.
+    pub words: Vec<u32>,
+    /// `(constant_id, value)`.
+    pub constants: Vec<(u32, Constant)>,
+}
 
 /// One graphics API.
 pub trait Platform: Sized + 'static {
@@ -74,6 +85,15 @@ pub trait Platform: Sized + 'static {
     ///
     /// When the API takes no SPIR-V or the words aren't any.
     fn pack_shader(words: &[u32]) -> anyhow::Result<Box<<Self::B as Backend>::ShaderCode>>;
+
+    /// Whether [`pack_shader`](Self::pack_shader)'s stages are translated
+    /// with their constants, slowly enough for
+    /// [`translate_ahead`](Self::translate_ahead).
+    const TRANSLATES_PACKS: bool = false;
+
+    /// The stages a shader pack's pipelines are about to be made of, in
+    /// that order, to be translated on other threads.
+    fn translate_ahead(_device: &<Self::B as Backend>::Device, _stages: Vec<PackStage>) {}
 
     /// A resource pack's shader (vanilla's GLSL: post chains, GUI and core
     /// shaders) built for this API.

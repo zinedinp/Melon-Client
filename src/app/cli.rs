@@ -14,15 +14,15 @@ pub enum Command {
 }
 
 pub struct LaunchOptions {
-    /// `--api vulkan|opengl`: the graphics API; without it Vulkan, and
-    /// OpenGL where Vulkan doesn't come up.
+    /// `--api vulkan|directx12|opengl`: the graphics API; without it
+    /// Vulkan, and the others where it doesn't come up.
     pub api: Option<melon_base::gfx::renderer2d::Api>,
     /// `--validation` (or `--vulkan-validation`): Vulkan's validation
-    /// layers, GL's debug output.
+    /// layers, Direct3D's debug layer, GL's debug output.
     pub validation: bool,
     /// The driver switches: `--gpu <index|name>`, `--vulkan-version 1.x`,
-    /// `--gl-floor`, `--occlusion`, `--disable <path,...>`, over the
-    /// `MELON_*` variables.
+    /// `--gl-floor`, `--dx-floor`, `--occlusion`, `--disable <path,...>`,
+    /// over the `MELON_*` variables.
     pub switches: melon_base::gfx::switches::Switches,
     /// `--vulkan-crash-diagnostic`: the SDK's crash diagnostic layer,
     /// dumping into `logs/crash-diagnostic`.
@@ -41,6 +41,7 @@ pub struct LaunchOptions {
 pub const fn api_flag(api: melon_base::gfx::renderer2d::Api) -> &'static str {
     match api {
         melon_base::gfx::renderer2d::Api::Vulkan => "vulkan",
+        melon_base::gfx::renderer2d::Api::DirectX12 => "directx12",
         melon_base::gfx::renderer2d::Api::OpenGl => "opengl",
     }
 }
@@ -68,6 +69,11 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
                 .ok_or_else(|| format!("{flag} needs an address, e.g. {flag} 127.0.0.1:25565")),
         }
     };
+    // Ahead of every check: the launcher asks with a `--connect` that lacks
+    // its address, which clients without `--apis` stop at.
+    if args.iter().any(|a| a == "--apis") {
+        return Ok(Command::Apis);
+    }
     if let Some(address) = value_of("--connect")? {
         return Ok(Command::Connect(address));
     }
@@ -78,17 +84,15 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
             .map(Command::Packets)
             .ok_or_else(|| "--packets needs a file".to_owned());
     }
-    if args.iter().any(|a| a == "--apis") {
-        return Ok(Command::Apis);
-    }
     let api = match args.iter().position(|a| a == "--api") {
         None => None,
         Some(pos) => Some(match args.get(pos + 1).map(String::as_str) {
             Some("vulkan") => melon_base::gfx::renderer2d::Api::Vulkan,
+            Some("directx12") => melon_base::gfx::renderer2d::Api::DirectX12,
             Some("opengl") => melon_base::gfx::renderer2d::Api::OpenGl,
             other => {
                 return Err(format!(
-                    "--api needs vulkan or opengl, not {}",
+                    "--api needs vulkan, directx12 or opengl, not {}",
                     other.unwrap_or("nothing")
                 ));
             }
@@ -130,6 +134,7 @@ fn switches(args: &[String]) -> Result<melon_base::gfx::switches::Switches, Stri
                 switches.vulkan = Some(version);
             }
             "--gl-floor" => switches.gl_floor = true,
+            "--dx-floor" => switches.dx_floor = true,
             "--occlusion" => switches.occlusion = true,
             "--disable" => {
                 for name in value()?.split(',') {
@@ -144,7 +149,7 @@ fn switches(args: &[String]) -> Result<melon_base::gfx::switches::Switches, Stri
             }
             _ => continue,
         }
-        if !matches!(flag.as_str(), "--gl-floor" | "--occlusion") {
+        if !matches!(flag.as_str(), "--gl-floor" | "--dx-floor" | "--occlusion") {
             flags.next();
         }
     }
@@ -248,8 +253,13 @@ mod tests {
             panic!("expected Play");
         };
         assert_eq!(gl.api, Some(melon_base::gfx::renderer2d::Api::OpenGl));
+        let Ok(Command::Play(dx)) = parse(&args(&["melon", "--api", "directx12"])) else {
+            panic!("expected Play");
+        };
+        assert_eq!(dx.api, Some(melon_base::gfx::renderer2d::Api::DirectX12));
+        assert_eq!(dx.api.map(api_flag), Some("directx12"));
         assert!(matches!(
-            parse(&args(&["melon", "--apis"])),
+            parse(&args(&["melon", "--apis", "--connect"])),
             Ok(Command::Apis)
         ));
         assert!(parse(&args(&["melon", "--api", "metal"])).is_err());
@@ -268,6 +278,7 @@ mod tests {
             "--gpu",
             "1",
             "--gl-floor",
+            "--dx-floor",
             "--disable",
             "multi-draw,expand",
             "--vulkan-version",
@@ -281,7 +292,7 @@ mod tests {
         let switches = options.switches;
         assert_eq!(switches.gpu.as_deref(), Some("1"));
         assert_eq!(switches.vulkan.as_deref(), Some("1.0"));
-        assert!(switches.gl_floor && options.validation);
+        assert!(switches.gl_floor && switches.dx_floor && options.validation);
         assert!(switches.is_off(Off::MultiDraw) && switches.is_off(Off::Expand));
         assert_eq!(
             switches.off.iter().filter(|&&o| o == Off::Expand).count(),

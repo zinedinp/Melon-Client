@@ -7,13 +7,20 @@ use majestix_core::desc::Format;
 use numerobis::vulkan::color_space::ColorSpace;
 pub use numerobis::vulkan::swapchain::{Output, Precision};
 
+/// Which of Vulkan's extensions for HDR are on.
+#[derive(Debug, Clone, Copy)]
+pub struct HdrExtensions {
+    /// `VK_EXT_swapchain_colorspace`.
+    pub color_spaces: bool,
+    /// `VK_EXT_hdr_metadata`.
+    pub hdr_metadata: bool,
+}
+
 /// What the platform's surface and device offer for HDR.
 #[derive(Debug, Clone, Default)]
 pub struct SurfaceInfo {
-    /// `VK_EXT_swapchain_colorspace` is on.
-    pub color_spaces: bool,
-    /// `VK_EXT_hdr_metadata` is on.
-    pub hdr_metadata: bool,
+    /// Vulkan's extensions for HDR; `None` on the other APIs.
+    pub extensions: Option<HdrExtensions>,
     /// The surface's formats, each with its colour space; `None` where
     /// majestix-core has no name for the format.
     pub offered: Vec<(Option<Format>, Option<ColorSpace>)>,

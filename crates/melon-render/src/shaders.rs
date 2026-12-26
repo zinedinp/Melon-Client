@@ -165,7 +165,118 @@ pub enum Shader {
     OcclusionComp,
     /// `compact.comp`.
     CompactComp,
+    /// The HDR output pass, one per encoding, drawn with `blur.vert`: PQ.
+    ///
+    /// `output_pq.frag`.
+    OutputPqFrag,
+    /// `output_hlg.frag`.
+    OutputHlgFrag,
+    /// `output_scrgb.frag`.
+    OutputScrgbFrag,
+    /// `output_srgb.frag`.
+    OutputSrgbFrag,
+    /// Linear BT.2020, 1.0 at 80 cd/m².
+    ///
+    /// `output_linear.frag`.
+    OutputLinearFrag,
+    /// `FreeSync` 2: gamma 2.2, 1.0 the display's peak.
+    ///
+    /// `output_gamma22.frag`.
+    OutputGamma22Frag,
+    /// A screenshot's UI layer laid over the scene image.
+    ///
+    /// `output_merge.frag`.
+    OutputMergeFrag,
+    /// Full HDR's frame statistics for the HDR10+ curve.
+    ///
+    /// `hdr_stats.comp`.
+    HdrStatsComp,
 }
 
 /// What gives a shader's code for a device: the platform's.
 pub type Code<B> = fn(&<B as Backend>::Device, Shader) -> &'static <B as Backend>::ShaderCode;
+
+/// `$shader`'s code of type `$code` from the including crate's `OUT_DIR`:
+/// a `'static` reference to what the macro `$built` makes of its file's
+/// name.
+#[macro_export]
+macro_rules! by_shader {
+    ($shader:expr, $code:ty, $($built:ident)::+) => {
+        $crate::by_shader! {
+            @table $shader, $code, ($($built)::+),
+            SkyVert => "sky.vert",
+            SkyFrag => "sky.frag",
+            BlurVert => "blur.vert",
+            BlurFrag => "blur.frag",
+            PackComposeFrag => "pack_compose.frag",
+            SkyDiscVert => "skydisc.vert",
+            SkyDiscFrag => "skydisc.frag",
+            SkyOccluderVert => "sky_occluder.vert",
+            SkyOccluderFrag => "sky_occluder.frag",
+            BlitSkyFrag => "blit_sky.frag",
+            BlitCloudsFrag => "blit_clouds.frag",
+            BlitCloudsOitBoundsFrag => "blit_clouds_oit_bounds.frag",
+            BlitCloudsOitTransmittanceFrag => "blit_clouds_oit_transmittance.frag",
+            BlitCloudsOitAccumulateFrag => "blit_clouds_oit_accumulate.frag",
+            WorldVert => "world.vert",
+            WorldIndirectVert => "world_indirect.vert",
+            WeatherVert => "weather.vert",
+            ParticleVert => "particle.vert",
+            LinesVert => "lines.vert",
+            WorldFrag => "world.frag",
+            WorldCelestialFrag => "world_celestial.frag",
+            WorldLightningFrag => "world_lightning.frag",
+            WorldSkyGlowFrag => "world_sky_glow.frag",
+            WorldGlintFrag => "world_glint.frag",
+            WorldSolidFrag => "world_solid.frag",
+            WorldCutoutTerrainFrag => "world_cutout_terrain.frag",
+            WorldTranslucentTerrainFrag => "world_translucent_terrain.frag",
+            WorldWeatherFrag => "world_weather.frag",
+            WorldCrumblingFrag => "world_crumbling.frag",
+            WorldCloudsFrag => "world_clouds.frag",
+            WorldWaterMaskFrag => "world_water_mask.frag",
+            WorldScrollFrag => "world_scroll.frag",
+            WorldBorderFrag => "world_border.frag",
+            WorldOutlineFrag => "world_outline.frag",
+            WorldTranslucentTerrainOitBoundsFrag => "world_translucent_terrain_oit_bounds.frag",
+            WorldTranslucentTerrainOitTransmittanceFrag => "world_translucent_terrain_oit_transmittance.frag",
+            WorldTranslucentTerrainOitAccumulateFrag => "world_translucent_terrain_oit_accumulate.frag",
+            WorldOitBoundsFrag => "world_oit_bounds.frag",
+            WorldOitTransmittanceFrag => "world_oit_transmittance.frag",
+            WorldOitAccumulateFrag => "world_oit_accumulate.frag",
+            WorldWeatherOitBoundsFrag => "world_weather_oit_bounds.frag",
+            WorldWeatherOitTransmittanceFrag => "world_weather_oit_transmittance.frag",
+            WorldWeatherOitAccumulateFrag => "world_weather_oit_accumulate.frag",
+            OitCullFrag => "oit_cull.frag",
+            OitCompositeFrag => "oit_composite.frag",
+            TerrainVert => "terrain.vert",
+            TerrainIndirectVert => "terrain_indirect.vert",
+            TranslucentVert => "translucent.vert",
+            ExpandComp => "expand.comp",
+            HizComp => "hiz.comp",
+            HizLevelComp => "hiz_level.comp",
+            OcclusionSelectComp => "occlusion_select.comp",
+            OcclusionComp => "occlusion.comp",
+            CompactComp => "compact.comp",
+            OutputPqFrag => "output_pq.frag",
+            OutputHlgFrag => "output_hlg.frag",
+            OutputScrgbFrag => "output_scrgb.frag",
+            OutputSrgbFrag => "output_srgb.frag",
+            OutputLinearFrag => "output_linear.frag",
+            OutputGamma22Frag => "output_gamma22.frag",
+            OutputMergeFrag => "output_merge.frag",
+            HdrStatsComp => "hdr_stats.comp",
+        }
+    };
+    (@table $shader:expr, $code:ty, $built:tt, $($name:ident => $file:literal,)*) => {
+        match $shader {
+            $($crate::shaders::Shader::$name => {
+                static CODE: $code = $crate::by_shader!(@built $built, $file);
+                &CODE
+            })*
+        }
+    };
+    (@built ($($built:ident)::+), $file:literal) => {
+        $($built)::+!($file)
+    };
+}

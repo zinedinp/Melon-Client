@@ -1,5 +1,5 @@
 //! The driver switches: what the launcher's driver menu passes as flags
-//! (`--gpu`, `--gl-floor`, `--disable ...`), over the `MELON_*` variables
+//! (`--gpu`, `--gl-floor`, `--dx-floor`, `--disable ...`), over the `MELON_*` variables
 //! they stand for. Set at start; read where a device or a path is chosen.
 
 use std::sync::Mutex;
@@ -56,6 +56,9 @@ pub struct Switches {
     pub vulkan: Option<String>,
     /// GL 3.3 core alone, whatever the driver has more (`MELON_GL=3.3`).
     pub gl_floor: bool,
+    /// Direct3D's feature level `11_0` alone, whatever the driver has more
+    /// (`MELON_DX=11_0`).
+    pub dx_floor: bool,
     /// Occlusion culling, off unless asked for (`MELON_OCCLUSION=1`).
     pub occlusion: bool,
     /// The paths turned off.
@@ -80,6 +83,7 @@ impl Switches {
             gpu: var("MELON_GPU"),
             vulkan: var("MELON_VULKAN"),
             gl_floor: std::env::var_os("MELON_GL").is_some_and(|v| v == "3.3"),
+            dx_floor: std::env::var_os("MELON_DX").is_some_and(|v| v == "11_0"),
             occlusion: one("MELON_OCCLUSION"),
             off: off
                 .into_iter()
@@ -93,6 +97,20 @@ impl Switches {
     pub fn is_off(&self, path: Off) -> bool {
         self.off.contains(&path)
     }
+}
+
+/// The GPU of `names` the GPU switch `setting` means: an index, or a part
+/// of a name.
+#[must_use]
+pub fn named_gpu(names: &[String], setting: &str) -> Option<usize> {
+    let setting = setting.trim();
+    if let Ok(index) = setting.parse::<usize>() {
+        return (index < names.len()).then_some(index);
+    }
+    let needle = setting.to_ascii_lowercase();
+    names
+        .iter()
+        .position(|n| n.to_ascii_lowercase().contains(&needle))
 }
 
 /// The process's switches once [`set`].
@@ -118,6 +136,15 @@ pub fn get() -> Switches {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_gpu_is_named_by_index_or_name() {
+        let names = ["Intel UHD 770".to_owned(), "Intel Arc B580".to_owned()];
+        assert_eq!(named_gpu(&names, "0"), Some(0));
+        assert_eq!(named_gpu(&names, "arc"), Some(1));
+        assert_eq!(named_gpu(&names, "7"), None);
+        assert_eq!(named_gpu(&names, "radeon"), None);
+    }
 
     #[test]
     fn paths_parse_by_name() {

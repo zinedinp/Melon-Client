@@ -1,6 +1,6 @@
 //! What stands between the frame and the window: how the presenter shows
 //! its images and, where the platform has one, an output pass the frame
-//! draws in front of (Vulkan's HDR output). Without one the frame draws
+//! draws in front of ([`crate::hdr::screen`]). Without one the frame draws
 //! straight into the window's images, as SDR.
 
 use crate::Renderer;
@@ -10,41 +10,7 @@ use majestix_core::backend::{Backend, Presenter as _};
 use majestix_core::desc::{Extent, Format};
 
 /// How the presenter hands frames to the window, by Vulkan's present modes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum PresentMode {
-    /// No wait for vertical blank: tears.
-    Immediate,
-    /// The newest frame at vertical blank, older ones dropped; no wait.
-    Mailbox,
-    /// A queue shown one per vertical blank.
-    Fifo,
-    /// FIFO, but a late frame is shown at once (and may tear).
-    FifoRelaxed,
-    /// FIFO, but at vertical blank the newest ready frame is shown and the
-    /// older ones in the queue dropped.
-    FifoLatestReady,
-}
-
-impl PresentMode {
-    /// The mode's name, for F3: `fifo`, `mailbox`, `immediate`, ...
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Immediate => "immediate",
-            Self::Mailbox => "mailbox",
-            Self::Fifo => "fifo",
-            Self::FifoRelaxed => "fifo_relaxed",
-            Self::FifoLatestReady => "fifo_latest_ready",
-        }
-    }
-}
-
-/// Its [`PresentMode::name`], for log lines.
-impl std::fmt::Display for PresentMode {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.name())
-    }
-}
+pub use numerobis::present::PresentMode;
 
 /// How the presenter shows images.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,8 +54,7 @@ impl<B: Backend> Shot<B> for std::convert::Infallible {
 
 /// What the surface tells without an HDR output.
 static PLAIN: SurfaceInfo = SurfaceInfo {
-    color_spaces: false,
-    hdr_metadata: false,
+    extensions: None,
     offered: Vec::new(),
     local_dimming: None,
     hdr_scene: false,
@@ -128,7 +93,7 @@ pub trait Output<B: Backend> {
     }
 
     /// Why HDR10+ doesn't reach the display though asked to.
-    fn dynamic_hdr_error<'p>(&self, _presenter: &'p B::Presenter) -> Option<&'p str> {
+    fn dynamic_hdr_error<'a>(&'a self, _presenter: &'a B::Presenter) -> Option<&'a str> {
         None
     }
 

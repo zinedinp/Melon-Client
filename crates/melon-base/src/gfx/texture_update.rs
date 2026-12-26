@@ -6,6 +6,7 @@
 use image::RgbaImage;
 use majestix_core::backend::{Backend, Barrier, Device, Recording, Staging};
 use majestix_core::desc::{Access, Extent, Region};
+use majestix_core::image::Sink;
 
 /// Staging offsets of texel copies: a multiple of the texel size.
 const ALIGN: usize = 16;
@@ -35,6 +36,54 @@ pub struct PendingUpdate<B: Backend> {
     pub x: u32,
     pub y: u32,
     pub pixels: RgbaImage,
+}
+
+/// Uploads `inits` at once in a submission of its own, ahead of the frame:
+/// a burst too big for its staging buffer (the block atlas while loading).
+///
+/// # Errors
+///
+/// Out of memory, or the device is lost.
+pub fn submit_now<B: Backend>(device: &B::Device, inits: &[PendingInit<B>]) -> anyhow::Result<()> {
+    let inits: Vec<_> = inits
+        .iter()
+        .filter(|i| device.is_live_texture(i.texture))
+        .collect();
+    let parts = || inits.iter().flat_map(|i| &i.parts);
+    let len: usize = parts()
+        .map(|(_, _, image)| image.as_raw().len().next_multiple_of(ALIGN))
+        .sum();
+    if len == 0 {
+        return Ok(());
+    }
+    let fill = |sink: &mut Sink<'_>| -> Result<(), B::Error> {
+        let mut at = 0;
+        for (_, _, image) in parts() {
+            sink.put(at, image.as_raw());
+            at += image.as_raw().len().next_multiple_of(ALIGN);
+        }
+        Ok(())
+    };
+    device.upload_with(&[], len as u64, ALIGN as u64, fill, |rec, src, start| {
+        let textures = || inits.iter().map(|init| init.texture);
+        barrier::<B>(rec, textures(), Access::NONE, Access::COPY_WRITE);
+        let mut offset = start;
+        for init in &inits {
+            let regions: Vec<(u64, Region)> = init
+                .parts
+                .iter()
+                .map(|(layer, level, image)| {
+                    let at = offset;
+                    offset += image.as_raw().len().next_multiple_of(ALIGN) as u64;
+                    (at, region(*level, *layer, (0, 0), image.dimensions()))
+                })
+                .collect();
+            rec.copy_buffer_to_texture_regions(src, init.texture, &regions);
+        }
+        barrier::<B>(rec, textures(), Access::COPY_WRITE, Access::SAMPLED_READ);
+        Ok(())
+    })?;
+    Ok(())
 }
 
 fn region(level: u32, layer: u32, (x, y): (u32, u32), (width, height): (u32, u32)) -> Region {

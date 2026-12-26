@@ -37,14 +37,16 @@ fn find_depth_format(device: &majestix_vk::Device) -> anyhow::Result<vk::Format>
 mod spirv {
     use crate::shaders::Shader;
 
-    include!("../../../shaders/spirv_table.rs");
-
     /// `shader`'s SPIR-V.
     pub(super) fn code(
         _: &majestix_vk::Device,
         shader: Shader,
     ) -> &'static majestix_vk::Spirv<'static> {
-        spirv_of(shader)
+        crate::by_shader!(
+            shader,
+            majestix_vk::Spirv<'static>,
+            melon_base::built_shader
+        )
     }
 }
 

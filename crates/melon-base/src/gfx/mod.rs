@@ -11,8 +11,12 @@
 //! - [`vulkan`] (feature `vulkan`): instance and device, and what the
 //!   client's Vulkan renderer still makes by hand.
 //! - [`opengl`] (feature `opengl`): the GL context through glutin.
+//! - `directx` (feature `directx12`, on Windows): the adapter and device
+//!   through DXGI and Direct3D 12.
 
 pub mod ascii8;
+#[cfg(all(windows, feature = "directx12"))]
+pub mod directx;
 pub mod gui_blocks;
 #[cfg(feature = "opengl")]
 pub mod opengl;
@@ -21,7 +25,11 @@ pub mod pipeline;
 #[cfg(feature = "gfx")]
 pub mod pressure;
 pub mod quad;
-#[cfg(any(feature = "vulkan", feature = "opengl"))]
+#[cfg(any(
+    feature = "vulkan",
+    feature = "opengl",
+    all(windows, feature = "directx12")
+))]
 pub mod renderer2d;
 pub mod switches;
 #[cfg(feature = "gfx")]
@@ -35,7 +43,11 @@ pub mod uploads;
 #[cfg(feature = "vulkan")]
 pub mod vulkan;
 
-#[cfg(any(feature = "vulkan", feature = "opengl"))]
+#[cfg(any(
+    feature = "vulkan",
+    feature = "opengl",
+    all(windows, feature = "directx12")
+))]
 pub use renderer2d::{Api, Renderer2d};
 
 /// `size`, the window's inner size, as its swapchain takes it: in fullscreen

@@ -206,6 +206,16 @@ impl<B: Backend> Gbuffers<B> {
         self.pending.len()
     }
 
+    /// The stages of the pipelines still to build, in their order.
+    pub(crate) fn pending_stages<'a>(
+        &'a self,
+        pack: &'a CompiledPack,
+    ) -> impl Iterator<Item = geometry::Stages<'a>> {
+        self.pending
+            .iter()
+            .filter_map(|&key| geometry::stages(pack, &pack.programs[key.program], key))
+    }
+
     /// Builds the next pipeline, its stages made by `code`; whether one
     /// was left.
     pub(crate) fn build_next(

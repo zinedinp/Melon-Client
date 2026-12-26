@@ -26,7 +26,7 @@ pub fn pick(gpus: &[Gpu]) -> anyhow::Result<usize> {
     let usable: Vec<usize> = (0..gpus.len()).filter(|&i| gpus[i].usable()).collect();
     let names: Vec<String> = usable.iter().map(|&i| name(&gpus[i])).collect();
     let forced = crate::gfx::switches::get().gpu.and_then(|setting| {
-        let found = forced(&names, &setting);
+        let found = crate::gfx::switches::named_gpu(&names, &setting);
         if found.is_none() {
             crate::warn!("vulkan: GPU {setting} matches none, choosing one");
         }
@@ -39,30 +39,4 @@ pub fn pick(gpus: &[Gpu]) -> anyhow::Result<usize> {
         .ok_or_else(|| anyhow::anyhow!("no usable Vulkan GPU found"))?;
     crate::info!("vulkan: using GPU {choice}: {}", name(&gpus[choice]));
     Ok(choice)
-}
-
-/// The GPU switch: an index into `names`, or a part of one.
-fn forced(names: &[String], setting: &str) -> Option<usize> {
-    let setting = setting.trim();
-    if let Ok(index) = setting.parse::<usize>() {
-        return (index < names.len()).then_some(index);
-    }
-    let needle = setting.to_ascii_lowercase();
-    names
-        .iter()
-        .position(|n| n.to_ascii_lowercase().contains(&needle))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn forced_by_index_or_name() {
-        let names = ["Intel UHD 770".to_owned(), "Intel Arc B580".to_owned()];
-        assert_eq!(forced(&names, "0"), Some(0));
-        assert_eq!(forced(&names, "arc"), Some(1));
-        assert_eq!(forced(&names, "7"), None);
-        assert_eq!(forced(&names, "radeon"), None);
-    }
 }

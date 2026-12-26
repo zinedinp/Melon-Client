@@ -1,6 +1,7 @@
 //! Compiles the UI shaders to SPIR-V with `glslc`; with the `opengl`
 //! feature also to GLSL for GL 3.3 and GLES 3.0, by SPIRV-Cross from that
-//! SPIR-V once named as majestix-gl binds (`majestix_core::translate`).
+//! SPIR-V once named as majestix-gl binds (`majestix_core::translate`); with
+//! `directx12` on Windows also to DXIL, by SPIRV-Cross and DXC.
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -34,16 +35,40 @@ fn compile_shader(name: &str, out_dir: &str, stage: &str) {
     println!("cargo:rerun-if-changed={}", src.display());
 }
 
-/// `<out_dir>/<name>.spv` as GLSL: `<name>.glsl` (GL 3.3 core) and
-/// `<name>.es.glsl` (GLES 3.0).
-fn translate_for_gl(name: &str, out_dir: &str) {
+/// `<out_dir>/<name>.spv`'s words.
+fn words(name: &str, out_dir: &str) -> Vec<u32> {
     let spv = std::fs::read(format!("{out_dir}/{name}.spv")).expect("the SPIR-V just compiled");
-    let words: Vec<u32> = spv
-        .as_chunks::<4>()
+    spv.as_chunks::<4>()
         .0
         .iter()
         .map(|&w| u32::from_le_bytes(w))
-        .collect();
+        .collect()
+}
+
+/// `<out_dir>/<name>.spv` as DXIL: `<name>.dxil` for shader model 6.0 and
+/// `<name>.6_8.dxil` for 6.8, empty where nothing differs.
+#[cfg(feature = "directx12")]
+fn translate_for_dx12(name: &str, stage: &str, out_dir: &str) {
+    use majestix_hlsl::{Stage, cli};
+    let stage = if stage == "vertex" {
+        Stage::Vertex
+    } else {
+        Stage::Fragment
+    };
+    let built = cli::Tools::default()
+        .build(&words(name, out_dir), stage, Path::new(out_dir), name)
+        .unwrap_or_else(|e| panic!("{name} as DXIL: {e}"));
+    let write = |suffix: &str, bytes: &[u8]| {
+        std::fs::write(format!("{out_dir}/{name}.{suffix}"), bytes).expect("the DXIL written");
+    };
+    write("dxil", &built.floor);
+    write("6_8.dxil", &built.draw_parameters.unwrap_or_default());
+}
+
+/// `<out_dir>/<name>.spv` as GLSL: `<name>.glsl` (GL 3.3 core) and
+/// `<name>.es.glsl` (GLES 3.0).
+fn translate_for_gl(name: &str, out_dir: &str) {
+    let words = words(name, out_dir);
     let named = majestix_core::translate::rename(&words);
     let named_path = format!("{out_dir}/{name}.named.spv");
     let bytes: Vec<u8> = named.iter().flat_map(|w| w.to_le_bytes()).collect();
@@ -120,6 +145,10 @@ fn main() {
         compile_shader(name, &out_dir, stage);
         if gl {
             translate_for_gl(name, &out_dir);
+        }
+        #[cfg(feature = "directx12")]
+        if std::env::var_os("CARGO_CFG_WINDOWS").is_some() {
+            translate_for_dx12(name, stage, &out_dir);
         }
     }
 }

@@ -6,8 +6,13 @@
 //! run (a push per draw costs GL a constant buffer switch, ~2 µs of GPU
 //! time each).
 
-use majestix_core::backend::{Backend, Device as _, Frame as _, Mapped as _, Slot};
-use majestix_core::desc::{BindingKind, BufferUsage, Format, LayoutEntry};
+use majestix_core::backend::{
+    Backend, Barrier, Buffer as _, Device as _, Frame as _, IndirectLayout, Mapped as _,
+    Recording as _, Slot,
+};
+use majestix_core::desc::{
+    Access, BindingKind, BufferCopy, BufferDesc, BufferUsage, Format, LayoutEntry,
+};
 use numerobis::elem::Pod;
 
 use crate::memory::mesh_arena::{self, MeshArena};
@@ -32,7 +37,32 @@ const _: () = assert!(std::mem::size_of::<DrawCommand>() == 20);
 // SAFETY: `repr(C)`, every field `Pod`, and the size above is the fields' sum: no padding.
 unsafe impl Pod for DrawCommand {}
 
+/// A draw after its first vertex and first instance, as Direct3D reads it
+/// below shader model 6.8 ([`IndirectLayout::WITH_BASES`]).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct BasedCommand {
+    base_vertex: i32,
+    base_instance: u32,
+    draw: DrawCommand,
+}
+
+const _: () = assert!(std::mem::size_of::<BasedCommand>() == 28);
+// SAFETY: `repr(C)`, every field `Pod`, and the size above is the fields' sum: no padding.
+unsafe impl Pod for BasedCommand {}
+
+impl From<DrawCommand> for BasedCommand {
+    fn from(draw: DrawCommand) -> Self {
+        Self {
+            base_vertex: draw.vertex_offset,
+            base_instance: draw.first_instance,
+            draw,
+        }
+    }
+}
+
 /// Bytes of one `VkDrawIndexedIndirectCommand`.
+#[cfg(test)]
 pub(crate) const COMMAND_SIZE: u32 = 20;
 /// Bytes of one section offset: a `vec4`.
 const OFFSET_SIZE: u32 = 16;
@@ -89,21 +119,109 @@ impl<B: Backend> Mapped<B> {
             range[offset..offset + bytes.len()].copy_from_slice(bytes);
         }
     }
+
+    /// Writes `commands` from the start of `frame`'s range, as `layout`
+    /// has them.
+    fn write_commands(
+        &mut self,
+        frame: &B::Frame<'_>,
+        layout: IndirectLayout,
+        commands: &[DrawCommand],
+    ) {
+        if layout.prefix == 0 {
+            self.write(frame, 0, commands);
+        } else if let Some(mapped) = &mut self.0 {
+            let mut range = mapped.write(frame);
+            let (places, _) = range.as_chunks_mut::<{ size_of::<BasedCommand>() }>();
+            for (place, &command) in places.iter_mut().zip(commands) {
+                place.copy_from_slice(numerobis::elem::as_bytes(&[BasedCommand::from(command)]));
+            }
+        }
+    }
+}
+
+/// A buffer the frame's compute shaders write, after what the CPU gathered
+/// at its front. Mapped where shaders write what the CPU maps; else VRAM,
+/// the CPU's part copied in ([`DrawBuffers::record_uploads`]).
+struct Written<B: Backend> {
+    front: Mapped<B>,
+    vram: Option<B::Buffer>,
+    /// Bytes of the front this frame wrote.
+    len: u64,
+}
+
+impl<B: Backend> Default for Written<B> {
+    fn default() -> Self {
+        Self {
+            front: Mapped::default(),
+            vram: None,
+            len: 0,
+        }
+    }
+}
+
+impl<B: Backend> Written<B> {
+    /// `size` bytes, of which the CPU writes `front` at most.
+    fn new(
+        device: &B::Device,
+        slot: Slot,
+        (size, front): (u64, u64),
+        usage: BufferUsage,
+    ) -> anyhow::Result<Self> {
+        if device.shaders_write_mapped() {
+            return Ok(Self {
+                front: Mapped::new(device, slot, size, usage)?,
+                ..Self::default()
+            });
+        }
+        let front = if front == 0 {
+            Mapped::default()
+        } else {
+            Mapped::new(device, slot, front, BufferUsage::COPY_SRC)?
+        };
+        let desc = BufferDesc::new(size, usage | BufferUsage::COPY_DST);
+        Ok(Self {
+            front,
+            vram: Some(device.create_buffer(&desc)?),
+            len: 0,
+        })
+    }
+
+    /// The buffer the GPU reaches.
+    fn handle(&self) -> Option<B::Buffer> {
+        self.vram.or_else(|| self.front.handle())
+    }
+
+    /// What [`DrawBuffers::record_uploads`] copies this frame.
+    fn copy(&self) -> Option<(B::Buffer, B::Buffer, BufferCopy)> {
+        let region = BufferCopy {
+            src_offset: 0,
+            dst_offset: 0,
+            size: self.len,
+        };
+        (self.len > 0).then_some((self.front.handle()?, self.vram?, region))
+    }
+
+    /// The front written with `bytes` bytes by `write`.
+    fn fill(&mut self, bytes: u64, write: impl FnOnce(&mut Mapped<B>)) {
+        self.len = bytes;
+        write(&mut self.front);
+    }
 }
 
 /// One frame in flight's buffers and the set binding them.
 struct FrameDraws<B: Backend> {
     /// The gathered draws, then room for the occlusion culling to pack
     /// phase 1's and phase 2's (see [`Phase`]).
-    commands: Mapped<B>,
-    offsets: Mapped<B>,
-    bounds: Mapped<B>,
+    commands: Written<B>,
+    offsets: Written<B>,
+    bounds: Written<B>,
     /// For the occlusion culling, per draw and phase: whether it is drawn.
-    keep: Mapped<B>,
+    keep: Written<B>,
     /// Each run's first draw and length, solid runs first.
     run_table: Mapped<B>,
     /// Per run, phase 1's and phase 2's draw counts.
-    counts: Mapped<B>,
+    counts: Written<B>,
     /// The layers `expand.comp` expands, and where each one's draws go.
     entries: Mapped<B>,
     capacity: u32,
@@ -123,12 +241,12 @@ struct FrameDraws<B: Backend> {
 impl<B: Backend> Default for FrameDraws<B> {
     fn default() -> Self {
         Self {
-            commands: Mapped::default(),
-            offsets: Mapped::default(),
-            bounds: Mapped::default(),
-            keep: Mapped::default(),
+            commands: Written::default(),
+            offsets: Written::default(),
+            bounds: Written::default(),
+            keep: Written::default(),
             run_table: Mapped::default(),
-            counts: Mapped::default(),
+            counts: Written::default(),
             entries: Mapped::default(),
             capacity: 0,
             set: None,
@@ -139,6 +257,22 @@ impl<B: Backend> Default for FrameDraws<B> {
             views: Vec::new(),
             sorted_views: Vec::new(),
         }
+    }
+}
+
+impl<B: Backend> FrameDraws<B> {
+    /// The buffers in VRAM, which go by hand.
+    fn take_vram(&mut self) -> impl Iterator<Item = B::Buffer> {
+        [
+            &mut self.commands,
+            &mut self.offsets,
+            &mut self.bounds,
+            &mut self.keep,
+            &mut self.counts,
+        ]
+        .map(|written| written.vram.take())
+        .into_iter()
+        .flatten()
     }
 }
 
@@ -166,15 +300,21 @@ pub(crate) struct DrawBuffers<B: Backend> {
     pull: Pull,
     /// The device draws the commands as multi-draws; else one by one.
     multi: bool,
+    /// How the commands lie in their buffers.
+    layout: IndirectLayout,
     frames: Vec<FrameDraws<B>>,
     /// The frame's draws, gathered before its slot is free.
     gathered: Gathered,
 }
 
 impl<B: Backend> Drop for DrawBuffers<B> {
-    /// The views go by hand; the buffers and sets retire as they drop.
+    /// The views and what lies in VRAM go by hand; the mapped buffers and
+    /// the sets retire as they drop.
     fn drop(&mut self) {
         for frame in &mut self.frames {
+            for buffer in frame.take_vram() {
+                self.device.retire_buffer(buffer);
+            }
             for view in frame.views.drain(..).chain(frame.sorted_views.drain(..)) {
                 self.device.retire_texel_view(view);
             }
@@ -399,6 +539,7 @@ impl<B: Backend> DrawBuffers<B> {
             device: device.clone(),
             pull: Pull::of::<B>(device),
             multi,
+            layout: device.indirect_layout(),
             gathered: Gathered::default(),
             frames: (0..frames).map(|_| FrameDraws::default()).collect(),
         }
@@ -419,22 +560,31 @@ impl<B: Backend> DrawBuffers<B> {
             return Ok(());
         }
         let mut old_views = std::mem::take(&mut draws_slot.views);
+        for buffer in draws_slot.take_vram() {
+            device.retire_buffer(buffer);
+        }
         let capacity = draws.next_power_of_two().max(MIN_DRAWS);
         let storage = BufferUsage::STORAGE;
         let offsets = self.pull.usage() | storage;
         let indirect = BufferUsage::INDIRECT | storage;
         let capacity_64 = u64::from(capacity);
+        let command = u64::from(self.layout.indexed_stride());
         let mapped = |size, usage| Mapped::new(device, slot, size, usage);
+        let written = |size, front, usage| Written::new(device, slot, (size, front), usage);
+        let per_draw = |size: u32, usage| {
+            let size = capacity_64 * u64::from(size);
+            written(size, size, usage)
+        };
         // The old buffers retire as they are replaced, and their set with them.
         *draws_slot = FrameDraws {
-            commands: mapped(3 * capacity_64 * u64::from(COMMAND_SIZE), indirect)?,
-            keep: mapped(2 * capacity_64 * 4, storage)?,
+            commands: written(3 * capacity_64 * command, capacity_64 * command, indirect)?,
+            keep: written(2 * capacity_64 * 4, 0, storage)?,
             run_table: mapped(capacity_64 * 8, storage)?,
-            counts: mapped(2 * capacity_64 * 4, indirect)?,
+            counts: written(2 * capacity_64 * 4, 0, indirect)?,
             // Each expanded layer has a draw at least.
             entries: mapped(capacity_64 * 8, storage)?,
-            offsets: mapped(capacity_64 * u64::from(OFFSET_SIZE), offsets)?,
-            bounds: mapped(capacity_64 * u64::from(BOUNDS_SIZE), storage)?,
+            offsets: per_draw(OFFSET_SIZE, offsets)?,
+            bounds: per_draw(BOUNDS_SIZE, storage)?,
             capacity,
             set: None,
             views: Vec::new(),
@@ -444,9 +594,15 @@ impl<B: Backend> DrawBuffers<B> {
         for view in std::mem::take(&mut old_views) {
             device.retire_texel_view(view);
         }
-        draws_slot.set = draws_slot
-            .offsets
-            .set(device, self.pull, &mut draws_slot.views)?;
+        draws_slot.set = if let Some(vram) = draws_slot.offsets.vram {
+            let at = (vram, vram.size());
+            let (set, view) = self.pull.bind_as::<B>(device, at, Format::Rgba32Sfloat)?;
+            draws_slot.views.extend(view);
+            Some(set)
+        } else {
+            let front = &draws_slot.offsets.front;
+            front.set(device, self.pull, &mut draws_slot.views)?
+        };
         Ok(())
     }
 
@@ -463,7 +619,7 @@ impl<B: Backend> DrawBuffers<B> {
         draws_slot.sorted = Mapped::new(
             device,
             slot,
-            capacity_64 * u64::from(COMMAND_SIZE),
+            capacity_64 * u64::from(self.layout.indexed_stride()),
             BufferUsage::INDIRECT,
         )?;
         // Two per draw for compact quads.
@@ -628,6 +784,29 @@ impl<B: Backend> DrawBuffers<B> {
         &self.gathered.runs[pass as usize]
     }
 
+    /// Bytes from one command to the next in their buffers.
+    pub(crate) fn stride(&self) -> u32 {
+        self.layout.indexed_stride()
+    }
+
+    /// Copies what [`Self::upload`] gathered into VRAM, where the buffers
+    /// lie there. Outside a render pass, before the expansion and the draws.
+    pub(crate) fn record_uploads(&self, frame: usize, rec: &mut B::Recording<'_>) {
+        let slot = &self.frames[frame];
+        let copies = [&slot.commands, &slot.offsets, &slot.bounds];
+        let mut any = false;
+        for (from, to, region) in copies.into_iter().filter_map(Written::copy) {
+            rec.copy_buffer(from, to, &[region]);
+            any = true;
+        }
+        if any {
+            rec.barrier(&[Barrier::memory(
+                Access::COPY_WRITE,
+                Access::STORAGE_WRITE | Access::STORAGE_READ | Access::INDIRECT_READ,
+            )]);
+        }
+    }
+
     /// Whether the commands are drawn as multi-draws; else one by one,
     /// from [`Self::commands_of`] and [`Self::sorted_commands_of`].
     pub(crate) fn multi(&self) -> bool {
@@ -667,12 +846,20 @@ impl<B: Backend> DrawBuffers<B> {
         let expanded = gathered.entries.len().min(capacity);
         // Drawn one by one, the commands stay on the CPU (`commands_of`).
         if self.multi {
-            slot.commands.write(frame, 0, &gathered.commands[..count]);
+            let commands = &gathered.commands[..count];
+            let bytes = commands.len() as u64 * u64::from(self.layout.indexed_stride());
+            slot.commands.fill(bytes, |front| {
+                front.write_commands(frame, self.layout, commands);
+            });
             slot.entries.write(frame, 0, &gathered.entries[..expanded]);
             let sorted = gathered.sorted.len().min(slot.sorted_capacity as usize);
-            slot.sorted.write(frame, 0, &gathered.sorted[..sorted]);
+            slot.sorted
+                .write_commands(frame, self.layout, &gathered.sorted[..sorted]);
         }
-        slot.offsets.write(frame, 0, &gathered.offsets[..count]);
+        let offsets = &gathered.offsets[..count];
+        slot.offsets.fill(size_of_val(offsets) as u64, |front| {
+            front.write(frame, 0, offsets);
+        });
         let offsets = gathered
             .sorted_offsets
             .len()
@@ -680,6 +867,7 @@ impl<B: Backend> DrawBuffers<B> {
         slot.sorted_offsets
             .write(frame, 0, &gathered.sorted_offsets[..offsets]);
         if !culling {
+            slot.bounds.len = 0;
             return;
         }
         let runs: Vec<[u32; 2]> = gathered
@@ -690,7 +878,10 @@ impl<B: Backend> DrawBuffers<B> {
             .map(|run| [run.first, run.count])
             .collect();
         slot.run_table.write(frame, 0, &runs);
-        slot.bounds.write(frame, 0, &gathered.bounds[..count]);
+        let bounds = &gathered.bounds[..count];
+        slot.bounds.fill(size_of_val(bounds) as u64, |front| {
+            front.write(frame, 0, bounds);
+        });
     }
 }
 
@@ -1102,6 +1293,26 @@ mod tests {
         );
         assert_eq!(gathered.runs[Pass::Cutout as usize], [run(0, 7, 5)]);
         assert_eq!(gathered.total, 12);
+    }
+
+    #[test]
+    fn a_based_command_is_its_draw_after_its_bases() {
+        let draw = DrawCommand {
+            index_count: 6,
+            instance_count: 1,
+            first_index: 3,
+            vertex_offset: -8,
+            first_instance: 5,
+        };
+        let layout = IndirectLayout::WITH_BASES;
+        let mut words = Vec::new();
+        layout.push_indexed(&mut words, (6, 1), 3, -8, 5);
+        let based = BasedCommand::from(draw);
+        assert_eq!(size_of_val(&based), layout.indexed_stride() as usize);
+        assert_eq!(
+            numerobis::elem::as_bytes(&[based]),
+            numerobis::elem::as_bytes(&words)
+        );
     }
 
     #[test]

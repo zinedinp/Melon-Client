@@ -443,6 +443,9 @@ impl<P: crate::Platform> Renderer<P> {
 
         self.gpu_timer.mark(rec, "upload");
         self.record_pictures(rec, frame.pictures);
+        if let Some(indirect) = &self.cull.indirect {
+            indirect.record_uploads(self.frames.current, rec);
+        }
         if let (Some(expand), Some(indirect)) = (&self.cull.expand, &self.cull.indirect) {
             let (entries, eye) = indirect.expanding();
             let bounds = self.cull.occlusion.is_some();
