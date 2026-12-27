@@ -26,6 +26,17 @@ pub enum PadText {
     Field(melon_gui::widgets::Rect),
 }
 
+/// What a controller's button hints are about in a world.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PadScene {
+    /// An inventory's slots, with a stack carried or not.
+    Inventory { carried: bool },
+    /// Playing, the HUD showing.
+    Playing,
+    /// The chat, a module's panel, the HUD hidden: no hints.
+    Other,
+}
+
 /// The menus the server opens and what the overlays keep of them.
 #[derive(Default)]
 pub(super) struct Menus {
@@ -64,9 +75,16 @@ impl InWorld {
         (slots && !self.mods_modal()).then(|| !self.inventory.carried().is_empty())
     }
 
-    /// What a controller's keyboard would type into: the chat, or the open
+    /// What a controller's keyboard would type into: a module's panel's field that
+    /// has the keys (where the pointer clicked it), the chat, or the open
     /// inventory's text field with the pointer on it.
     pub fn pad_text(&self) -> Option<PadText> {
+        if self.mods_typing() {
+            let (x, y) = self.keys.mouse;
+            return Some(PadText::Field(melon_gui::widgets::Rect::new(
+                x, y, 0.0, 0.0,
+            )));
+        }
         let overlay = self.overlay.as_ref().filter(|_| !self.mods_modal())?;
         if overlay.kind() == OverlayKind::Chat {
             return Some(PadText::Chat);
@@ -78,11 +96,22 @@ impl InWorld {
             .map(PadText::Field)
     }
 
-    /// Whether a text field of the open overlay has the keys.
+    /// Whether a text field of the open overlay or of a module's panel has the keys.
     pub fn overlay_typing(&self) -> bool {
-        self.overlay
-            .as_ref()
-            .is_some_and(|overlay| overlay.typing())
+        self.mods_typing()
+            || self
+                .overlay
+                .as_ref()
+                .is_some_and(|overlay| overlay.typing())
+    }
+
+    /// What a controller's hints are about now.
+    pub fn pad_scene(&self) -> PadScene {
+        match self.pad_inventory() {
+            Some(carried) => PadScene::Inventory { carried },
+            None if self.overlay.is_none() && !self.toasts_hidden() => PadScene::Playing,
+            None => PadScene::Other,
+        }
     }
 
     /// Which overlay is open, if any.

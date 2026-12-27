@@ -2,6 +2,8 @@
 
 pub mod accessibility;
 pub mod chat;
+pub mod controller;
+pub mod controller_binds;
 pub mod controls;
 pub mod debug;
 #[cfg(feature = "hdr")]

@@ -17,6 +17,9 @@ use miraculix::cast::Cast;
 
 use crate::sprite::GuiSprite;
 
+/// The highest a hint's glyph is drawn: the large face buttons' height.
+const HINT_HEIGHT: f32 = 14.0;
+
 /// A sprite of the atlas and its size in pixels.
 #[derive(Clone, Copy)]
 pub struct Glyph {
@@ -116,17 +119,23 @@ impl PadGlyphs {
     }
 
     /// [`Self::button`] at the large size, remembered: for what is drawn every
-    /// frame (`crate::widgets::pad_hints`).
+    /// frame (`crate::widgets::pad_hints`). A glyph higher than the face buttons'
+    /// (the d-pad's, drawn at twice their size) is halved to sit in a line of text
+    /// with them.
     #[must_use]
     pub fn hint(&self, set: &str, button: &'static str) -> Option<Glyph> {
         let mut hints = self.hints.borrow_mut();
         if !hints.contains_key(set) {
             hints.insert(set.to_owned(), HashMap::new());
         }
-        *hints
-            .get_mut(set)?
-            .entry(button)
-            .or_insert_with(|| self.button(set, button, Size::Large))
+        *hints.get_mut(set)?.entry(button).or_insert_with(|| {
+            let mut glyph = self.button(set, button, Size::Large)?;
+            while glyph.height > HINT_HEIGHT {
+                glyph.width /= 2.0;
+                glyph.height /= 2.0;
+            }
+            Some(glyph)
+        })
     }
 
     /// The glyph of a keyboard key by its vanilla name (`key.keyboard.e`)

@@ -1,6 +1,7 @@
 //! Vanilla `ControlsScreen`, cut to the options Melon has.
 
 use crate::screen::{ConfigChange, ScreenAction, ScreenContext};
+use crate::screens::options::controller::controller_settings_screen;
 use crate::screens::options::keybinds::KeyBindsScreen;
 use crate::screens::options::mouse::mouse_settings_screen;
 use crate::screens::options::{on_off_label, value_label};
@@ -15,6 +16,7 @@ use miraculix::cast::Cast;
 pub(crate) enum ControlOption {
     MouseSettings,
     KeyBinds,
+    Controller,
     ToggleCrouch,
     ToggleSprint,
     AutoJump,
@@ -27,6 +29,7 @@ static SECTIONS: [Section<ControlOption>; 1] = [Section {
     options: &[
         ControlOption::MouseSettings,
         ControlOption::KeyBinds,
+        ControlOption::Controller,
         ControlOption::ToggleCrouch,
         ControlOption::ToggleSprint,
         ControlOption::AutoJump,
@@ -66,6 +69,7 @@ impl ControlOption {
         match self {
             Self::MouseSettings => lang.get("options.mouse_settings").to_owned(),
             Self::KeyBinds => lang.get("controls.keybinds").to_owned(),
+            Self::Controller => lang.get("melon.options.controller").to_owned(),
             Self::ToggleCrouch => hold_toggle_label(
                 lang,
                 "key.sneak",
@@ -125,6 +129,7 @@ impl OptionEntry for ControlOption {
         Some(match self {
             Self::MouseSettings => ScreenAction::open(mouse_settings_screen(ctx)),
             Self::KeyBinds => ScreenAction::open(KeyBindsScreen::new(ctx)),
+            Self::Controller => ScreenAction::open(controller_settings_screen(ctx)),
             _ => return None,
         })
     }

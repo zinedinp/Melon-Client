@@ -304,7 +304,7 @@ impl RunningState {
         world.draw_debug(&mut self.draw_list, gui, &self.renderer, &debug, size);
         let (shown, list) = (self.screens.shown(), &mut self.draw_list);
         // A screen's blur covers more than a module panel's in place of the menu.
-        let pad = self.pads.draw(&self.input, world.pad_inventory());
+        let pad = self.pads.draw(&self.input, Some(world.pad_scene()));
         let blur = draw_screens(shown, list, (env, scale), true, Some(painter), pad).or(world_blur
             .map(|ui_split| Blur {
                 radius: f32::from(env.config.menu_blur),
@@ -604,8 +604,18 @@ fn draw_screens(
             keyboard.keys.draw(&mut ui);
         }
         let closes = shown.last().map(|screen| screen.closes_on_escape());
-        if let Some(hints) = pad.into_hints(closes, &env.config.input.pad.binds) {
-            melon_gui::widgets::pad_hints::draw(&mut ui, &hints);
+        if let Some(hints) = pad.hud_hints(closes.is_some(), &env.config.input.pad) {
+            melon_gui::widgets::pad_hints::draw_beside_hotbar(&mut ui, &hints.left, &hints.right);
+        }
+        // An inventory's go to the right as Bedrock's, a menu's to the left as
+        // the old console editions'.
+        let inventory = closes.is_none() && pad.pads.keyboard.is_none();
+        match pad.into_hints(closes, &env.config.input.pad.binds) {
+            Some(hints) if inventory => {
+                melon_gui::widgets::pad_hints::draw_right(&mut ui, &hints);
+            }
+            Some(hints) => melon_gui::widgets::pad_hints::draw(&mut ui, &hints),
+            None => {}
         }
     }
     blur

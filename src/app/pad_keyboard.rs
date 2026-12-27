@@ -2,6 +2,14 @@
 //! it comes up when the confirm button is pressed on a text field of a menu or an
 //! inventory, and with the chat; what it types goes where the keys' text goes. It
 //! leaves with its field, on back, and when the mouse or the keys take over.
+//!
+//! The buttons follow the consoles' keyboards: west is backspace (with the left
+//! bumper held it clears the field), north is space, the bumpers move the field's
+//! cursor, the left trigger is shift and the right one the symbols, the sticks'
+//! buttons paste and copy, the back button changes the layout, start is done.
+
+// TODO(mobile): a phone or tablet has its own keyboard: bring that up through the
+// window's input method there in place of this one.
 
 use automatix::Button;
 use melon_gui::screen::TextEvent;
@@ -30,20 +38,29 @@ enum Owner {
 pub(super) struct Keyboard {
     pub(super) keys: PadKeyboard,
     owner: Owner,
+    /// The left bumper is down: west clears the field.
+    pub(super) left_bumper: bool,
 }
 
-/// What the buttons do on the keyboard, `confirm` and `back` being the menus'.
-pub(super) fn keyboard_hints((confirm, back): (Button, Button)) -> Hints {
+/// What the buttons do on the keyboard, `confirm` and `back` being the menus';
+/// one that `completes` (the chat's) says so in place of clearing.
+pub(super) fn keyboard_hints((confirm, back): (Button, Button), completes: bool) -> Hints {
+    let third = if completes {
+        PadHint::new(Button::RightStick.name(), "melon.controller.hint.complete")
+    } else {
+        PadHint::pair(
+            Button::LeftShoulder.name(),
+            Button::West.name(),
+            "melon.controller.hint.clear",
+        )
+    };
     [
         Some(PadHint::new(confirm.name(), "melon.controller.hint.select")),
         Some(PadHint::new(
             Button::West.name(),
             "melon.controller.hint.delete",
         )),
-        Some(PadHint::new(
-            Button::North.name(),
-            "melon.controller.hint.space",
-        )),
+        Some(third),
         Some(PadHint::new(back.name(), "melon.controller.hint.close")),
     ]
 }
@@ -75,9 +92,11 @@ impl RunningState {
         });
         if !stays {
             // The chat's field is at the bottom: the keyboard at the top.
+            let layout = self.env.config.input.pad.keyboard;
             self.pads.keyboard = (leads && chat).then(|| Keyboard {
-                keys: PadKeyboard::new(true),
+                keys: PadKeyboard::new(true, layout).completing(),
                 owner: Owner::Chat,
+                left_bumper: false,
             });
         }
     }
@@ -100,9 +119,11 @@ impl RunningState {
 
     fn keyboard_open(&mut self, field: Rect, owner: Owner) {
         let height = self.scale().virtual_size().1;
+        let layout = self.env.config.input.pad.keyboard;
         self.pads.keyboard = Some(Keyboard {
-            keys: PadKeyboard::new(field.y + field.h / 2.0 > height / 2.0),
+            keys: PadKeyboard::new(field.y + field.h / 2.0 > height / 2.0, layout),
             owner,
+            left_bumper: false,
         });
     }
 
@@ -114,10 +135,9 @@ impl RunningState {
         }
     }
 
-    /// A button down while the keyboard is open: confirm types the key the
-    /// controller is on, back closes it (and the chat), the west and north buttons
-    /// are backspace and space, the bumpers move the field's cursor, the pause
-    /// button is done.
+    /// A button down while the keyboard is open: confirm presses the key the
+    /// controller is on, back closes it (and the chat), the others are the keys'
+    /// shortcuts.
     pub(super) fn keyboard_button(&mut self, button: Button, event_loop: &ActiveEventLoop) {
         let (confirm, back) = self.pads.menu_buttons;
         if let Some(dir) = super::pads::dpad_arrow(button) {
@@ -128,13 +148,8 @@ impl RunningState {
             return;
         };
         let owner = keyboard.owner;
-        let event = if button == confirm {
-            match keyboard.keys.press() {
-                KeyPress::Char(c) => TextEvent::Char(c),
-                KeyPress::Backspace => TextEvent::Backspace { word: false },
-                KeyPress::Done => return self.keyboard_done(owner, event_loop),
-                KeyPress::Layer => return,
-            }
+        let press = if button == confirm {
+            keyboard.keys.press()
         } else if button == back {
             self.pads.keyboard = None;
             if owner == Owner::Chat {
@@ -142,34 +157,86 @@ impl RunningState {
             }
             return;
         } else if button == PAUSE {
-            return self.keyboard_done(owner, event_loop);
+            KeyPress::Done
+        } else if button == Button::West && keyboard.left_bumper {
+            self.env.audio.play_click();
+            let clear = vec![TextEvent::SelectAll, TextEvent::Backspace { word: false }];
+            return self.typed(clear, event_loop);
         } else if button == Button::West {
-            TextEvent::Backspace { word: false }
+            KeyPress::Backspace
         } else if button == Button::North {
-            TextEvent::Char(' ')
+            KeyPress::Char(' ')
         } else if button == Button::LeftShoulder {
-            TextEvent::Left {
-                shift: false,
-                word: false,
-            }
+            KeyPress::Left
         } else if button == Button::RightShoulder {
-            TextEvent::Right {
-                shift: false,
-                word: false,
-            }
+            KeyPress::Right
+        } else if button == Button::LeftTrigger {
+            keyboard.keys.shift();
+            KeyPress::Layer
+        } else if button == Button::RightTrigger {
+            keyboard.keys.symbols();
+            KeyPress::Layer
+        } else if button == Button::LeftStick {
+            KeyPress::Paste
+        } else if button == Button::RightStick && keyboard.keys.completes() {
+            // The chat's suggestions, one on with each press, as Tab.
+            self.env.audio.play_click();
+            return self.typed(vec![TextEvent::Tab { shift: false }], event_loop);
+        } else if button == Button::RightStick {
+            KeyPress::Copy
+        } else if button == Button::Back {
+            KeyPress::Layout(keyboard.keys.next_layout())
         } else {
             return;
         };
         self.env.audio.play_click();
-        self.typed(vec![event], event_loop);
+        let events = match press {
+            KeyPress::Char(c) => vec![TextEvent::Char(c)],
+            KeyPress::Backspace => vec![TextEvent::Backspace { word: false }],
+            KeyPress::Left => vec![TextEvent::Left {
+                shift: false,
+                word: false,
+            }],
+            KeyPress::Right => vec![TextEvent::Right {
+                shift: false,
+                word: false,
+            }],
+            // All of the field, the cursor back at its end.
+            KeyPress::Copy => vec![
+                TextEvent::SelectAll,
+                TextEvent::Copy,
+                TextEvent::End { shift: false },
+            ],
+            KeyPress::Paste => match melon_base::platform::clipboard_text() {
+                Some(text) => vec![TextEvent::Paste(text)],
+                None => return,
+            },
+            KeyPress::Return => vec![TextEvent::Enter],
+            KeyPress::Done => return self.keyboard_done(owner, event_loop),
+            KeyPress::Layout(layout) => {
+                return self.change_config(Box::new(move |config| {
+                    config.input.pad.keyboard = layout;
+                }));
+            }
+            KeyPress::Layer => return,
+        };
+        self.typed(events, event_loop);
     }
 
     /// Done: the chat's line is sent, any other field keeps its text.
     fn keyboard_done(&mut self, owner: Owner, event_loop: &ActiveEventLoop) {
         self.pads.keyboard = None;
-        self.env.audio.play_click();
         match owner {
-            Owner::Chat => self.typed(vec![TextEvent::Enter], event_loop),
+            Owner::Chat => {
+                self.typed(vec![TextEvent::Enter], event_loop);
+                // Done closes the chat, whatever Enter did: once for open
+                // suggestions, once for the chat.
+                for _ in 0..2 {
+                    if self.pad_text() == Some(PadText::Chat) {
+                        self.world_escape(event_loop);
+                    }
+                }
+            }
             Owner::Screen(_) | Owner::Overlay => {}
         }
     }

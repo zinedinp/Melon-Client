@@ -2,12 +2,26 @@
 
 use std::cell::Cell;
 
+use melon_settings::input::pad::PadAction;
+
 thread_local! {
     static SHIFT: Cell<bool> = const { Cell::new(false) };
     static CONTROL: Cell<bool> = const { Cell::new(false) };
     static ALT: Cell<bool> = const { Cell::new(false) };
     static LEFT_HELD: Cell<bool> = const { Cell::new(false) };
     static PAD_LEADS: Cell<bool> = const { Cell::new(false) };
+    static PAD_CAPTURE: Cell<Option<PadAction>> = const { Cell::new(None) };
+}
+
+/// The action the controller's button assignments wait for a button for: the game
+/// gives it the next one pressed.
+#[must_use]
+pub fn pad_capture() -> Option<PadAction> {
+    PAD_CAPTURE.with(Cell::get)
+}
+
+pub fn set_pad_capture(action: Option<PadAction>) {
+    PAD_CAPTURE.with(|s| s.set(action));
 }
 
 pub fn set_shift(down: bool) {

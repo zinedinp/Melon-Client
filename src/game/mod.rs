@@ -49,7 +49,7 @@ mod look;
 mod nametags;
 mod outline;
 mod overlay;
-pub use overlay::PadText;
+pub use overlay::{PadScene, PadText};
 mod paintings;
 #[cfg(feature = "mods")]
 mod panel_preview;

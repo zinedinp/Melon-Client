@@ -464,15 +464,7 @@ impl RunningState {
                 self.pads.menu_buttons = buttons;
                 let menu = nav(button, buttons);
                 self.pad_takes_over();
-                if down && self.pads.keyboard.is_some() {
-                    self.keyboard_button(button, event_loop);
-                } else if self.screens.top().is_some() {
-                    if down {
-                        self.menu_nav(menu, event_loop);
-                    }
-                } else {
-                    self.world_button(PadBind::Button(button), down, event_loop);
-                }
+                self.pad_button(button, down, menu, event_loop);
             }
             Event::ExtraButton {
                 seat: Some(_),
@@ -488,6 +480,47 @@ impl RunningState {
                 self.world_button(PadBind::Extra(index), down, event_loop);
             }
             _ => {}
+        }
+    }
+
+    /// The player's pad's button: to the button assignments waiting for one, the
+    /// keyboard on screen, the top screen (as `menu`), or the world.
+    fn pad_button(
+        &mut self,
+        button: Button,
+        down: bool,
+        menu: Option<Nav>,
+        event_loop: &ActiveEventLoop,
+    ) {
+        if down
+            && let Some(action) = melon_gui::input_state::pad_capture()
+            && self.screens.top().is_some()
+        {
+            // The pause button for none.
+            melon_gui::input_state::set_pad_capture(None);
+            let bind = if button == PAUSE {
+                PadBind::Unbound
+            } else {
+                PadBind::Button(button)
+            };
+            self.change_config(Box::new(move |config| {
+                config.input.pad.binds.set(action, bind);
+            }));
+            return;
+        }
+        if let Some(keyboard) = &mut self.pads.keyboard
+            && button == Button::LeftShoulder
+        {
+            keyboard.left_bumper = down;
+        }
+        if down && self.pads.keyboard.is_some() {
+            self.keyboard_button(button, event_loop);
+        } else if self.screens.top().is_some() {
+            if down {
+                self.menu_nav(menu, event_loop);
+            }
+        } else {
+            self.world_button(PadBind::Button(button), down, event_loop);
         }
     }
 

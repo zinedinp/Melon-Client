@@ -9,11 +9,12 @@ use melon_gui::input_state::set_left_held;
 use melon_gui::nav::{Direction, MenuStep};
 use melon_gui::screen::{ScreenAction, TextEvent};
 use melon_gui::widgets::pad_hints::PadHint;
-use melon_settings::input::pad::{PadAction, PadBind, PadBinds};
+use melon_settings::input::pad::{PadAction, PadBind, PadBinds, PadSettings, PadToggle};
 use winit::event_loop::ActiveEventLoop;
 
 use super::RunningState;
 use super::pads::Pads;
+use crate::game::PadScene;
 
 /// The hints shown at once.
 pub(super) type Hints = [Option<PadHint>; 4];
@@ -67,44 +68,105 @@ fn inventory_hints(binds: &PadBinds, carried: bool) -> Hints {
     }
 }
 
+/// The hints beside the hotbar while playing: left of it and right of it.
+pub(super) struct HudHints {
+    pub(super) left: [Option<PadHint>; HUD_LEFT.len()],
+    /// Its actions, then the hotbar's bumpers.
+    pub(super) right: [Option<PadHint>; HUD_RIGHT.len() + 1],
+}
+
+/// What the HUD's hints name left of the hotbar, the first nearest the bottom:
+/// the left hand's, as the triggers sit.
+const HUD_LEFT: [(PadAction, &str); 6] = [
+    (PadAction::Use, "melon.pad.action.use"),
+    (PadAction::Inventory, "melon.pad.action.inventory"),
+    (PadAction::Sneak, "melon.pad.action.sneak"),
+    (PadAction::Sprint, "melon.pad.action.sprint"),
+    (PadAction::Crafting, "melon.pad.action.crafting"),
+    (PadAction::SwapOffhand, "melon.pad.action.swapOffhand"),
+];
+
+/// And right of it.
+const HUD_RIGHT: [(PadAction, &str); 4] = [
+    (PadAction::Attack, "melon.pad.action.attack"),
+    (PadAction::Jump, "melon.pad.action.jump"),
+    (PadAction::Drop, "melon.pad.action.drop"),
+    (PadAction::Chat, "melon.pad.action.chat"),
+];
+
+/// What the buttons do while playing, by the player's binds; an action without a
+/// button is left out.
+fn hud_hints(binds: &PadBinds) -> HudHints {
+    let button = |action| match binds.get(action) {
+        PadBind::Button(button) => Some(button.name()),
+        PadBind::Unbound | PadBind::Extra(_) => None,
+    };
+    let hint = |&(action, text): &(PadAction, &'static str)| {
+        button(action).map(|button| PadHint::new(button, text))
+    };
+    HudHints {
+        left: std::array::from_fn(|index| hint(&HUD_LEFT[index])),
+        right: std::array::from_fn(|index| {
+            if let Some(action) = HUD_RIGHT.get(index) {
+                return hint(action);
+            }
+            let prev = button(PadAction::HotbarPrev)?;
+            let next = button(PadAction::HotbarNext)?;
+            Some(PadHint::pair(prev, next, "melon.controller.hint.hotbar"))
+        }),
+    }
+}
+
 /// What the frame's draw needs of the controller.
 pub(super) struct PadDraw<'a> {
     /// The top screen's widgets are listed in its [`Pads::menu`].
     pub(super) pads: &'a mut Pads,
     /// Whether a controller leads: its pointer's widget is outlined, the hints show.
     pub(super) leads: bool,
-    /// An inventory is open in the world, with a stack carried or not.
-    inventory: Option<bool>,
+    /// What the hints are about in the world; `None` in the menus.
+    scene: Option<PadScene>,
 }
 
 impl PadDraw<'_> {
     /// The hints to show: the top screen's (which `closes` on back or not), else the
     /// open inventory's; `None` while playing.
     pub(super) fn into_hints(self, closes: Option<bool>, binds: &PadBinds) -> Option<Hints> {
-        if self.pads.keyboard.is_some() {
-            return Some(super::pad_keyboard::keyboard_hints(self.pads.menu_buttons));
+        if let Some(keyboard) = &self.pads.keyboard {
+            return Some(super::pad_keyboard::keyboard_hints(
+                self.pads.menu_buttons,
+                keyboard.keys.completes(),
+            ));
         }
         match closes {
             Some(closes) => Some(menu_hints(self.pads, closes)),
-            None => self
-                .inventory
-                .map(|carried| inventory_hints(binds, carried)),
+            None => match self.scene? {
+                PadScene::Inventory { carried } => Some(inventory_hints(binds, carried)),
+                PadScene::Playing | PadScene::Other => None,
+            },
         }
+    }
+
+    /// The hints beside the HUD while playing, no screen open (`screen`) and the
+    /// player wanting them.
+    pub(super) fn hud_hints(&self, screen: bool, settings: &PadSettings) -> Option<HudHints> {
+        let playing = self.scene == Some(PadScene::Playing) && self.pads.keyboard.is_none();
+        (playing && !screen && settings.toggles.on(PadToggle::HudHints))
+            .then(|| hud_hints(&settings.binds))
     }
 }
 
 impl Pads {
-    /// For the frame's draw, a controller leading or not, an inventory open with a
-    /// stack carried or not.
+    /// For the frame's draw, a controller leading or not, in the world's `scene` or
+    /// the menus.
     pub(super) fn draw(
         &mut self,
         input: &super::input::InputState,
-        inventory: Option<bool>,
+        scene: Option<PadScene>,
     ) -> PadDraw<'_> {
         PadDraw {
             pads: self,
             leads: input.pad_leads(),
-            inventory,
+            scene,
         }
     }
 }
@@ -162,6 +224,8 @@ impl RunningState {
         let back = same == open;
         trail.truncate(same);
         trail.extend(self.screens.ids().skip(same).map(|id| (id, pointer)));
+        // The button assignments wait for a button on their own screen only.
+        melon_gui::input_state::set_pad_capture(None);
         // The old screen's widgets are nothing to go to.
         self.pads.menu.clear();
         self.pads.fresh = leads && !back && open > 0;

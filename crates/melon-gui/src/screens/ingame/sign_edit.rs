@@ -250,6 +250,7 @@ impl Screen for SignEditScreen {
         let color = argb(self.text_color);
         for (i, (rect, input)) in self.rects.iter().zip(&self.inputs).enumerate() {
             let focused = i == self.focus;
+            ui.text_target(*rect);
             let text_x = text_left(&ui.assets.font, input, *rect);
             if focused {
                 self.text_x.set(text_x);

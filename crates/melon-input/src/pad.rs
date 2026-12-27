@@ -285,6 +285,8 @@ flags! {
         RumbleDamage = "melon.padRumbleDamage", on;
         RumbleBlockBreak = "melon.padRumbleBlockBreak", on;
         RumbleExplosion = "melon.padRumbleExplosion", on;
+        /// What the buttons do, beside the HUD while playing.
+        HudHints = "melon.padHudHints", on;
     }
 }
 
@@ -311,6 +313,13 @@ macro_rules! choice {
             #[must_use]
             pub fn from_id(id: &str) -> Self {
                 Self::ALL.iter().copied().find(|v| v.id() == id).unwrap_or_default()
+            }
+
+            /// The choice after this one, around at the end.
+            #[must_use]
+            pub fn next(self) -> Self {
+                let at = Self::ALL.iter().position(|&v| v == self);
+                at.and_then(|at| Self::ALL.get(at + 1)).copied().unwrap_or_default()
             }
         }
     };
@@ -347,6 +356,15 @@ choice! {
     }
 }
 
+choice! {
+    /// The letters' arrangement on the keyboard a controller types by.
+    KeyboardLayout {
+        Qwerty = "qwerty",
+        Qwertz = "qwertz",
+        Azerty = "azerty",
+    }
+}
+
 /// The pad options and binds.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PadSettings {
@@ -365,6 +383,8 @@ pub struct PadSettings {
     pub cursor_speed: f32,
     /// A glyph set to always show (`ps5`), or empty for the pad in hand.
     pub glyphs: String,
+    /// The layout of the keyboard on screen.
+    pub keyboard: KeyboardLayout,
     pub binds: PadBinds,
 }
 
@@ -381,6 +401,7 @@ impl Default for PadSettings {
             gyro: GyroAim::default(),
             cursor_speed: 0.5,
             glyphs: String::new(),
+            keyboard: KeyboardLayout::default(),
             binds: PadBinds::default(),
         }
     }
@@ -473,6 +494,7 @@ impl PadSettings {
             "melon.padGyro" => self.gyro = GyroAim::from_id(value),
             "melon.padCursorSpeed" => self.cursor_speed = unit(value).unwrap_or(self.cursor_speed),
             "melon.padGlyphs" => value.clone_into(&mut self.glyphs),
+            "melon.padKeyboard" => self.keyboard = KeyboardLayout::from_id(value),
             _ => return false,
         }
         true
@@ -482,7 +504,7 @@ impl PadSettings {
     pub fn write(&self, out: &mut String) {
         self.toggles.write(out);
         let [left, right] = self.deadzones;
-        let lines: [(&str, String); 12] = [
+        let lines: [(&str, String); 13] = [
             ("melon.padLookX", self.look_x.to_string()),
             ("melon.padLookY", self.look_y.to_string()),
             ("melon.padLookCurve", self.look_curve.id().to_owned()),
@@ -498,6 +520,7 @@ impl PadSettings {
             ("melon.padGyro", self.gyro.id().to_owned()),
             ("melon.padCursorSpeed", self.cursor_speed.to_string()),
             ("melon.padGlyphs", format!("\"{}\"", self.glyphs)),
+            ("melon.padKeyboard", self.keyboard.id().to_owned()),
         ];
         for (name, value) in lines {
             let _ = writeln!(out, "{name}:{value}");
@@ -575,6 +598,7 @@ mod tests {
             rumble: RumbleLevel::Weak,
             gyro: GyroAim::Aiming,
             glyphs: "ps5".to_owned(),
+            keyboard: KeyboardLayout::Azerty,
             ..PadSettings::default()
         };
         settings.deadzones[1].inner = 0.2;

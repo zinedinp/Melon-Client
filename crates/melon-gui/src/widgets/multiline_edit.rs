@@ -232,6 +232,7 @@ impl MultiLineEditBox {
             assets.text_field
         };
         frame.draw(ui.draw_list, self.x, self.y, self.w, self.h);
+        ui.text_target(Rect::new(self.x, self.y, self.w, self.h));
         let font = &assets.font;
         let lines = self.lines(font);
         let inner = Rect::new(self.x + 1.0, self.y + 1.0, self.w - 2.0, self.h - 2.0);
