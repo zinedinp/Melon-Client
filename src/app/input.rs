@@ -35,13 +35,20 @@ melon_core::bits! {
         ReleasePending,
         /// Whether the window takes composed text (an input method editor is on).
         ImeAllowed,
+        /// The cursor is hidden because a controller leads, not because it is grabbed.
+        HiddenForPad,
     }
 }
 
 /// What the window last said about input, and the cursor grab.
 pub(super) struct InputState {
-    /// The cursor in physical pixels.
+    /// The pointer in physical pixels: the mouse, or where a controller put it.
     cursor: PhysicalPosition<f64>,
+    /// The mouse in physical pixels, wherever the pointer is.
+    mouse: PhysicalPosition<f64>,
+    /// Where the mouse was when a controller took the pointer over; `None` while
+    /// the mouse leads.
+    pad_anchor: Option<PhysicalPosition<f64>>,
     /// The [`InputFlag`]s that are on.
     pub(super) flags: Bits<InputFlag>,
     /// `Minecraft.lastActiveTime`: when the window last had the focus.
@@ -58,12 +65,67 @@ impl InputState {
     pub(super) fn new() -> Self {
         Self {
             cursor: PhysicalPosition::new(0.0, 0.0),
+            mouse: PhysicalPosition::new(0.0, 0.0),
+            pad_anchor: None,
             flags: Bits::of(&[InputFlag::Focused]),
             last_active: Instant::now(),
             modifiers: ModifiersState::empty(),
             last_input: Instant::now(),
 
             ime_area: None,
+        }
+    }
+
+    /// Whether a controller leads: the pointer is where it put it, the cursor hidden.
+    pub(super) fn pad_leads(&self) -> bool {
+        self.pad_anchor.is_some()
+    }
+
+    /// A controller was used: it leads until the mouse moves away or clicks.
+    pub(super) fn pad_used(&mut self) {
+        if self.pad_anchor.is_none() {
+            self.pad_anchor = Some(self.mouse);
+        }
+    }
+
+    /// The controller's pointer, in physical pixels.
+    pub(super) fn set_pad_pointer(&mut self, at: (f64, f64)) {
+        self.cursor = PhysicalPosition::new(at.0, at.1);
+    }
+
+    /// The mouse moved to `at`: whether it leads (the pointer follows it), which it
+    /// does again once it is [`PAD_ANCHOR`] from where the controller took over.
+    fn mouse_moved(&mut self, at: PhysicalPosition<f64>) -> bool {
+        self.mouse = at;
+        if let Some(anchor) = self.pad_anchor {
+            if (at.x - anchor.x).hypot(at.y - anchor.y) < PAD_ANCHOR {
+                return false;
+            }
+            self.pad_anchor = None;
+        }
+        self.cursor = at;
+        true
+    }
+
+    /// A mouse button or the wheel: the mouse leads again from where it is. Whether
+    /// the pointer went back there.
+    fn mouse_used(&mut self) -> bool {
+        let led = self.pad_anchor.take().is_some();
+        if led {
+            self.cursor = self.mouse;
+        }
+        led
+    }
+
+    /// Hides the cursor while a controller leads and shows it once the mouse does;
+    /// a grabbed cursor is hidden by its grab.
+    fn sync_hidden(&mut self, window: &Window) {
+        let hide = self.pad_leads() && !self.flags.on(InputFlag::Grabbed);
+        if hide != self.flags.on(InputFlag::HiddenForPad) {
+            self.flags.set(InputFlag::HiddenForPad, hide);
+            if !self.flags.on(InputFlag::Grabbed) {
+                window.set_cursor_visible(!hide);
+            }
         }
     }
 
@@ -80,6 +142,8 @@ impl InputState {
         if want {
             self.flags.set(InputFlag::ReleasePending, false);
             self.flags.set(InputFlag::Grabbed, grab_cursor(window));
+            // The grab set the cursor's visibility.
+            self.flags.set(InputFlag::HiddenForPad, false);
             return false;
         }
         if !self.flags.on(InputFlag::Grabbed) {
@@ -99,6 +163,10 @@ impl InputState {
             PhysicalPosition::new(f64::from(size.width) / 2.0, f64::from(size.height) / 2.0);
         let _ = window.set_cursor_position(center);
         self.cursor = center;
+        self.mouse = center;
+        if self.pad_anchor.is_some() {
+            self.pad_anchor = Some(center);
+        }
     }
 
     pub(super) fn release_cursor(&mut self, window: &Window) {
@@ -107,8 +175,13 @@ impl InputState {
         self.flags.set(InputFlag::ReleasePending, false);
         let _ = window.set_cursor_grab(CursorGrabMode::None);
         window.set_cursor_visible(true);
+        self.flags.set(InputFlag::HiddenForPad, false);
     }
 }
+
+/// How far the mouse must move, in physical pixels, to take the pointer back from a
+/// controller: a nudged desk doesn't.
+const PAD_ANCHOR: f64 = 12.0;
 
 /// Best-effort pointer lock.
 fn grab_cursor(window: &Window) -> bool {
@@ -177,8 +250,8 @@ impl RunningState {
         self.world.is_some() && !self.paused()
     }
 
-    /// The cursor in GUI pixels.
-    fn gui_cursor(&self) -> (f32, f32) {
+    /// The pointer in GUI pixels.
+    pub(super) fn gui_cursor(&self) -> (f32, f32) {
         self.scale()
             .to_virtual((self.input.cursor.x, self.input.cursor.y))
     }
@@ -193,6 +266,11 @@ impl RunningState {
         if self.input.want_grab(&self.window, want) {
             self.cursor_moved();
         }
+    }
+
+    /// The cursor hidden while a controller leads in a menu or an inventory.
+    pub(super) fn sync_cursor_hidden(&mut self) {
+        self.input.sync_hidden(&self.window);
     }
 
     /// `AbstractWidget.handleCursor`.
@@ -276,15 +354,24 @@ impl RunningState {
                 };
             }
             WindowEvent::CursorMoved { position, .. } => {
-                self.input.cursor = position;
-                self.cursor_moved();
+                if self.input.mouse_moved(position) {
+                    self.cursor_moved();
+                }
             }
             WindowEvent::MouseInput {
                 state: button_state,
                 button,
                 ..
-            } => self.mouse_input(button, button_state == ElementState::Pressed, event_loop),
+            } => {
+                if self.input.mouse_used() {
+                    self.cursor_moved();
+                }
+                self.mouse_input(button, button_state == ElementState::Pressed, event_loop);
+            }
             WindowEvent::MouseWheel { delta, .. } => {
+                if self.input.mouse_used() {
+                    self.cursor_moved();
+                }
                 let lines = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y,
                     MouseScrollDelta::PixelDelta(pos) => (pos.y / 20.0).nearest_as::<f32>(),
@@ -319,7 +406,9 @@ impl RunningState {
         }
     }
 
-    fn cursor_moved(&mut self) {
+    /// The pointer is somewhere else: the world's overlay or the top screen hovers
+    /// there.
+    pub(super) fn cursor_moved(&mut self) {
         let (x, y) = self.gui_cursor();
         if self.playing() {
             let ui = self.env.world_context(self.scale());

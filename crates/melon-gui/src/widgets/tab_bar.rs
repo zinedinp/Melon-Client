@@ -158,6 +158,9 @@ impl TabBar {
             .tab_textures
             .get(selected, hovered)
             .draw(ui.draw_list, x, self.y, w, HEIGHT);
+        if self.is_active(index) {
+            ui.hover_target(Rect::new(x, self.y, w, HEIGHT));
+        }
 
         if selected {
             crate::background::push_menu_overlay_rect(

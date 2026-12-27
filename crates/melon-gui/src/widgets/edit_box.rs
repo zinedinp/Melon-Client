@@ -148,6 +148,7 @@ impl Widget for EditBox {
             assets.text_field
         };
         sprite.draw(ui.draw_list, self.x, self.y, self.w, self.h);
+        ui.target(Widget::rect(self));
 
         let text_x = self.text_x();
         let text_y = (self.y + (self.h - 8.0) / 2.0).round();

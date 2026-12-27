@@ -334,6 +334,7 @@ impl ScrollList {
                     [0.0, 0.0, 0.0, 1.0],
                 );
             }
+            ui.target(rect);
             draw_row(ui, index, rect);
         }
         ui.unclip();

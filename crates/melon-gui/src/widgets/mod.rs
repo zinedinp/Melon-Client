@@ -104,6 +104,11 @@ pub struct Ui<'a> {
     /// What draws items, in a world (whose icons are prepared for the
     /// stacks a screen shows, `Screen::visit_stacks`); `None` in the menus.
     pub items: Option<crate::hud::item_slot::ItemPainter<'a>>,
+    /// Where the widgets drawn say what a controller can go to
+    /// ([`crate::nav::MenuNav`]); `None` draws only.
+    pub targets: Option<&'a mut Vec<crate::nav::Target>>,
+    /// What [`Self::clip`] clips to now.
+    clip: Option<Rect>,
 }
 
 impl<'a> Ui<'a> {
@@ -120,6 +125,55 @@ impl<'a> Ui<'a> {
             width: size.0,
             height: size.1,
             items: None,
+            targets: None,
+            clip: None,
+        }
+    }
+
+    /// With the widgets drawn listed in `targets`, for a controller to go to.
+    #[must_use]
+    pub fn with_targets(mut self, targets: &'a mut Vec<crate::nav::Target>) -> Self {
+        self.targets = Some(targets);
+        self
+    }
+
+    /// A widget drawn at `rect` that takes clicks: a controller can go to it, and it
+    /// is outlined while the controller's pointer is on it.
+    pub fn target(&mut self, rect: Rect) {
+        self.push_target(rect, None, false);
+    }
+
+    /// [`Self::target`] for a widget that shows the pointer on it itself.
+    pub(crate) fn hover_target(&mut self, rect: Rect) {
+        self.push_target(rect, None, true);
+    }
+
+    /// [`Self::hover_target`] for a slider, whose handle left and right drag.
+    pub(crate) fn slide_target(&mut self, rect: Rect, slide: crate::nav::Slide) {
+        self.push_target(rect, Some(slide), true);
+    }
+
+    fn push_target(&mut self, full: Rect, slide: Option<crate::nav::Slide>, shows_hover: bool) {
+        let Some(targets) = &mut self.targets else {
+            return;
+        };
+        let rect = match self.clip {
+            Some(clip) => {
+                let (x, y) = (full.x.max(clip.x), full.y.max(clip.y));
+                let right = full.right().min(clip.right());
+                let bottom = full.bottom().min(clip.bottom());
+                Rect::new(x, y, right - x, bottom - y)
+            }
+            None => full,
+        };
+        if rect.w > 0.0 && rect.h > 0.0 {
+            targets.push(crate::nav::Target {
+                rect,
+                full,
+                area: self.clip,
+                slide,
+                shows_hover,
+            });
         }
     }
 
@@ -389,11 +443,13 @@ impl<'a> Ui<'a> {
 
     /// Clips what follows to `rect`, until `Ui::unclip`.
     pub fn clip(&mut self, rect: Rect) {
+        self.clip = Some(rect);
         self.draw_list
             .set_scissor(Some([rect.x, rect.y, rect.w, rect.h]));
     }
 
     pub(crate) fn unclip(&mut self) {
+        self.clip = None;
         self.draw_list.set_scissor(None);
     }
 }

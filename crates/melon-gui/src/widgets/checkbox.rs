@@ -83,6 +83,7 @@ impl Widget for Checkbox {
     fn draw(&self, ui: &mut Ui) {
         let sprite = ui.assets.checkbox.get(self.selected, self.focused);
         sprite.draw(ui.draw_list, self.x, self.y, BOX_SIZE, BOX_SIZE);
+        ui.target(self.rect());
         let text_x = self.x + BOX_SIZE + SPACING;
         let text_y = self.y + (BOX_SIZE / 2.0).floor() - (self.text_height() / 2.0).floor();
         for (i, line) in self.lines.iter().enumerate() {

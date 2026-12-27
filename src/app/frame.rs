@@ -89,6 +89,7 @@ impl RunningState {
             return;
         }
         self.sync_cursor();
+        self.sync_cursor_hidden();
         self.sync_ime();
         self.sync_ime_area();
         match self.framerate_limit() {
@@ -149,7 +150,8 @@ impl RunningState {
             );
         }
         let (shown, list) = (self.screens.shown(), &mut self.draw_list);
-        let blur = draw_screens(shown, list, (&self.env, scale), scene.is_some(), None);
+        let nav = self.pads.menu_targets(self.input.pad_leads());
+        let blur = draw_screens(shown, list, (&self.env, scale), scene.is_some(), None, nav);
         super::toasts::update_and_draw(
             &mut self.draw_list,
             &self.env,
@@ -302,12 +304,12 @@ impl RunningState {
         world.draw_debug(&mut self.draw_list, gui, &self.renderer, &debug, size);
         let (shown, list) = (self.screens.shown(), &mut self.draw_list);
         // A screen's blur covers more than a module panel's in place of the menu.
-        let blur = draw_screens(shown, list, (env, scale), true, Some(painter)).or(world_blur.map(
-            |ui_split| Blur {
+        let nav = self.pads.menu_targets(self.input.pad_leads());
+        let blur = draw_screens(shown, list, (env, scale), true, Some(painter), nav).or(world_blur
+            .map(|ui_split| Blur {
                 radius: f32::from(env.config.menu_blur),
                 ui_split,
-            },
-        ));
+            }));
         let hidden = (world.toasts_hidden(), self.screens.in_pause_menu());
         super::toasts::update_and_draw(&mut self.draw_list, env, Some(painter), size.0, hidden);
         world.profiler.mark("ui");
@@ -560,7 +562,9 @@ fn draw_screens(
     (env, scale): (&super::Env, melon_gui::screen::GuiScale),
     has_background: bool,
     items: Option<ItemPainter>,
+    (nav, pointer): (&mut melon_gui::nav::MenuNav, Option<(f32, f32)>),
 ) -> Option<Blur> {
+    let targets = nav.begin();
     let blurred = shown
         .iter()
         .rposition(|screen| has_background && screen.blurs_background());
@@ -579,9 +583,38 @@ fn draw_screens(
         if let Some(items) = items {
             ui = ui.with_items(items);
         }
+        // A controller steers the top screen only.
+        if index + 1 == shown.len() {
+            ui = ui.with_targets(&mut *targets);
+        }
         screen.draw(&mut ui, &env.ctx(scale));
     }
+    nav.finish();
+    if let Some(target) = pointer.and_then(|at| nav.focused(at))
+        && !target.shows_hover
+    {
+        push_outline(draw_list, env.gui_assets.white, target.rect);
+    }
     blur
+}
+
+/// A white line around `rect`: the controller's pointer on a widget that shows no
+/// hover of its own (a list's row, a text field).
+fn push_outline(
+    draw_list: &mut melon_base::gfx::quad::DrawList,
+    white: melon_base::gfx::TextureId,
+    rect: melon_gui::widgets::Rect,
+) {
+    let (x, y, right, bottom) = (rect.x - 1.0, rect.y - 1.0, rect.right(), rect.bottom());
+    let (w, h) = (rect.w + 2.0, rect.h + 2.0);
+    for edge in [
+        [x, y, w, 1.0],
+        [x, bottom, w, 1.0],
+        [x, y, 1.0, h],
+        [right, y, 1.0, h],
+    ] {
+        draw_list.push_rect(white, edge, [0.0, 0.0, 1.0, 1.0], [1.0; 4]);
+    }
 }
 
 /// The blur behind `screen`, if it has one.

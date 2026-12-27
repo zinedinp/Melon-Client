@@ -15,11 +15,15 @@
 //! (`ContainerEventHandler.nextFocusPathInDirection`); Tab and the controller's
 //! bumpers go from group to group, back to the node last focused there (vanilla
 //! starts each group over).
+//!
+//! The menus' screens list nothing: their widgets say where they are as they are
+//! drawn, and a controller goes over those ([`MenuNav`]).
 
 mod carried;
 mod focus;
 mod group;
 mod keys;
+mod menu;
 mod step;
 mod stick;
 #[cfg(test)]
@@ -32,6 +36,7 @@ use crate::widgets::Rect;
 pub use carried::CarriedAnim;
 pub use focus::Focus;
 pub use keys::{KeyNav, MOUSE_ANCHOR, NavKey, direction, is_press};
+pub use menu::{MenuNav, MenuStep, Slide, Target};
 pub use stick::StickArrows;
 
 /// An arrow, a stick or a d-pad direction (`ScreenDirection`).

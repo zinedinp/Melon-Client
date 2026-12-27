@@ -181,6 +181,9 @@ impl Button {
             textures.normal
         };
         texture.draw(ui.draw_list, self.x, self.y, self.w, self.h);
+        if self.enabled {
+            ui.hover_target(Widget::rect(self));
+        }
 
         if let Some(icon) = self.icon.map(|icon| icon(ui.assets)) {
             let size = self.icon_size.min(self.w).min(self.h);

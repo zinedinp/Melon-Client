@@ -10,8 +10,8 @@ use automatix::{
     Automatix, Button, ButtonLayout, Claim, Delivery, Device, DeviceId, Event, Family, Kind, Mode,
     Requirement, SeatId, Side, VirtualPolicy,
 };
-use melon_gui::nav::{Direction, StickArrows};
-use melon_gui::screen::{ScreenAction, TextEvent};
+use melon_gui::nav::{Direction, MenuNav, StickArrows};
+use melon_gui::screen::ScreenAction;
 use melon_gui::screens::menu::device_join::DeviceJoinScreen;
 use melon_settings::input::pad::{PAUSE, PadAction, PadBind, PadContext, PadSettings, PadToggle};
 use melon_settings::input::{Action, InputBind};
@@ -44,8 +44,14 @@ pub(super) struct Pads {
     health: Option<f32>,
     /// When pad input last told the OS the player is there.
     told_active: Option<Instant>,
-    /// The left stick as arrows in an open inventory.
-    stick: StickArrows,
+    /// The left stick as arrows in an open inventory or a menu.
+    pub(super) stick: StickArrows,
+    /// The right stick as the wheel in a menu.
+    pub(super) wheel: StickArrows,
+    /// What a controller can go to on the top screen.
+    pub(super) menu: MenuNav,
+    /// Where a controller put the pointer, in GUI pixels.
+    pub(super) pointer: (f32, f32),
 }
 
 impl Pads {
@@ -79,6 +85,9 @@ impl Pads {
             health: None,
             told_active: None,
             stick: StickArrows::default(),
+            wheel: StickArrows::default(),
+            menu: MenuNav::default(),
+            pointer: (0.0, 0.0),
         };
         pads.apply(settings);
         pads
@@ -182,10 +191,12 @@ fn describe(device: &Device) -> String {
     )
 }
 
-/// The menu key a pad button stands for: the d-pad moves the focus, the
+/// What a pad button does in a menu: the d-pad goes to the widget that way, the
 /// face buttons press and go back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Nav {
-    Text(TextEvent),
+    Arrow(Direction),
+    Confirm,
     Back,
 }
 
@@ -249,12 +260,15 @@ fn nav(button: Button, family: Option<Family>, layout: ButtonLayout) -> Option<N
     } else {
         (Button::South, Button::East)
     };
-    match button {
-        Button::DpadDown | Button::DpadRight => Some(Nav::Text(TextEvent::Tab { shift: false })),
-        Button::DpadUp | Button::DpadLeft => Some(Nav::Text(TextEvent::Tab { shift: true })),
-        b if b == confirm => Some(Nav::Text(TextEvent::Enter)),
-        b if b == back || b == PAUSE => Some(Nav::Back),
-        _ => None,
+    if let Some(dir) = dpad_arrow(button) {
+        return Some(Nav::Arrow(dir));
+    }
+    if button == confirm {
+        Some(Nav::Confirm)
+    } else if button == back || button == PAUSE {
+        Some(Nav::Back)
+    } else {
+        None
     }
 }
 
@@ -278,7 +292,8 @@ impl RunningState {
             self.pad_event(event, event_loop);
         }
         self.pads.events = events;
-        self.pad_frame();
+        self.menu_settle(event_loop);
+        self.pad_frame(event_loop);
     }
 
     /// Loads the glyphs of the controllers connected, and of the set the
@@ -301,8 +316,9 @@ impl RunningState {
             .load(&mut self.renderer, &self.env.assets, &sets);
     }
 
-    /// The sticks: walking and looking while playing.
-    fn pad_frame(&mut self) {
+    /// The sticks: walking and looking while playing, arrows and the wheel in a
+    /// menu, arrows in an inventory.
+    fn pad_frame(&mut self, event_loop: &ActiveEventLoop) {
         let now = Instant::now();
         let dt = now
             .duration_since(self.pads.last_frame)
@@ -318,11 +334,18 @@ impl RunningState {
             .any(|side| state.stick(side).iter().any(|&v| v != 0.0))
         {
             pad_input(&mut self.input.last_input, &mut self.pads.told_active, now);
+            self.pad_takes_over();
         }
-        if self.overlay_open() && self.screens.top().is_none() {
-            self.overlay_stick(state.stick(Side::Left), now);
+        if self.screens.top().is_some() {
+            let (left, right) = (state.stick(Side::Left), state.stick(Side::Right));
+            self.menu_sticks(left, right, now, event_loop);
         } else {
-            self.pads.stick.reset();
+            self.pads.wheel.reset();
+            if self.overlay_open() {
+                self.overlay_stick(state.stick(Side::Left), now);
+            } else {
+                self.pads.stick.reset();
+            }
         }
         let Some(hub) = &self.pads.hub else { return };
         let settings = &self.env.config.input.pad;
@@ -408,11 +431,12 @@ impl RunningState {
                     };
                     self.env.gui_assets.pad_glyphs.active = set;
                 }
+                let family = hub.device(device).and_then(|d| d.family);
+                let menu = nav(button, family, hub.button_layout());
+                self.pad_takes_over();
                 if self.screens.top().is_some() {
                     if down {
-                        let family = hub.device(device).and_then(|d| d.family);
-                        let layout = hub.button_layout();
-                        self.menu_nav(nav(button, family, layout), event_loop);
+                        self.menu_nav(menu, event_loop);
                     }
                 } else {
                     self.world_button(PadBind::Button(button), down, event_loop);
@@ -523,24 +547,18 @@ impl RunningState {
         let _ = world.overlay_pad_key(&bind, true, (false, false), &ui);
     }
 
-    /// A pad's menu key to the top screen.
+    /// A pad's menu button to the top screen.
     fn menu_nav(&mut self, nav: Option<Nav>, event_loop: &ActiveEventLoop) {
         if self.screens.top().is_none() {
             return;
         }
         match nav {
-            Some(Nav::Text(text)) => {
-                let ctx = self.env.ctx(self.scale());
-                let action = self
-                    .screens
-                    .top_mut()
-                    .map_or(ScreenAction::None, |s| s.on_text_event(text, &ctx));
-                self.apply(action, event_loop);
-            }
+            Some(Nav::Arrow(dir)) => self.menu_arrow(dir, event_loop),
+            Some(Nav::Confirm) => self.menu_confirm(event_loop),
             Some(Nav::Back) if self.screens.top_closes_on_escape() => {
                 self.escape_top_screen(event_loop);
             }
-            _ => {}
+            Some(Nav::Back) | None => {}
         }
     }
 
@@ -592,8 +610,8 @@ mod tests {
 
     #[test]
     fn the_confirm_button_follows_the_layout() {
-        let enter = |b, f, l| matches!(nav(b, f, l), Some(Nav::Text(TextEvent::Enter)));
-        let back = |b, f, l| matches!(nav(b, f, l), Some(Nav::Back));
+        let enter = |b, f, l| nav(b, f, l) == Some(Nav::Confirm);
+        let back = |b, f, l| nav(b, f, l) == Some(Nav::Back);
         let (label, position) = (ButtonLayout::ByLabel, ButtonLayout::ByPosition);
         assert!(enter(Button::South, Some(Family::Ps5), position));
         assert!(back(Button::East, Some(Family::XboxOne), position));
@@ -602,10 +620,14 @@ mod tests {
         assert!(enter(Button::East, Some(Family::SwitchPro), position));
         assert!(back(Button::South, Some(Family::SwitchPro), position));
         assert!(back(PAUSE, None, label));
-        assert!(matches!(
+        assert_eq!(
             nav(Button::DpadUp, None, label),
-            Some(Nav::Text(TextEvent::Tab { shift: true }))
-        ));
+            Some(Nav::Arrow(Direction::Up))
+        );
+        assert_eq!(
+            nav(Button::DpadRight, None, label),
+            Some(Nav::Arrow(Direction::Right))
+        );
         assert!(nav(Button::Guide, None, label).is_none());
     }
 

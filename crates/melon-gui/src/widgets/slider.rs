@@ -115,6 +115,16 @@ impl Slider {
         let fraction = self.step.nearest_as::<f32>() / self.steps.nearest_as::<f32>();
         let handle_x = self.x + (fraction * (self.w - HANDLE_W)).floor();
         handle.draw(ui.draw_list, handle_x, self.y, HANDLE_W, self.h);
+        let track = self.w - HANDLE_W;
+        ui.slide_target(
+            Widget::rect(self),
+            crate::nav::Slide {
+                handle: self.x + HANDLE_W / 2.0 + fraction * track,
+                step: (track / self.steps.nearest_as::<f32>()).max(1.0),
+                less: self.step > 0,
+                more: self.step < self.steps,
+            },
+        );
 
         let text_w = ui.text_width(label);
         let tx = self.x + (self.w - text_w) / 2.0;
