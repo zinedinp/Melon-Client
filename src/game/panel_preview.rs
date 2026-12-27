@@ -8,7 +8,6 @@ use melon_base::gfx::TextureId;
 use melon_gui::entity_preview::EntityPreview;
 use melon_render::{PictureDraw, pixel_projection};
 use melon_world::entity::tracker::ClientEntity;
-use melon_world::entity::wire::AddEntity;
 use miraculix::cast::Cast;
 use pumpkin_data::entity::EntityType;
 
@@ -38,20 +37,9 @@ impl PanelPreview {
     }
 }
 
-/// `entity` as a client entity at the origin, as a spawn packet would make it.
+/// `entity` as a fresh client entity.
 fn spawned(entity: &str) -> Option<ClientEntity> {
-    let ty = EntityType::from_name(entity)?;
-    ClientEntity::spawn(&AddEntity {
-        id: -1,
-        uuid: uuid::Uuid::nil(),
-        kind: i32::from(ty.id),
-        pos: [0.0; 3],
-        velocity: [0.0; 3],
-        pitch: 0.0,
-        yaw: 0.0,
-        head_yaw: 0.0,
-        data: 0,
-    })
+    ClientEntity::fresh(EntityType::from_name(entity)?, -1)
 }
 
 impl InWorld {

@@ -222,10 +222,17 @@ pub(super) fn seen_player(
 }
 
 impl InWorld {
+    /// The client tickers of the blocks the block entity meshes don't
+    /// draw: their sounds and particles, then the spawners' spin.
+    pub(super) fn tick_block_entity_tickers(&mut self) {
+        self.tick_block_entity_sounds();
+        self.tick_spawners();
+    }
+
     /// `Level.tickBlockEntities`' client tickers: `playLocalSound`, seeded
     /// from the level's random, `addParticle`, and the geyser's push of the
     /// local player (`LAUNCH_ENTITY_TICKER`, after the plume).
-    pub(super) fn tick_block_entity_sounds(&mut self) {
+    fn tick_block_entity_sounds(&mut self) {
         let now = self.clocks.game_time();
         let mut particles = Vec::new();
         let own = (&self.player, self.uuid);

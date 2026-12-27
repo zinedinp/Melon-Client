@@ -15,6 +15,7 @@ pub mod look;
 pub mod player_tab;
 pub mod sidebar;
 pub mod subtitles;
+mod tooltip_details;
 
 use pumpkin_data::item_stack::ItemStack;
 

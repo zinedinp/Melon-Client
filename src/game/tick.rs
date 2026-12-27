@@ -290,7 +290,7 @@ impl InWorld {
         if runs {
             // `Level.tickBlockEntities` runs its tickers only then.
             self.block_entities.tick(&self.level, feet);
-            self.tick_block_entity_sounds();
+            self.tick_block_entity_tickers();
         }
         self.tick_entities(runs);
         self.tick_tickable_sounds();

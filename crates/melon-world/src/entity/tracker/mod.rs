@@ -352,6 +352,23 @@ impl Default for Mannequin {
 pub(crate) const CUSTOM_MOVE_TICKS: u32 = 40;
 
 impl ClientEntity {
+    /// An entity of `ty` in its default state at the origin, as a spawn
+    /// packet would make it; `None` for a type that can't be made.
+    #[must_use]
+    pub fn fresh(ty: &EntityType, id: i32) -> Option<Self> {
+        Self::spawn(&AddEntity {
+            id,
+            uuid: uuid::Uuid::nil(),
+            kind: i32::from(ty.id),
+            pos: [0.0; 3],
+            velocity: [0.0; 3],
+            pitch: 0.0,
+            yaw: 0.0,
+            head_yaw: 0.0,
+            data: 0,
+        })
+    }
+
     /// `recreateFromPacket`; `None` for a type the registry doesn't know.
     pub fn spawn(add: &AddEntity) -> Option<Self> {
         let (ty, kind) = spawn_type(add)?;

@@ -4,15 +4,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use pumpkin_data::data_component::DataComponent;
 use pumpkin_data::data_component_impl::{
-    DamageImpl, EnchantmentsImpl, FireworkExplosionImpl, FireworksImpl, InstrumentImpl,
-    ItemNameImpl, JukeboxPlayableImpl, LoreImpl, MaxDamageImpl, PaintingVariantImpl,
-    PotionContentsImpl, ProfileImpl, Rarity, StoredEnchantmentsImpl,
+    EnchantmentsImpl, FireworkExplosionImpl, FireworksImpl, InstrumentImpl, ItemNameImpl,
+    JukeboxPlayableImpl, LoreImpl, PaintingVariantImpl, PotionContentsImpl, ProfileImpl, Rarity,
+    StoredEnchantmentsImpl,
 };
 use pumpkin_data::dye_color::DyeColor;
 use pumpkin_data::effect::MobEffectCategory;
 use pumpkin_data::item_stack::ItemStack;
 
 use crate::hud::item_icon::ItemIcons;
+use crate::hud::tooltip_details;
 use crate::text::font::{Font, Glyphs};
 use crate::text::{self, StyledText, TextPaint, TextStyle, colors};
 use crate::widgets::tooltip;
@@ -492,7 +493,8 @@ fn color_names(lang: &Lang, colors: &[i32]) -> String {
         .join(", ")
 }
 
-/// `ItemStack.getTooltipLines`; advanced (F3+H) adds the durability and the item id.
+/// `ItemStack.getTooltipLines`; advanced (F3+H) adds the durability left, the item
+/// id and the component count.
 #[must_use]
 pub fn tooltip_lines(lang: &Lang, stack: &ItemStack) -> Vec<StyledText> {
     let mut lines = vec![styled_hover_name(lang, stack)];
@@ -556,28 +558,9 @@ pub fn tooltip_lines(lang: &Lang, stack: &ItemStack) -> Vec<StyledText> {
         }
     }
     attribute_lines(lang, stack, &mut lines);
+    tooltip_details::spawner_lines(lang, stack, &mut lines);
     if advanced_tooltips() {
-        if let Some(max) = stack.get_data_component::<MaxDamageImpl>()
-            && max.max_damage > 0
-        {
-            let damage = stack
-                .get_data_component::<DamageImpl>()
-                .map_or(0, |d| d.damage);
-            lines.push(StyledText::colored(
-                &lang.format(
-                    "item.durability",
-                    &[
-                        &(max.max_damage - damage).to_string(),
-                        &max.max_damage.to_string(),
-                    ],
-                ),
-                colors::WHITE,
-            ));
-        }
-        lines.push(StyledText::colored(
-            &format!("minecraft:{}", stack.item.registry_key),
-            colors::DARK_GRAY,
-        ));
+        tooltip_details::advanced_lines(lang, stack, &mut lines);
     }
     lines
 }

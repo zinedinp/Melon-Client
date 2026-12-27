@@ -179,13 +179,14 @@ impl InWorld {
     }
 
     /// `ClientPacketListener.handleBlockEntityData`: a head's profile, a
-    /// sign's text, a vault's shared data.
+    /// sign's text, a vault's shared data, a spawner's mob.
     fn on_block_entity_data(&mut self, event: GameEvent) {
         let GameEvent::BlockEntityData {
             pos,
             head,
             sign,
             vault,
+            spawner,
         } = event
         else {
             return;
@@ -194,6 +195,9 @@ impl InWorld {
         self.level.set_sign(pos, sign);
         if let Some(shared) = vault {
             self.level.set_vault_shared(pos, shared);
+        }
+        if let Some(tag) = spawner {
+            self.level.set_spawner(pos, &tag);
         }
     }
 
@@ -253,6 +257,7 @@ impl InWorld {
             GameEvent::OpenSignEditor { pos, side } => self.open_sign_editor(pos, side, lang),
             GameEvent::BlockEvent { pos, action, param } => {
                 self.block_entities.event(&self.level, pos, action, param);
+                self.level.spawner_event(pos, action);
             }
             GameEvent::BlockDestruction {
                 breaker,

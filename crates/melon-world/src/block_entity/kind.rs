@@ -213,11 +213,13 @@ impl KindStates {
     }
 }
 
-/// The states of the blocks whose client ticker Melon runs though nothing is drawn:
+/// The states of the blocks whose client ticker Melon runs though the block
+/// entity meshes draw nothing for them: `SpawnerBlockEntity.clientTick`,
 /// `TrialSpawnerBlock`'s `tickClient`, `VaultBlockEntity.Client.tick` and
 /// `PotentSulfurBlock.getTicker`'s.
 pub static TICKER_STATES: LazyLock<KindStates> = LazyLock::new(|| {
     let ticking = [
+        Block::SPAWNER.id,
         Block::TRIAL_SPAWNER.id,
         Block::VAULT.id,
         Block::POTENT_SULFUR.id,

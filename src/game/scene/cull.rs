@@ -43,6 +43,8 @@ pub(super) struct Placed {
     pub heads: Vec<[i32; 3]>,
     /// The signs with text.
     pub signs: Vec<[i32; 3]>,
+    /// The spawners with a mob inside.
+    pub spawners: Vec<[i32; 3]>,
 }
 
 impl Placed {
@@ -51,6 +53,7 @@ impl Placed {
         Self {
             heads: crate::game::heads::visible_heads(level, culler),
             signs: signs.visible(culler),
+            spawners: crate::game::spawners::visible_spawners(level, culler),
         }
     }
 }

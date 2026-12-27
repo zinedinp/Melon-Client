@@ -192,6 +192,8 @@ pub enum GameEvent {
         sign: Sign,
         /// The tag read as a vault's: its `shared_data`, if it has one.
         vault: Option<melon_world::ticker::VaultShared>,
+        /// The tag read as a spawner's or trial spawner's.
+        spawner: Option<melon_world::spawner::SpawnerTag>,
     },
     /// `ClientboundOpenSignEditorPacket`.
     OpenSignEditor {
@@ -771,6 +773,9 @@ fn block_entity_data(r: &mut Reader<'_>) -> Result<GameEvent> {
             .and_then(crate::play::level::chunk::head_of_tag),
         sign: tag.as_ref().map_or_default(Sign::from_nbt),
         vault: tag.as_ref().and_then(melon_world::ticker::vault_shared),
+        spawner: tag
+            .as_ref()
+            .and_then(melon_world::spawner::SpawnerTag::from_nbt),
     })
 }
 

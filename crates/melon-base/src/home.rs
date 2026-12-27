@@ -1,4 +1,5 @@
-//! Where Melon keeps launcher data: accounts, instances, prepared assets.
+//! Where Melon keeps launcher data: accounts, instances, prepared assets. `MELON_HOME` or the
+//! file [`POINTER`] beside the executable move all of it out of the platform's folder.
 
 use std::path::{Path, PathBuf};
 
@@ -16,11 +17,57 @@ pub fn known_version(name: &str) -> Option<&'static str> {
     VERSIONS.into_iter().find(|v| *v == name)
 }
 
-/// The folder that holds `launcher.json`, `instances/`
+/// The file beside the executable that names Melon's data folder, so nothing is written to
+/// the platform's folder (`%APPDATA%`) on a machine where that one is locked. Its first line
+/// that is neither empty nor a `#` comment is the folder; a relative one counts from the
+/// executable's folder, so `.` keeps everything beside the program.
+pub const POINTER: &str = "melon-home.txt";
+
+/// The folder [`POINTER`] in `dir` names, `None` without the file or without a folder in it.
+fn pointer_in(dir: &Path) -> Option<PathBuf> {
+    let file = dir.join(POINTER);
+    let text = match std::fs::read_to_string(&file) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(e) => {
+            crate::warn!("{}: {e}", file.display());
+            return None;
+        }
+    };
+    // Editors on Windows put a byte order mark first, and a copied path may come in quotes.
+    let line = text
+        .trim_start_matches('\u{feff}')
+        .lines()
+        .map(|line| line.trim().trim_matches('"'))
+        .find(|line| !line.is_empty() && !line.starts_with('#'));
+    let Some(line) = line else {
+        crate::warn!("{}: names no folder", file.display());
+        return None;
+    };
+    Some(dir.join(line))
+}
+
+/// The folder [`POINTER`] beside this executable names, read once.
+fn pointed() -> Option<&'static Path> {
+    static POINTED: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    POINTED
+        .get_or_init(|| pointer_in(std::env::current_exe().ok()?.parent()?))
+        .as_deref()
+}
+
+/// The folder picked over the platform's: `MELON_HOME`, else the one [`POINTER`] names.
+fn chosen() -> Option<PathBuf> {
+    std::env::var_os("MELON_HOME")
+        .map(PathBuf::from)
+        .or_else(|| pointed().map(Path::to_owned))
+}
+
+/// The folder that holds `launcher.json`, `instances/`: `MELON_HOME`, else the one [`POINTER`]
+/// names, else a source checkout's, else the platform's.
 #[must_use]
 pub fn dir() -> PathBuf {
-    if let Some(home) = std::env::var_os("MELON_HOME") {
-        return PathBuf::from(home);
+    if let Some(home) = chosen() {
+        return home;
     }
     if checkout().is_some() {
         return std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
@@ -59,22 +106,19 @@ pub(crate) fn platform_data() -> PathBuf {
     dirs_data().join("melon")
 }
 
-/// Melon's data folder outside any source checkout: `MELON_HOME`, else the
-/// platform's (`~/.local/share/melon`). Downloads that every checkout and
+/// Melon's data folder outside any source checkout: `MELON_HOME`, else the one [`POINTER`]
+/// names, else the platform's (`~/.local/share/melon`). Downloads that every checkout and
 /// install share (the Minecraft cache) go here, not into a checkout.
 #[must_use]
 pub fn data_home() -> PathBuf {
-    std::env::var_os("MELON_HOME").map_or_else(platform_data, PathBuf::from)
+    chosen().unwrap_or_else(platform_data)
 }
 
-/// Where extracted `assets/minecraft` go when settings do not pick a folder.
+/// Where extracted `assets/minecraft` go when settings do not pick a folder: `assets` in the
+/// folder `MELON_HOME` or [`POINTER`] names, else in the platform's.
 #[must_use]
 pub fn default_assets_dir() -> PathBuf {
-    if std::env::var_os("MELON_HOME").is_some() {
-        dir().join("assets")
-    } else {
-        platform_data().join("assets")
-    }
+    chosen().unwrap_or_else(platform_data).join("assets")
 }
 
 /// Folder name for a Minecraft version: letters, digits, `.`, `-`, `_`.
@@ -215,6 +259,32 @@ mod tests {
             // SAFETY: the test holds `ENV_LOCK`, so no other test touches the environment meanwhile.
             None => unsafe { std::env::remove_var("MELON_HOME") },
         }
+    }
+
+    #[test]
+    fn the_pointer_file_names_the_data_folder() {
+        let dir = std::env::temp_dir().join(format!("melon-pointer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(pointer_in(&dir), None, "no file: the platform's folder");
+        let write = |text: &str| std::fs::write(dir.join(POINTER), text).unwrap();
+        let elsewhere = std::env::temp_dir().join("melon-elsewhere");
+        write(&format!(
+            "# where Melon keeps its data\n\n{}\n",
+            elsewhere.display()
+        ));
+        assert_eq!(pointer_in(&dir), Some(elsewhere.clone()));
+        // As Notepad saves it: a byte order mark, CRLF, the path in quotes.
+        write(&format!("\u{feff}\"{}\"\r\n", elsewhere.display()));
+        assert_eq!(pointer_in(&dir), Some(elsewhere));
+        // A relative folder counts from the executable's, not from the working folder.
+        write("data\nignored\n");
+        assert_eq!(pointer_in(&dir), Some(dir.join("data")));
+        write(".");
+        assert_eq!(pointer_in(&dir), Some(dir.join(".")));
+        write("# only a comment\n\n");
+        assert_eq!(pointer_in(&dir), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

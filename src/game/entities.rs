@@ -306,7 +306,7 @@ impl InWorld {
             }
         }
         let mut layers = Vec::new();
-        for entity in self.entities.iter() {
+        for entity in self.entities.iter().chain(self.spawner_mobs.iter()) {
             self.prepare_entity_textures(renderer, assets, entity, &mut layers);
             self.prepare_entity_models(renderer, assets, entity);
         }
@@ -596,7 +596,7 @@ impl InWorld {
     }
 
     /// A mob, sprite, block, item or minecart, with what it carries.
-    fn submit_other(
+    pub(super) fn submit_other(
         (meshes, level): (&mut EntityMeshes, &melon_world::level::Level),
         renderer: &mut ActiveRenderer,
         assets: &WorldResources,

@@ -129,6 +129,7 @@ impl InWorld {
         self.pickup_draws(assets, partial, params, &mut draws);
         self.head_draws(assets, &placed.heads, params, &mut draws);
         self.sign_draws(&placed.signs, params, &mut draws);
+        self.spawner_draws(renderer, assets, &placed.spawners, frame, &mut draws);
         self.lead_draws(renderer, assets, visible, leads, frame, &mut draws);
         self.fishing_draws(
             renderer,

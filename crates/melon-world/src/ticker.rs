@@ -1,5 +1,6 @@
-//! The block entities whose client ticker runs though nothing is drawn
-//! ([`crate::block_entity::TICKER_STATES`]), and what of their data it reads.
+//! The block entities whose client ticker runs though the block entity
+//! meshes draw nothing for them ([`crate::block_entity::TICKER_STATES`]),
+//! and what of their data it reads.
 
 use glam::DVec3;
 use miraculix::cast::Cast;
@@ -9,6 +10,7 @@ use pumpkin_nbt::tag::NbtTag;
 use uuid::Uuid;
 
 use crate::physics::Aabb;
+use crate::spawner::Spawner;
 
 /// A block entity with a client ticker.
 #[derive(Clone, Debug, PartialEq)]
@@ -18,6 +20,8 @@ pub struct Ticker {
     pub since: i64,
     /// A vault's `VaultSharedData`; the default for the others.
     pub vault: VaultShared,
+    /// A spawner's or trial spawner's mob and spin; the default for the others.
+    pub spawner: Spawner,
 }
 
 /// `VaultSharedData`'s defaults: `connected_particles_range`.

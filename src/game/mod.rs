@@ -66,6 +66,7 @@ mod signing;
 mod signs;
 mod social;
 mod sounds;
+mod spawners;
 pub mod subsystems;
 mod text_displays;
 pub mod thread_cpu;
@@ -237,6 +238,8 @@ pub struct InWorld {
     uuid: uuid::Uuid,
     /// The player drawn for the inventory's box.
     preview: entity_preview::PreviewTextures,
+    /// The mobs the spawners show.
+    spawner_mobs: spawners::SpawnerMobs,
     chat: Chat,
     /// Secure chat: sessions, keys and acknowledgements.
     signing: signing::Signing,
@@ -505,6 +508,7 @@ impl InWorld {
             // The tree the configuration phase sent; play may replace it.
             commands: joined.session.info.commands.take().unwrap_or_default(),
             preview: entity_preview::PreviewTextures::default(),
+            spawner_mobs: spawners::SpawnerMobs::default(),
             #[cfg(feature = "mods")]
             mods: mods::start(game_dir, &joined),
             joined,

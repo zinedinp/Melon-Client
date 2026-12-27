@@ -644,6 +644,8 @@ pub struct ChunkScan {
     pub tickers: Vec<[i32; 3]>,
     /// The vaults among them with a `shared_data`, and what it holds.
     pub vaults: Vec<([i32; 3], crate::ticker::VaultShared)>,
+    /// The spawners and trial spawners among them whose tag came along.
+    pub spawners: Vec<([i32; 3], crate::spawner::Spawner)>,
 }
 
 impl ChunkScan {

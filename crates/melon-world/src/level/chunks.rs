@@ -42,10 +42,16 @@ impl LoadedChunk {
                     .iter()
                     .position(|(p, _)| *p == pos)
                     .map(|i| scan.vaults.swap_remove(i).1);
+                let spawner = scan
+                    .spawners
+                    .iter()
+                    .position(|(p, _)| *p == pos)
+                    .map(|i| scan.spawners.swap_remove(i).1);
                 Ticker {
                     pos,
                     since: now,
                     vault: vault.unwrap_or_default(),
+                    spawner: spawner.unwrap_or_default(),
                 }
             })
             .collect();
@@ -93,6 +99,7 @@ impl LoadedChunk {
                 pos,
                 since: now,
                 vault: crate::ticker::VaultShared::default(),
+                spawner: crate::spawner::Spawner::default(),
             });
         }
     }

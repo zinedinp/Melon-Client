@@ -65,6 +65,7 @@ pub mod sign;
 pub mod sky;
 pub mod smooth_light;
 pub mod sort_state;
+pub mod spawner;
 pub mod special_dates;
 pub mod terrain;
 pub mod texture_animation;

@@ -10,6 +10,7 @@ use melon_world::chunk::{
 use melon_world::dimension::Height;
 use melon_world::head_profile::{HeadProfile, is_player_head};
 use melon_world::sign::{Sign, is_sign};
+use melon_world::spawner::{Spawner, SpawnerBlock, SpawnerTag};
 use melon_world::ticker::{is_vault, vault_shared};
 use miraculix::cast::Cast;
 use pumpkin_protocol::ser::NetworkReadSliceExt;
@@ -186,7 +187,8 @@ fn read_block_entities(r: &mut Reader, chunk: &mut Chunk) -> Result<()> {
         let state = chunk.block_state(pos);
         let sign = state.is_some_and(is_sign);
         let vault = state.is_some_and(is_vault);
-        if !sign && !vault && !state.is_some_and(is_player_head) {
+        let spawner = state.and_then(SpawnerBlock::of);
+        if !sign && !vault && spawner.is_none() && !state.is_some_and(is_player_head) {
             skip_optional_nbt(r)?;
             continue;
         }
@@ -194,7 +196,12 @@ fn read_block_entities(r: &mut Reader, chunk: &mut Chunk) -> Result<()> {
             .remaining()
             .get_nbt(&pumpkin_data::packet::CURRENT_MC_VERSION)
             .map_err(|e| anyhow::anyhow!("block entity NBT: {e}"))?;
-        if vault {
+        if let Some(block) = spawner {
+            if let Some(tag) = tag.as_ref().and_then(SpawnerTag::from_nbt) {
+                let spawner = Spawner::loaded(block, &tag);
+                chunk.scan.spawners.push((pos, spawner));
+            }
+        } else if vault {
             if let Some(shared) = tag.as_ref().and_then(vault_shared) {
                 chunk.scan.vaults.push((pos, shared));
             }

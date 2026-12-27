@@ -1,12 +1,15 @@
-//! Changes to loaded chunks: blocks, light, biomes, player heads and signs.
+//! Changes to loaded chunks: blocks, light, biomes, player heads, signs and tickers.
 
 use std::sync::Arc;
 
+use super::chunks::LoadedChunk;
 use super::{AROUND, Level};
 use crate::chunk::{LightUpdate, Section};
 use crate::head_profile::{HeadProfile, is_player_head};
 use crate::section::is_air;
 use crate::sign::{Sign, is_sign};
+use crate::spawner::{SpawnerBlock, SpawnerTag};
+use crate::ticker::Ticker;
 use melon_core::math::{SectionSet, section_coord, section_relative};
 
 impl Level {
@@ -161,6 +164,48 @@ impl Level {
         }
     }
 
+    /// `ClientboundBlockEntityDataPacket` for a spawner or trial spawner
+    /// (`BaseSpawner.load`, `TrialSpawnerStateData.apply`).
+    pub fn set_spawner(&mut self, [x, y, z]: [i32; 3], tag: &SpawnerTag) {
+        let Some(block) = self.block_state(x, y, z).and_then(SpawnerBlock::of) else {
+            return;
+        };
+        if let Some(ticker) = self.ticker_mut([x, y, z]) {
+            ticker.spawner.load(block, tag);
+        }
+    }
+
+    /// `SpawnerBlockEntity.triggerEvent`: block event 1 says mobs spawned.
+    pub fn spawner_event(&mut self, [x, y, z]: [i32; 3], action: u8) {
+        let block = self.block_state(x, y, z).and_then(SpawnerBlock::of);
+        if action != 1 || block != Some(SpawnerBlock::Mob) {
+            return;
+        }
+        if let Some(ticker) = self.ticker_mut([x, y, z]) {
+            ticker.spawner.spawned();
+        }
+    }
+
+    /// The block entity with a client ticker at `pos`, to change.
+    fn ticker_mut(&mut self, [x, y, z]: [i32; 3]) -> Option<&mut Ticker> {
+        let loaded = self.chunks.get_mut(&(section_coord(x), section_coord(z)))?;
+        loaded.tickers.iter_mut().find(|t| t.pos == [x, y, z])
+    }
+
+    /// Runs `tick` on every block entity with a client ticker, with its
+    /// block state (0 where none is stored).
+    pub fn tick_tickers(&mut self, mut tick: impl FnMut(u16, &mut Ticker)) {
+        for key in &self.furnished {
+            let Some(loaded) = self.chunks.get_mut(key) else {
+                continue;
+            };
+            let LoadedChunk { chunk, tickers, .. } = loaded;
+            for ticker in tickers {
+                tick(chunk.block_state(ticker.pos).unwrap_or(0), ticker);
+            }
+        }
+    }
+
     /// The sign at `pos`, if the server told of it.
     #[must_use]
     pub fn sign(&self, [x, y, z]: [i32; 3]) -> Option<&Sign> {
@@ -230,6 +275,81 @@ mod tests {
             (fresh.len(), fresh[0].since, fresh[0].vault.display_item),
             (1, 9, false)
         );
+    }
+
+    /// A spawner's tag whose `SpawnData` names `mob`.
+    fn spawner_tag(mob: &str) -> SpawnerTag {
+        use pumpkin_nbt::compound::NbtCompound;
+        use pumpkin_nbt::tag::NbtTag;
+        let mut entity = NbtCompound::new();
+        entity.put("id", NbtTag::String(mob.into()));
+        let mut data = NbtCompound::new();
+        data.put("entity", NbtTag::Compound(entity));
+        let mut tag = NbtCompound::new();
+        tag.put("SpawnData", NbtTag::Compound(data));
+        tag.put("Delay", NbtTag::Short(0));
+        SpawnerTag::from_nbt(&NbtTag::Compound(tag)).unwrap()
+    }
+
+    #[test]
+    fn a_spawner_takes_its_mob_from_the_tag_and_loses_it_with_the_block() {
+        use crate::spawner::Spawner;
+        use pumpkin_data::entity::EntityType;
+        let spawner = pumpkin_data::Block::SPAWNER.default_state.id.as_u16();
+        let pos = [1, 64, 2];
+        // One that arrives with its chunk, its tag in the scan.
+        let mut section = Section::empty();
+        section.set(Section::index_of_block(4, 64, 4), spawner);
+        let sections = std::iter::once(section).chain((1..24).map(|_| Section::empty()));
+        let mut chunk = Chunk::new(0, 0, sections.collect());
+        let at = chunk.scan.tickers[0];
+        let cow = Spawner::loaded(SpawnerBlock::Mob, &spawner_tag("minecraft:cow"));
+        chunk.scan.spawners.push((at, cow));
+        let mut level = Level::default();
+        level.insert(chunk);
+        let mob = |level: &Level, pos| {
+            let ticker = level.ticker(pos)?;
+            ticker.spawner.mob().map(|ty| ty.id)
+        };
+        assert_eq!(mob(&level, at), Some(EntityType::COW.id));
+
+        // One placed later knows no mob until its tag comes.
+        level.set_block(pos, spawner, false);
+        assert_eq!(mob(&level, pos), None);
+        level.set_spawner(pos, &spawner_tag("minecraft:zombie"));
+        assert_eq!(mob(&level, pos), Some(EntityType::ZOMBIE.id));
+        // A tag for a block that is no spawner changes nothing.
+        level.set_spawner([2, 64, 2], &spawner_tag("minecraft:zombie"));
+        assert!(level.ticker([2, 64, 2]).is_none());
+
+        // Every ticker is ticked once with its state; event 1 restarts the delay.
+        let mut seen = Vec::new();
+        level.tick_tickers(|state, ticker| {
+            seen.push((state, ticker.pos));
+            ticker.spawner.tick(true);
+        });
+        seen.sort_unstable();
+        let mut both = [(spawner, at), (spawner, pos)];
+        both.sort_unstable();
+        assert_eq!(seen, both);
+        let spin = |level: &Level| level.ticker(pos).unwrap().spawner.spin(1.0);
+        // No delay left: five tenths of a step, ten degrees each.
+        assert!((spin(&level) - 50.0).abs() < 1e-4);
+        level.spawner_event(pos, 0);
+        level.tick_tickers(|_, ticker| {
+            ticker.spawner.tick(true);
+        });
+        assert!((spin(&level) - 100.0).abs() < 1e-4);
+        level.spawner_event(pos, 1);
+        level.tick_tickers(|_, ticker| {
+            ticker.spawner.tick(true);
+        });
+        // The delay is back at 200, less the tick's one: 1000 / 399 more.
+        let slow = 100.0 + 1000.0_f32 / 399.0 * 10.0;
+        assert!((spin(&level) - slow).abs() < 1e-3, "{}", spin(&level));
+
+        level.set_block(pos, 1, false);
+        assert!(level.ticker(pos).is_none());
     }
 
     #[test]
