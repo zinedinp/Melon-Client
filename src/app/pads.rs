@@ -569,6 +569,8 @@ impl RunningState {
             Some(Nav::Arrow(dir)) => self.menu_arrow(dir, event_loop),
             Some(Nav::Confirm) => self.menu_confirm(event_loop),
             Some(Nav::Tab(next)) => self.menu_tab(next, event_loop),
+            // Back lets go of a held slider first.
+            Some(Nav::Back) if self.pads.menu.release() => {}
             Some(Nav::Back) if self.screens.top_closes_on_escape() => {
                 self.escape_top_screen(event_loop);
             }

@@ -42,12 +42,15 @@ impl InWorld {
     }
 
     /// A key down or up for the navigation, with Shift and Control as they count for
-    /// it; `None` when it is not one of its keys, or a text field has them.
+    /// it; `None` when it is not one of its keys, or a text field has them. A
+    /// controller's keys (`pad`) are never a text field's: it cannot type, so a
+    /// search field open by itself must not hold it.
     pub(crate) fn nav_key(
         &mut self,
         bind: &InputBind,
         pressed: bool,
         modifiers: (bool, bool),
+        pad: bool,
         ui: &WorldContext,
     ) -> Option<ScreenAction> {
         if !pressed {
@@ -62,7 +65,10 @@ impl InWorld {
         let typing = overlay.typing() || self.mods_typing();
         // A text field keeps its arrows, Space and Enter; Tab leaves it, and Enter
         // clicks once the keys have moved off it.
-        if typing && bind.name() != "key.keyboard.tab" && !(self.nav.leads() && nav::is_press(bind))
+        if typing
+            && !pad
+            && bind.name() != "key.keyboard.tab"
+            && !(self.nav.leads() && nav::is_press(bind))
         {
             return None;
         }

@@ -5,7 +5,8 @@
 //!
 //! - A list scrolls when the next row that way is cut off or not drawn, and is left
 //!   once it scrolls no further;
-//! - left and right on a slider move its handle, and leave it at its ends.
+//! - a slider is gone past like a button; the confirm button takes hold of it, and
+//!   left and right then move its handle until confirm or back lets go.
 
 use super::{Direction, step};
 use crate::widgets::Rect;
@@ -95,6 +96,8 @@ struct Retry {
 pub struct MenuNav {
     targets: Vec<Target>,
     retry: Option<Retry>,
+    /// The slider under the pointer is held: left and right drag its handle.
+    holding: bool,
 }
 
 impl MenuNav {
@@ -125,6 +128,31 @@ impl MenuNav {
     pub fn clear(&mut self) {
         self.targets.clear();
         self.retry = None;
+        self.holding = false;
+    }
+
+    /// Whether the slider under `pointer` is held, for left and right to drag.
+    #[must_use]
+    pub fn holds(&self, pointer: (f32, f32)) -> bool {
+        self.holding
+            && self
+                .focused(pointer)
+                .is_some_and(|target| target.slide.is_some())
+    }
+
+    /// The confirm button on a slider under `pointer` takes hold of it, or lets go
+    /// again; `false` when there is no slider there.
+    pub fn hold(&mut self, pointer: (f32, f32)) -> bool {
+        let on_slider = self
+            .focused(pointer)
+            .is_some_and(|target| target.slide.is_some());
+        self.holding = on_slider && !self.holding;
+        on_slider
+    }
+
+    /// Lets go of a held slider; whether one was held.
+    pub fn release(&mut self) -> bool {
+        std::mem::take(&mut self.holding)
     }
 
     #[must_use]
@@ -191,18 +219,21 @@ impl MenuNav {
                 .map_or(MenuStep::None, |target| MenuStep::Move { at: target.at() });
         };
         let current = self.targets[index];
-        if let Some(slide) = current.slide {
+        let held = std::mem::take(&mut self.holding);
+        if let Some(slide) = current.slide.filter(|_| held) {
             let by = match dir {
-                Direction::Left if slide.less => Some(-slide.step),
-                Direction::Right if slide.more => Some(slide.step),
-                Direction::Up | Direction::Down | Direction::Left | Direction::Right => None,
+                Direction::Left => slide.less.then_some(-slide.step),
+                Direction::Right => slide.more.then_some(slide.step),
+                // Up and down let go and move on.
+                Direction::Up | Direction::Down => None,
             };
-            if let Some(by) = by {
+            if matches!(dir, Direction::Left | Direction::Right) {
+                self.holding = true;
                 let (_, y) = current.at();
-                return MenuStep::Slide {
+                return by.map_or(MenuStep::None, |by| MenuStep::Slide {
                     from: (slide.handle, y),
                     to: (slide.handle + by, y),
-                };
+                });
             }
         }
         let vertical = matches!(dir, Direction::Up | Direction::Down);
@@ -504,7 +535,7 @@ mod tests {
     }
 
     #[test]
-    fn left_and_right_drag_a_slider_until_its_end() {
+    fn a_slider_is_dragged_only_while_held() {
         let mut slider = target(100.0, 10.0, 150.0, 20.0);
         slider.slide = Some(Slide {
             handle: 104.0,
@@ -512,9 +543,15 @@ mod tests {
             less: false,
             more: true,
         });
-        let mut nav = nav(&[target(10.0, 10.0, 80.0, 20.0), slider]);
+        let button = target(10.0, 10.0, 80.0, 20.0);
+        let mut nav = nav(&[button, slider, target(100.0, 40.0, 150.0, 20.0)]);
         let at = slider.at();
         assert_eq!(at, (104.0, 20.0));
+        // Not held, left goes on to the button beside it.
+        assert_eq!(moved(nav.arrow(at, Direction::Left)), (50.0, 20.0));
+        assert!(!nav.hold(button.at()), "a button is no slider");
+        assert!(nav.hold(at));
+        assert!(nav.holds(at));
         assert_eq!(
             nav.arrow(at, Direction::Right),
             MenuStep::Slide {
@@ -522,6 +559,17 @@ mod tests {
                 to: (106.0, 20.0)
             }
         );
-        assert_eq!(moved(nav.arrow(at, Direction::Left)), (50.0, 20.0));
+        assert_eq!(
+            nav.arrow(at, Direction::Left),
+            MenuStep::None,
+            "at its end it stays held"
+        );
+        assert!(nav.holds(at));
+        assert_eq!(moved(nav.arrow(at, Direction::Down)), (175.0, 50.0));
+        assert!(!nav.holds(at), "down let go");
+        assert!(nav.hold(at));
+        assert!(nav.hold(at), "confirm again lets go");
+        assert!(!nav.holds(at));
+        assert!(!nav.release());
     }
 }

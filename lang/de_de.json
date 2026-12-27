@@ -207,6 +207,7 @@
   "melon.controller.hint.close": "Schließen",
   "melon.controller.hint.place": "Ablegen",
   "melon.controller.hint.placeOne": "Eins ablegen",
+  "melon.controller.hint.done": "Fertig",
   "melon.controller.hint.drop": "Fallen lassen",
   "melon.controller.join.ignore": "Ignorieren",
   "melon.lowMemory.gpu.title": "Grafikspeicher voll, gebe Speicher frei",

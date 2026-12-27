@@ -23,11 +23,15 @@ pub(super) type Hints = [Option<PadHint>; 4];
 fn menu_hints(pads: &Pads, closes: bool) -> Hints {
     let (confirm, back) = pads.menu_buttons;
     let on = pads.menu.focused(pads.pointer);
+    let held = pads.menu.holds(pads.pointer);
+    let select = if held {
+        "melon.controller.hint.done"
+    } else {
+        "melon.controller.hint.select"
+    };
     [
-        on.filter(|target| target.slide.is_none())
-            .map(|_| PadHint::new(confirm.name(), "melon.controller.hint.select")),
-        on.filter(|target| target.slide.is_some())
-            .map(|_| PadHint::pair("dpad_left", "dpad_right", "melon.controller.hint.change")),
+        on.map(|_| PadHint::new(confirm.name(), select)),
+        held.then(|| PadHint::pair("dpad_left", "dpad_right", "melon.controller.hint.change")),
         closes.then(|| PadHint::new(back.name(), "melon.controller.hint.back")),
         pads.menu.has_tabs().then(|| {
             PadHint::pair(
@@ -108,6 +112,7 @@ impl RunningState {
         if !self.input.pad_leads() {
             self.input.pad_used();
             self.pads.pointer = self.gui_cursor();
+            self.pads.menu.release();
         }
     }
 
@@ -168,8 +173,13 @@ impl RunningState {
         self.menu_step(MenuStep::Scroll { lines }, event_loop);
     }
 
-    /// The confirm button: a click on the widget under the pointer, else Enter.
+    /// The confirm button: takes hold of a slider under the pointer or lets go of
+    /// it, clicks on another widget there, else Enter.
     pub(super) fn menu_confirm(&mut self, event_loop: &ActiveEventLoop) {
+        if self.input.pad_leads() && self.pads.menu.hold(self.pads.pointer) {
+            self.env.audio.play_focus();
+            return;
+        }
         let on_widget =
             self.input.pad_leads() && self.pads.menu.focused(self.pads.pointer).is_some();
         let (x, y) = self.gui_cursor();

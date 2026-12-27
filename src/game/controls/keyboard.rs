@@ -96,7 +96,7 @@ impl InWorld {
         if !pressed {
             // Enter or Space held as a mouse button by the keys' navigation.
             if let Some(bind) = bind
-                && let Some(action) = self.nav_key(bind, false, held, ui)
+                && let Some(action) = self.nav_key(bind, false, held, false, ui)
             {
                 return action;
             }
@@ -122,7 +122,7 @@ impl InWorld {
             return action;
         }
         if let Some(bind) = bind
-            && let Some(action) = self.nav_key(bind, true, held, ui)
+            && let Some(action) = self.nav_key(bind, true, held, false, ui)
         {
             return action;
         }

@@ -129,7 +129,7 @@ impl InWorld {
         modifiers: (bool, bool),
         ui: &WorldContext,
     ) -> ScreenAction {
-        if let Some(action) = self.nav_key(bind, down, modifiers, ui) {
+        if let Some(action) = self.nav_key(bind, down, modifiers, true, ui) {
             return action;
         }
         if !down {

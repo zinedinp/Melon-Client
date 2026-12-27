@@ -591,10 +591,12 @@ fn draw_screens(
     }
     pad.pads.menu.finish();
     if pad.leads {
+        let held = pad.pads.menu.holds(pad.pads.pointer);
         if let Some(target) = pad.pads.menu.focused(pad.pads.pointer)
-            && !target.shows_hover
+            && (held || !target.shows_hover)
         {
-            push_outline(draw_list, env.gui_assets.white, target.rect);
+            let color = if held { HELD_COLOR } else { [1.0; 4] };
+            push_outline(draw_list, env.gui_assets.white, target.rect, color);
         }
         let closes = shown.last().map(|screen| screen.closes_on_escape());
         if let Some(hints) = pad.into_hints(closes, &env.config.input.pad.binds) {
@@ -606,12 +608,17 @@ fn draw_screens(
     blur
 }
 
-/// A white line around `rect`: the controller's pointer on a widget that shows no
-/// hover of its own (a list's row, a text field).
+/// The outline of a slider the controller holds, the focus yellow of the old
+/// console editions.
+const HELD_COLOR: [f32; 4] = [1.0, 1.0, 0.33, 1.0];
+
+/// A line around `rect`: the controller's pointer on a widget that shows no hover
+/// of its own (a list's row, a text field), or a slider it holds.
 fn push_outline(
     draw_list: &mut melon_base::gfx::quad::DrawList,
     white: melon_base::gfx::TextureId,
     rect: melon_gui::widgets::Rect,
+    color: [f32; 4],
 ) {
     let (x, y, right, bottom) = (rect.x - 1.0, rect.y - 1.0, rect.right(), rect.bottom());
     let (w, h) = (rect.w + 2.0, rect.h + 2.0);
@@ -621,7 +628,7 @@ fn push_outline(
         [x, y, 1.0, h],
         [right, y, 1.0, h],
     ] {
-        draw_list.push_rect(white, edge, [0.0, 0.0, 1.0, 1.0], [1.0; 4]);
+        draw_list.push_rect(white, edge, [0.0, 0.0, 1.0, 1.0], color);
     }
 }
 
