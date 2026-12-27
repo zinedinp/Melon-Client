@@ -20,6 +20,7 @@ pub fn formats(color: vk::Format, depth: Option<vk::Format>) -> anyhow::Result<F
     Ok(Formats {
         color: named(color)?,
         depth: depth.map(named).transpose()?,
+        samples: 1,
     })
 }
 

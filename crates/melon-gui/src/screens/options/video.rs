@@ -44,6 +44,12 @@ pub(crate) enum VideoOption {
     /// `Options.improvedTransparency`: in Melon only the clouds Improved Fog
     /// blends in with it (`CLOUDS_IN_FOG`).
     ImprovedTransparency,
+    /// How the world's edges are smoothed (Melon's own), where vanilla has
+    /// `Options.textureFiltering`.
+    AntiAliasing,
+    /// Its level, shown as a multiplier as `Options.maxAnisotropyBit` is the
+    /// filtering's: greyed out while the method has none.
+    AntiAliasingLevel,
     /// Vanilla's order-independent transparency under its own button
     /// (Melon's own): no preset turns it on.
     Oit,
@@ -89,6 +95,8 @@ static SECTIONS: [Section<VideoOption>; 3] = [
             VideoOption::WeatherRadius,
             VideoOption::ImprovedFog,
             VideoOption::ImprovedTransparency,
+            VideoOption::AntiAliasing,
+            VideoOption::AntiAliasingLevel,
             VideoOption::Oit,
             VideoOption::EntityDistance,
             VideoOption::MenuBlur,
@@ -266,6 +274,18 @@ impl VideoOption {
             Self::ImprovedFog => config.toggles.flip(Toggle::ImprovedFog),
             Self::ImprovedTransparency => config.toggles.flip(Toggle::ImprovedTransparency),
             Self::Oit => config.toggles.flip(Toggle::Oit),
+            Self::AntiAliasing => {
+                config.anti_aliasing = config.anti_aliasing.next();
+                // The level stays one the new method has.
+                config.anti_aliasing_level = config
+                    .anti_aliasing_level
+                    .within(config.anti_aliasing.levels());
+            }
+            Self::AntiAliasingLevel => {
+                config.anti_aliasing_level = config
+                    .anti_aliasing_level
+                    .next_of(config.anti_aliasing.levels());
+            }
             Self::Vignette => config.toggles.flip(Toggle::Vignette),
             Self::AttackIndicator => config.attack_indicator = config.attack_indicator.next(),
             Self::Fullscreen => config.toggles.flip(Toggle::Fullscreen),
@@ -354,6 +374,12 @@ impl VideoOption {
                 "options.inactivityFpsLimit",
                 lang.get(config.inactivity_fps_limit.key()),
             ),
+            Self::AntiAliasing => value_label(
+                lang,
+                "melon.options.antiAliasing",
+                lang.get(config.anti_aliasing.key()),
+            ),
+            Self::AntiAliasingLevel => anti_aliasing_level_label(lang, config),
             Self::Brightness => gamma_label(lang, config.gamma),
             // Without the screen context: the running API is in `label_in`.
             Self::GraphicsApi => lang.get("options.graphicsApi").to_owned(),
@@ -458,6 +484,13 @@ impl OptionEntry for VideoOption {
         self != Self::GraphicsApi
     }
 
+    fn available(self, config: &Config) -> bool {
+        match self {
+            Self::AntiAliasingLevel => !config.anti_aliasing.levels().is_empty(),
+            _ => true,
+        }
+    }
+
     fn wide(self) -> bool {
         self == Self::GraphicsPreset
     }
@@ -476,6 +509,8 @@ impl OptionEntry for VideoOption {
             Self::ImprovedFog => Some("options.improvedFog.tooltip"),
             Self::ImprovedTransparency => Some("melon.options.improvedTransparency.tooltip"),
             Self::Oit => Some("melon.options.oit.tooltip"),
+            Self::AntiAliasing => Some(config.anti_aliasing.tooltip_key()),
+            Self::AntiAliasingLevel => Some("melon.options.antiAliasingLevel.tooltip"),
             Self::GraphicsApi => Some("melon.options.graphicsApi.tooltip"),
             Self::InactivityFpsLimit => Some(match config.inactivity_fps_limit {
                 InactivityFpsLimit::Minimized => "options.inactivityFpsLimit.minimized.tooltip",
@@ -484,6 +519,17 @@ impl OptionEntry for VideoOption {
             _ => None,
         }
     }
+}
+
+/// The anti-aliasing's level as a multiplier ("4x"), the way vanilla
+/// captions `Options.maxAnisotropyBit`.
+fn anti_aliasing_level_label(lang: &Lang, config: &Config) -> String {
+    let level = config.anti_aliasing_level.count().to_string();
+    value_label(
+        lang,
+        "melon.options.antiAliasingLevel",
+        &lang.format("options.multiplier", &[&level]),
+    )
 }
 
 /// `VideoSettingsScreen`.

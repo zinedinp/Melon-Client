@@ -194,6 +194,9 @@ impl<P: crate::Platform> Renderer<P> {
         let recording = Instant::now();
         // The frame's own targets, at the size `acquire` settled on: the
         // uniforms say which the terrain reads.
+        // Whether the world goes into the anti-aliasing's image, which may
+        // be of another size.
+        self.begin_aa(frame);
         self.prepare_inputs(frame);
         self.prepare_oit(frame);
 
@@ -311,12 +314,18 @@ impl<P: crate::Platform> Renderer<P> {
         let layered = self.swapchain.ui_layer.is_some();
         let (early, late) = split_ui(calls, blur.map(|blur| blur.ui_split), layered);
 
-        let aa = self.aa_draws(frame);
-        self.recording.aa.set(aa);
+        // Post chains copy the scene's image, which a multisampled one
+        // can't be: such a frame is drawn as it is without anti-aliasing.
+        // Its size and the depth buffer everything reads are the window's
+        // either way.
+        if self.aa.multisampled() && !chains.names.is_empty() {
+            self.recording.aa.set(false);
+        }
+        let aa = self.recording.aa.get();
         let target = WorldTarget {
             main: self.aa.scene().filter(|_| aa).map_or(main, |s| s.texture),
             index,
-            depth: self.swapchain.depth,
+            depth: self.scene_pass_depth(),
         };
         let mut scene_pass = self.record_world(
             rec,
@@ -326,7 +335,7 @@ impl<P: crate::Platform> Renderer<P> {
             &mut waits.record_scene,
         );
         if aa {
-            scene_pass = self.record_aa(scene_pass, main, index);
+            scene_pass = self.record_aa(scene_pass, (main, index), frame);
         }
         self.gpu_timer.counted_pass(scene_pass.in_pass(), "ui");
         let started = Instant::now();
@@ -394,11 +403,17 @@ impl<P: crate::Platform> Renderer<P> {
         {
             globals.with_gains(&self.light_gains, &world.lightmap);
         }
+        let drawn = self.world_extent();
+        let (width, height) = (
+            drawn.width.max(1).nearest_as::<f32>(),
+            drawn.height.max(1).nearest_as::<f32>(),
+        );
         globals.screen = [
-            self.swapchain.extent.width.max(1).nearest_as::<f32>(),
-            self.swapchain.extent.height.max(1).nearest_as::<f32>(),
+            width,
+            height,
             crate::pass::inputs::shader_bits(self.inputs.terrain_reads()),
-            0.0,
+            // Lines keep their width in pixels as shown.
+            width / self.swapchain.extent.width.max(1).nearest_as::<f32>() - 1.0,
         ];
         self.memory.globals.write(gpu_frame, &globals);
         self.gui_uniforms

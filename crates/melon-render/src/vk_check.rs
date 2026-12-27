@@ -442,6 +442,7 @@ fn the_menu_blur_spreads_evenly_and_keeps_the_brightness() {
     let formats = pipeline::Formats {
         color: format,
         depth: None,
+        samples: 1,
     };
     let shaders = (
         spirv::code(&layer, Shader::BlurVert),

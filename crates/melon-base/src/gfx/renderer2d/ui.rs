@@ -65,6 +65,7 @@ impl<B: UiShaders> Ui2d<B> {
         let formats = Formats {
             color: format,
             depth: None,
+            samples: 1,
         };
         let pipelines = UiPipelines::new(&device, formats)?;
         let sampler = device.create_sampler(&SamplerDesc {

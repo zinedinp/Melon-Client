@@ -64,6 +64,13 @@ pub trait OptionEntry: Copy + 'static {
         self.enabled()
     }
 
+    /// Whether the options as they stand leave it anything to do, asked
+    /// again whenever they change: vanilla's anisotropy level is inactive
+    /// unless the texture filtering is anisotropic.
+    fn available(self, _config: &Config) -> bool {
+        true
+    }
+
     /// Opens a sub-screen instead of changing a setting (Mouse Settings).
     fn open(self, _ctx: &ScreenContext) -> Option<ScreenAction> {
         None
@@ -148,6 +155,9 @@ pub(crate) struct OptionsList<O: OptionEntry> {
     header_y: Vec<Option<f32>>,
     /// Every option's widget, in section order.
     options: Vec<(O, Control)>,
+    /// Per option, whether the screen's context lets it be used at all
+    /// ([`OptionEntry::enabled_in`]), kept for when the options change.
+    usable: Vec<bool>,
     /// The visible band: top, bottom, screen width.
     top: f32,
     bottom: f32,
@@ -170,14 +180,16 @@ impl<O: OptionEntry> OptionsList<O> {
                     Control::Slider(Slider::new(steps, step, width, BUTTON_H))
                 } else {
                     let mut button = Button::sized("", width, BUTTON_H);
-                    button.enabled = option.enabled();
+                    button.enabled = option.enabled() && option.available(config);
                     Control::Button(button)
                 };
                 (option, control)
             })
-            .collect();
+            .collect::<Vec<_>>();
+        let usable = options.iter().map(|(option, _)| option.enabled()).collect();
         Self {
             sections,
+            usable,
             header_y: vec![None; sections.len()],
             options,
             top: 0.0,
@@ -313,18 +325,25 @@ impl<O: OptionEntry> OptionsList<O> {
 
     /// Greys out what `ctx` says can't be used.
     fn refresh_enabled(&mut self, ctx: &ScreenContext) {
-        for (option, control) in &mut self.options {
+        for ((option, control), usable) in self.options.iter_mut().zip(&mut self.usable) {
+            *usable = option.enabled_in(ctx);
             if let Control::Button(button) = control {
-                button.enabled = option.enabled_in(ctx);
+                button.enabled = *usable && option.available(ctx.config);
             }
         }
     }
 
-    /// The options changed: sliders follow.
+    /// The options changed: sliders follow, and buttons grey out or come
+    /// back as the new options leave them something to do.
     pub(crate) fn refresh_config(&mut self, config: &Config) {
-        for (option, control) in &mut self.options {
-            if let (Control::Slider(s), Some((_, step))) = (control, option.slider(config)) {
-                s.set_step(step);
+        for ((option, control), &usable) in self.options.iter_mut().zip(&self.usable) {
+            match control {
+                Control::Slider(s) => {
+                    if let Some((_, step)) = option.slider(config) {
+                        s.set_step(step);
+                    }
+                }
+                Control::Button(button) => button.enabled = usable && option.available(config),
             }
         }
     }

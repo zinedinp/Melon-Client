@@ -133,6 +133,7 @@ impl<B: Backend> Blur<B> {
         let color = Formats {
             color: format,
             depth: None,
+            samples: 1,
         };
         let between = pipeline::blur::create::<B>(device, color, shaders)?;
         let vertical = pipeline::blur::create::<B>(device, frame, shaders)?;

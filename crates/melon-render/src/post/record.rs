@@ -49,7 +49,7 @@ impl<P: crate::Platform> Renderer<P> {
             melon_base::warn!("Outline blit: {e:#}");
         }
         // Occlusion culling and Improved Transparency read the depth buffer too.
-        let wanted = self.post.is_active() || self.cull.occlusion.is_some() || self.oit.wants_depth;
+        let wanted = self.samples_depth();
         let result = if wanted == self.swapchain.flags.on(SwapchainFlag::DepthSampled) {
             self.resize_post()
         } else {
@@ -66,10 +66,8 @@ impl<P: crate::Platform> Renderer<P> {
 
     /// Makes what the chains size with the screen, again.
     pub(crate) fn resize_post(&mut self) -> anyhow::Result<()> {
-        let depth = self
-            .swapchain
-            .depth
-            .filter(|_| self.swapchain.flags.on(SwapchainFlag::DepthSampled));
+        let (extent, depth) = self.scene_sized();
+        let depth = depth.filter(|_| self.swapchain.flags.on(SwapchainFlag::DepthSampled));
         // The chains run on what the world is drawn into.
         let own;
         let mains = match self.aa.scene() {
@@ -79,7 +77,7 @@ impl<P: crate::Platform> Renderer<P> {
             }
             None => &self.swapchain.mains,
         };
-        self.post.resize(self.swapchain.extent, mains, depth)
+        self.post.resize(extent, mains, depth)
     }
 
     /// The chains this frame runs, in order: the outline's when an outlined entity is drawn

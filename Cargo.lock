@@ -34,6 +34,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
+name = "adler32furious"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5a7de6b57eacbfc41e2b56113b8ddc1e884ec7f65c10f8613d90923444f195bc"
+
+[[package]]
 name = "aead"
 version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -349,9 +355,9 @@ checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
 name = "automatix"
-version = "0.2.0"
+version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "89ab3118e6b223b93d4eb4648dd258d7fc42defa06f32d4fb8e46b4ac1a7259c"
+checksum = "432a22d5b7603cf3471b357284b81c56bacbe30112b25e9d89d49bcdc7c87908"
 dependencies = [
  "crossbeam-queue",
  "miraculix",
@@ -1693,12 +1699,13 @@ checksum = "5905ec755cc8386d7928353e4d356d2be3e89e81e5ca01fe630a1ca4d08dc175"
 
 [[package]]
 name = "flate2"
-version = "1.1.11"
+version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "626d4928326b646e70f65ed36fc7cf9f206bdb68a0019ee7c6b4709da4e084c4"
+checksum = "975a0ab832310b6b56696e262b2e54af2f39ef6bdf51a5b82a2f559d5e3986c7"
 dependencies = [
  "crc32fast",
  "miniz_oxide 0.9.1",
+ "sirocco",
  "zlib-rs",
 ]
 
@@ -2740,9 +2747,9 @@ checksum = "dae608c151f68243f2b000364e1f7b186d9c29845f7d2d85bd31b9ad77ad552b"
 
 [[package]]
 name = "majestix-aa"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "66ffe61748c7549000bb30417937ea591be4a0f5419c981e488440f5deefd1a8"
+checksum = "f16f2501c73627c322680f7944fbb35845303a5de35177da1c777af006a605c7"
 dependencies = [
  "majestix-core",
  "majestix-dx11",
@@ -2755,9 +2762,9 @@ dependencies = [
 
 [[package]]
 name = "majestix-core"
-version = "0.6.1"
+version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "92787a834de2c3eb584bfaa16b2faa674691f52615d4fc6e4440c4244c68f537"
+checksum = "488c16afd4bde5d5474dd2fb1a48b6aa4c52c438ba04bde940fc807ecbd28b89"
 dependencies = [
  "miraculix",
  "numerobis",
@@ -2765,11 +2772,12 @@ dependencies = [
 
 [[package]]
 name = "majestix-display"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3c32cab55d8cfcc4d2047080f44edfb54929045d8d646ccb07f85b2e0292ebc1"
+checksum = "33a530abfb3613cb093de8918f8b3729c6c882298ae87f5f6d08681ded8ba935"
 dependencies = [
  "keinbonus",
+ "miraculix",
  "numerobis",
  "wayland-client",
  "wayland-protocols",
@@ -2779,9 +2787,9 @@ dependencies = [
 
 [[package]]
 name = "majestix-dx11"
-version = "0.1.2"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "08d02781c3379af0ba376659a4dd1e07b228e5608300baff8674b448683f61fc"
+checksum = "b7ffaecb1e159ae45b22395e2e3deb0d00d636b6f6966928400f6d2eb65b47e9"
 dependencies = [
  "majestix-core",
  "majestix-dxgi",
@@ -2793,9 +2801,9 @@ dependencies = [
 
 [[package]]
 name = "majestix-dx12"
-version = "0.1.1"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c237fd188bd6b1689b6a9a96b63113735312381028f5ee9640c10e094e388b71"
+checksum = "373eb633c0d26b232053f04693e0f9119b74eaaefa41a8587efe81e02a4c7176"
 dependencies = [
  "majestix-core",
  "majestix-dxgi",
@@ -2817,9 +2825,9 @@ dependencies = [
 
 [[package]]
 name = "majestix-gl"
-version = "0.6.1"
+version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cce5f977214005ffbd342ebdaf1da75fa11d070e4ef18d089d80fad53e62cd6c"
+checksum = "bdbb6674ee99e0352aef8bf28abc513e10ed2f49d70502261277c8e586b28dae"
 dependencies = [
  "glow",
  "majestix-core",
@@ -2829,9 +2837,9 @@ dependencies = [
 
 [[package]]
 name = "majestix-hlsl"
-version = "0.1.1"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f690a0843ab76ef58db4a84828a1d4410b88965ffa1e4c963035ee7eafb91839"
+checksum = "1c32b4f5507bc26dff604f705178188c9a7c0e98f43a1a617c0cecd902ca63df"
 dependencies = [
  "majestix-core",
  "windows 0.101.0",
@@ -2839,9 +2847,9 @@ dependencies = [
 
 [[package]]
 name = "majestix-shader-build"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8e70d9621407dd8a75ebe2096db1224a48195090b8dcd50282940a2471c6e69b"
+checksum = "961e0601efdc2218cc78fb3aa2738b5cb6b974d4995971294c0a6bc21cbc91ee"
 dependencies = [
  "majestix-core",
  "majestix-hlsl",
@@ -2849,9 +2857,9 @@ dependencies = [
 
 [[package]]
 name = "majestix-vk"
-version = "0.12.0"
+version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2eecad78025db9571f1f9b36e1a27ef5cc4e25a10e49b70d010c9c8e68500dc5"
+checksum = "3d7d9fa19d82ba339565826c892554f19c9acaaf7726ead310b088caa593a859"
 dependencies = [
  "ash",
  "ash-window",
@@ -2906,7 +2914,7 @@ checksum = "7ebb8d8732c6a6df3d8f032a82911cfc747e00efb95cc46e8d0acd5b5b88570c"
 
 [[package]]
 name = "melon"
-version = "0.16.2+mc26.4.1"
+version = "0.17.0+mc26.4.1"
 dependencies = [
  "anyhow",
  "automatix",
@@ -2953,7 +2961,7 @@ dependencies = [
 
 [[package]]
 name = "melon-assets"
-version = "0.16.2+mc26.4.1"
+version = "0.17.0+mc26.4.1"
 dependencies = [
  "anyhow",
  "flate2",
@@ -2976,7 +2984,7 @@ dependencies = [
 
 [[package]]
 name = "melon-audio"
-version = "0.16.2+mc26.4.1"
+version = "0.17.0+mc26.4.1"
 dependencies = [
  "crossbeam-channel",
  "melon-assets",
@@ -3033,7 +3041,7 @@ dependencies = [
 
 [[package]]
 name = "melon-core"
-version = "0.16.2+mc26.4.1"
+version = "0.17.0+mc26.4.1"
 dependencies = [
  "glam",
  "melon-base",
@@ -3045,7 +3053,7 @@ dependencies = [
 
 [[package]]
 name = "melon-gui"
-version = "0.16.2+mc26.4.1"
+version = "0.17.0+mc26.4.1"
 dependencies = [
  "anyhow",
  "flate2",
@@ -3078,7 +3086,7 @@ dependencies = [
 
 [[package]]
 name = "melon-input"
-version = "0.16.2+mc26.4.1"
+version = "0.17.0+mc26.4.1"
 dependencies = [
  "automatix",
  "melon-assets",
@@ -3089,7 +3097,7 @@ dependencies = [
 
 [[package]]
 name = "melon-mods"
-version = "0.16.2+mc26.4.1"
+version = "0.17.0+mc26.4.1"
 dependencies = [
  "anyhow",
  "crossbeam-channel",
@@ -3117,7 +3125,7 @@ dependencies = [
 
 [[package]]
 name = "melon-net"
-version = "0.16.2+mc26.4.1"
+version = "0.17.0+mc26.4.1"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -3154,7 +3162,7 @@ dependencies = [
 
 [[package]]
 name = "melon-protocol"
-version = "0.16.2+mc26.4.1"
+version = "0.17.0+mc26.4.1"
 dependencies = [
  "anyhow",
  "flate2",
@@ -3172,7 +3180,7 @@ dependencies = [
 
 [[package]]
 name = "melon-render"
-version = "0.16.2+mc26.4.1"
+version = "0.17.0+mc26.4.1"
 dependencies = [
  "anyhow",
  "ash",
@@ -3199,7 +3207,7 @@ dependencies = [
 
 [[package]]
 name = "melon-render-dx11"
-version = "0.16.2+mc26.4.1"
+version = "0.17.0+mc26.4.1"
 dependencies = [
  "anyhow",
  "glam",
@@ -3223,7 +3231,7 @@ dependencies = [
 
 [[package]]
 name = "melon-render-dx12"
-version = "0.16.2+mc26.4.1"
+version = "0.17.0+mc26.4.1"
 dependencies = [
  "anyhow",
  "glam",
@@ -3247,7 +3255,7 @@ dependencies = [
 
 [[package]]
 name = "melon-render-dxgi"
-version = "0.16.2+mc26.4.1"
+version = "0.17.0+mc26.4.1"
 dependencies = [
  "keinbonus",
  "majestix-core",
@@ -3261,7 +3269,7 @@ dependencies = [
 
 [[package]]
 name = "melon-render-opengl"
-version = "0.16.2+mc26.4.1"
+version = "0.17.0+mc26.4.1"
 dependencies = [
  "anyhow",
  "glam",
@@ -3280,7 +3288,7 @@ dependencies = [
 
 [[package]]
 name = "melon-render-vulkan"
-version = "0.16.2+mc26.4.1"
+version = "0.17.0+mc26.4.1"
 dependencies = [
  "anyhow",
  "ash",
@@ -3300,7 +3308,7 @@ dependencies = [
 
 [[package]]
 name = "melon-services"
-version = "0.16.2+mc26.4.1"
+version = "0.17.0+mc26.4.1"
 dependencies = [
  "flate2",
  "melon-base",
@@ -3315,7 +3323,7 @@ dependencies = [
 
 [[package]]
 name = "melon-settings"
-version = "0.16.2+mc26.4.1"
+version = "0.17.0+mc26.4.1"
 dependencies = [
  "melon-assets",
  "melon-audio",
@@ -3331,7 +3339,7 @@ dependencies = [
 
 [[package]]
 name = "melon-shaderpack"
-version = "0.16.2+mc26.4.1"
+version = "0.17.0+mc26.4.1"
 dependencies = [
  "anyhow",
  "melon-assets",
@@ -3348,7 +3356,7 @@ dependencies = [
 
 [[package]]
 name = "melon-world"
-version = "0.16.2+mc26.4.1"
+version = "0.17.0+mc26.4.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -6122,6 +6130,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "54b968a05db2b6e4775083dace666558c5ebb5fce602385006c48dfe8d68454e"
 
 [[package]]
+name = "sirocco"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fe0bb60b4d32f2b470fe03345e9595395ea33f6ae1e41d2b2d83a8d7efe03fab"
+dependencies = [
+ "adler32furious",
+ "crc32fast",
+]
+
+[[package]]
 name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6538,9 +6556,9 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 
 [[package]]
 name = "tokio"
-version = "1.55.0"
+version = "1.55.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ecb21a858e7bdbe77dd1bc4a733743458aa1264d26f127ee7de297c57de2af1e"
+checksum = "a24fcb985fb3225094813ef0a31bf46ac93c9cae3c875f0930cf111b55c347ec"
 dependencies = [
  "bytes",
  "libc",
@@ -6878,9 +6896,9 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
 name = "ureq"
-version = "3.6.0"
+version = "3.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d14ef2a0a9a4a8ae4425f87bf7e33a29dcbb7ccfa382d5becaae62dca7e588a4"
+checksum = "b019e091c7f0b7d69ff216293c10bfaffc2073516b55ee4bb38e897fbed17559"
 dependencies = [
  "base64 0.23.1",
  "cookie_store",
@@ -6897,9 +6915,9 @@ dependencies = [
 
 [[package]]
 name = "ureq-proto"
-version = "0.7.2"
+version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cab9375d563e483ef4fa1268fbd7c0fefc0e39598920872e1e7eff4f05210b57"
+checksum = "c52bf72dd94070b2931265ffa590a5a6db92a6878e1795ce0c5591196edb0704"
 dependencies = [
  "base64 0.23.1",
  "http",

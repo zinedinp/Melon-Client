@@ -30,6 +30,12 @@ pub(crate) struct Recording<B: majestix_core::backend::Backend> {
     /// The world is being drawn into the anti-aliasing's image (`aa`), not
     /// the frame's main one.
     pub aa: Cell<bool>,
+    /// A pass over the anti-aliasing's multisampled image is open: draws
+    /// take the pipelines made for its samples (`Renderer::pipes`).
+    pub multisampled: std::rc::Rc<Cell<bool>>,
+    /// How far this frame's world projection is moved, in pixels of the
+    /// scene; `None` unless temporal anti-aliasing draws.
+    pub jitter: Cell<Option<[f32; 2]>>,
     /// What of vanilla's world this frame draws.
     pub features: Cell<crate::frame::world::WorldFeatures>,
     /// The layer being drawn: a shader pack's pipelines go by it.
@@ -66,6 +72,8 @@ impl<B: majestix_core::backend::Backend> Recording<B> {
             view: Cell::new(None),
             occluding: Cell::new(false),
             aa: Cell::new(false),
+            multisampled: std::rc::Rc::new(Cell::new(false)),
+            jitter: Cell::new(None),
             features: Cell::new(crate::frame::world::vanilla_features()),
             layer: Cell::new(crate::RenderLayer::Terrain),
             base: Cell::new(0),
@@ -91,10 +99,10 @@ impl<B: majestix_core::backend::Backend> Recording<B> {
 }
 
 impl<P: crate::Platform> Renderer<P> {
-    /// The viewport and scissor over the whole swapchain image, which every
-    /// pass over the scene draws with.
+    /// The viewport and scissor over the whole of what is drawn into: the
+    /// world's image while it is drawn, else the swapchain's.
     pub(crate) fn set_full_view(&self, ip: &mut crate::PassOf<'_, '_, P>) {
-        Self::set_view(ip, self.swapchain.extent);
+        Self::set_view(ip, self.world_extent());
     }
 
     /// The viewport and scissor over all of an `extent` target.

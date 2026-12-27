@@ -8,6 +8,8 @@ use majestix_core::backend::{
     Backend, Barrier, Device as _, InPass as _, Recording as RecordingOf,
 };
 use majestix_core::desc::{Access, Load, PassDesc, Store};
+use std::cell::Cell;
+use std::rc::Rc;
 
 /// Where a scene pass is: between passes, with the recording, or in one.
 enum State<'r, 'a: 'r, B: Backend> {
@@ -23,6 +25,9 @@ pub(crate) struct ScenePass<'r, 'a: 'r, B: Backend> {
     /// The open pass's start, for the layouts it leaves.
     open: Option<PassStart>,
     drawn: Drawn<B>,
+    /// Set while a pass over the scene is open: its target is multisampled,
+    /// and draws take the pipelines made for it.
+    multisampled: Option<Rc<Cell<bool>>>,
     /// The swapchain image's index, for the targets.
     pub image_index: usize,
 }
@@ -51,7 +56,7 @@ const COLOR_USES: Access = Access::COLOR_WRITE
     .with(Access::COPY_WRITE)
     .with(Access::SAMPLED_READ);
 /// The same of its depth buffer.
-const DEPTH_USES: Access = Access::DEPTH_WRITE.with(Access::SAMPLED_READ);
+pub(crate) const DEPTH_USES: Access = Access::DEPTH_WRITE.with(Access::SAMPLED_READ);
 
 fn loads(start: PassStart) -> bool {
     matches!(
@@ -227,7 +232,24 @@ impl<'r, 'a: 'r, B: Backend> ScenePass<'r, 'a, B> {
             state: State::Out(rec),
             open: None,
             drawn,
+            multisampled: None,
             image_index,
+        }
+    }
+
+    /// The same passes over a multisampled scene: `open` is set while one
+    /// of them is.
+    pub(crate) fn multisampled(mut self, open: Rc<Cell<bool>>) -> Self {
+        self.multisampled = Some(open);
+        self
+    }
+
+    /// Whether the pass that ended last left the scene's depth to be
+    /// sampled.
+    pub(crate) fn kept(&self) -> bool {
+        match &self.drawn {
+            Drawn::Scene(images) => self.open.is_none() && images.kept,
+            Drawn::Pack { .. } => false,
         }
     }
 
@@ -266,7 +288,12 @@ impl<'r, 'a: 'r, B: Backend> ScenePass<'r, 'a, B> {
         };
         self.drawn.bring_in(rec, loads(start));
         self.state = State::In(match target {
-            Into::Scene(target, clear) => begin::<B>(rec, target, start, *clear),
+            Into::Scene(target, clear) => {
+                if let Some(open) = &self.multisampled {
+                    open.set(true);
+                }
+                begin::<B>(rec, target, start, *clear)
+            }
             Into::Pack(target) => {
                 let (colors, depth) = match &self.drawn {
                     Drawn::Pack { colors, depth } => (colors.len(), depth.is_some()),
@@ -288,6 +315,9 @@ impl<'r, 'a: 'r, B: Backend> ScenePass<'r, 'a, B> {
             unreachable!("a pass is open");
         };
         let rec = in_pass.end();
+        if let Some(open) = &self.multisampled {
+            open.set(false);
+        }
         self.drawn.hand_back(rec, keeps(start));
         self.state = State::Out(rec);
     }

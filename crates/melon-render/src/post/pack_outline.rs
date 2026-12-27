@@ -318,6 +318,7 @@ impl<P: crate::Platform> Renderer<P> {
         let formats = Formats {
             color: self.swapchain.format,
             depth: None,
+            samples: 1,
         };
         let made = PackOutline::<P::B>::create(&self.device, frames, formats, shader);
         match made {

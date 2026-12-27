@@ -42,6 +42,9 @@ pub(crate) struct How<'a> {
     pub(crate) post: Option<&'a Path>,
     /// Anti-aliasing over the world, before the UI.
     pub(crate) aa: melon_render::aa::Method,
+    /// A second translucent quad behind the terrain face, which hides a
+    /// part of it: what tests against the scene's depth leaves that out.
+    pub(crate) behind: bool,
 }
 
 /// The chain's id.
@@ -116,6 +119,13 @@ fn south_face() -> [WorldVertex; 4] {
 fn translucent_face() -> [WorldVertex; 4] {
     [(-0.3, 0.9), (-0.3, 0.2), (0.6, 0.2), (0.6, 0.9)]
         .map(|(x, y)| WorldVertex::rgba([x, y, 1.5], [x.abs(), 1.0 - y], [0.4, 1.0, 0.6, 0.5]))
+}
+
+/// A translucent quad half a block behind [`south_face`], under its right
+/// side and what lies beside it.
+fn face_behind() -> [WorldVertex; 4] {
+    [(0.3, 0.6), (0.3, 0.1), (1.4, 0.1), (1.4, 0.6)]
+        .map(|(x, y)| WorldVertex::rgba([x, y, 0.5], [x.fract(), 1.0 - y], [1.0, 0.5, 0.3, 0.5]))
 }
 
 /// A translucent cloud face a quarter block in front of [`south_face`], to
@@ -211,7 +221,14 @@ pub(crate) fn draw<P: Platform>(window: &Window, how: How<'_>) -> anyhow::Result
     renderer.set_quad_table(&south_face())?;
     let light = [CornerLight::flat(15, 15); 4];
     let quads = renderer.upload_quads(&[TerrainQuad::new(0, [4, 64, 4], light, 0)])?;
-    let glass: MeshId = renderer.upload_mesh(&translucent_face())?;
+    // Back to front.
+    let mut glass_quads = Vec::with_capacity(8);
+    if how.behind {
+        glass_quads.extend(face_behind());
+    }
+    glass_quads.extend(translucent_face());
+    let glass_vertices = u32::try_from(glass_quads.len())?;
+    let glass: MeshId = renderer.upload_mesh(&glass_quads)?;
     let cloud: MeshId = renderer.upload_mesh(&cloud_face())?;
     let eye = glam::DVec3::new(4.5, 64.5, 8.0);
     let mut world = WorldDraw {
@@ -225,7 +242,7 @@ pub(crate) fn draw<P: Platform>(window: &Window, how: How<'_>) -> anyhow::Result
         translucent: vec![ChunkDraw {
             mesh: TerrainMesh::Vertices(glass),
             origin: IVec3::new(4, 64, 4),
-            range: (0..4).into(),
+            range: (0..glass_vertices).into(),
             cull: None,
         }],
         sections: Vec::new(),
@@ -268,8 +285,16 @@ pub(crate) fn draw<P: Platform>(window: &Window, how: How<'_>) -> anyhow::Result
     };
     let ui = quads_in_every_blend(atlas, white);
     let (width, height) = renderer.framebuffer_size();
+    // Temporal anti-aliasing has gathered a round of its jitter by then.
+    let shot_at = match how.aa {
+        melon_render::aa::Method::Taa(_) => 20,
+        melon_render::aa::Method::Off
+        | melon_render::aa::Method::Fxaa(_)
+        | melon_render::aa::Method::Ssaa(_)
+        | melon_render::aa::Method::Msaa(_) => 2,
+    };
     for frame in 0..30 {
-        if frame == 2 {
+        if frame == shot_at {
             renderer.request_capture();
         }
         renderer.render(&Frame {

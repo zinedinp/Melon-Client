@@ -147,6 +147,7 @@ impl<B: Backend> Uploader<'_, B> {
             dimension,
             usage: TextureUsage::COPY_DST | TextureUsage::SAMPLED | self.usage,
             priority: Priority::Normal,
+            samples: 1,
         })?;
         // It goes again when the set fails (the VRAM taken by another program).
         let made = Texture::new(self.device, texture, self.sampler, mip_levels)

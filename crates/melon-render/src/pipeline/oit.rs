@@ -201,6 +201,7 @@ pub(crate) fn create<B: Backend>(
     let bins = Formats {
         color: BINS_FORMAT,
         depth: Some(depth_format),
+        samples: 1,
     };
     let full_screen = |frag, formats, (depth, blend), (mask, targets), push| {
         let (vert, frag) = (code(device, Shader::BlurVert), code(device, frag));
@@ -232,13 +233,10 @@ pub(crate) fn create<B: Backend>(
             Formats {
                 color: stage.format(),
                 depth: Some(depth_format),
+                samples: 1,
             },
         )
     };
-    let premultiplied = added(
-        (Factor::One, Factor::OneMinusSrcAlpha),
-        (Factor::One, Factor::OneMinusSrcAlpha),
-    );
     Ok(OitPipelines {
         staged,
         cull: full_screen(
@@ -248,25 +246,42 @@ pub(crate) fn create<B: Backend>(
             (ColorMask::NONE, TRANSMITTANCE_TARGETS),
             0,
         )?,
-        composite: full_screen(
-            Shader::OitCompositeFrag,
-            scene,
-            (
-                Some(DepthTest {
-                    compare: Compare::Always,
-                    write: true,
-                }),
-                Some(premultiplied),
-            ),
-            (ColorMask::ALL, 1),
-            0,
-        )?,
+        composite: create_composite::<B>(device, scene, code)?,
         clouds: [
             clouds(OitStage::DepthBounds)?,
             clouds(OitStage::Transmittance)?,
             clouds(OitStage::Accumulate)?,
         ],
     })
+}
+
+/// The pipeline that lays the stages' colour over the scene
+/// (`OIT_COMPOSITE`), for `scene`'s targets.
+pub(crate) fn create_composite<B: Backend>(
+    device: &B::Device,
+    scene: Formats,
+    code: Code<B>,
+) -> anyhow::Result<B::Pipeline> {
+    let premultiplied = added(
+        (Factor::One, Factor::OneMinusSrcAlpha),
+        (Factor::One, Factor::OneMinusSrcAlpha),
+    );
+    let (vert, frag) = (
+        code(device, Shader::BlurVert),
+        code(device, Shader::OitCompositeFrag),
+    );
+    PipelineDesc::<B> {
+        depth: Some(DepthTest {
+            compare: Compare::Always,
+            write: true,
+        }),
+        blend: Some(premultiplied),
+        mask: ColorMask::ALL,
+        targets: 1,
+        push: 0,
+        ..PipelineDesc::new(vert, frag, &[&LAYOUT])
+    }
+    .create(device, scene)
 }
 
 /// Whether `device` draws, blends and samples the stages' formats.

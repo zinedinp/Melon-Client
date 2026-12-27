@@ -393,7 +393,8 @@ impl InWorld {
     }
 
     /// `DebugEntrySimplePerformanceImpactors`. Melon has no texture
-    /// filtering option: no `Filtering`.
+    /// filtering option: no `Filtering`. Its anti-aliasing stands there
+    /// the same way, the method and then its level if it has one.
     fn impactor_facts(config: &melon_settings::options::Config) -> Vec<NamedFact> {
         let on_off = |on: bool| if on { "On" } else { "Off" };
         vec![
@@ -412,6 +413,17 @@ impl InWorld {
                 }),
             ),
             ("Biome Blend".to_owned(), Fact::of(config.biome_blend)),
+            ("Anti-aliasing".to_owned(), {
+                let method = Fact::of(config.anti_aliasing.debug_name());
+                if config.anti_aliasing.levels().is_empty() {
+                    method
+                } else {
+                    method
+                        .text(" ")
+                        .value(config.anti_aliasing_level.count())
+                        .text("x")
+                }
+            }),
             // Melon's terrain is drawn with multi-draw-indirect always.
             ("Multi-draw".to_owned(), Fact::of(on_off(true))),
         ]

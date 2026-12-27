@@ -298,7 +298,7 @@ impl<P: crate::Platform> Renderer<P> {
             && self.pipelines.oit.is_some()
             && self.pack_world().is_none()
             && self.frozen().is_none()
-            && self.swapchain.depth.is_some()
+            && self.world_depth().is_some()
             && self.swapchain.flags.on(SwapchainFlag::DepthSampled)
     }
 
@@ -315,7 +315,7 @@ impl<P: crate::Platform> Renderer<P> {
             return;
         }
         self.oit.wants_depth = wants;
-        let sampled = wants || self.post.is_active() || self.cull.occlusion.is_some();
+        let sampled = self.samples_depth();
         if sampled != self.swapchain.flags.on(SwapchainFlag::DepthSampled) {
             self.swapchain
                 .flags
@@ -330,7 +330,7 @@ impl<P: crate::Platform> Renderer<P> {
     /// it doesn't; kept, the stages left out, while there is nothing
     /// translucent to draw.
     pub(crate) fn prepare_oit(&mut self, frame: &crate::Frame<'_>) {
-        let Some(depth) = self.swapchain.depth.filter(|_| self.wants_oit(frame.scene)) else {
+        let Some(depth) = self.world_depth().filter(|_| self.wants_oit(frame.scene)) else {
             if self.oit.set.is_some() {
                 self.oit.release(&self.device);
             }
@@ -338,7 +338,7 @@ impl<P: crate::Platform> Renderer<P> {
             return;
         };
         let sampler = self.memory.textures.nearest_sampler;
-        let at = (self.swapchain.extent, depth);
+        let at = (self.world_extent(), depth);
         match self.oit.prepare(&self.device, at, sampler) {
             Ok(()) => self.oit.active = frame.scene.is_some_and(draws_translucent),
             Err(e) => {
@@ -366,8 +366,9 @@ impl<P: crate::Platform> Renderer<P> {
         let (Some(images), Some(set), Some(pipelines), Some(depth)) = (
             &self.oit.images,
             self.oit.set(),
-            &self.pipelines.oit,
-            self.swapchain.depth,
+            // The scene's: its composite draws into the scene.
+            &self.scene_pipes().oit,
+            self.world_depth(),
         ) else {
             return;
         };
@@ -378,6 +379,7 @@ impl<P: crate::Platform> Renderer<P> {
         }
         self.gpu_timer.close_pass_in(pass.in_pass());
         pass.end();
+        self.resolve_scene_depth(pass);
         let rec = pass.recording();
 
         // The scene's depth left sampled by the pass (it keeps it).

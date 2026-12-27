@@ -117,6 +117,15 @@ pub enum AntiAliasing {
     Off,
     /// One pass over the finished image that softens its edges.
     Fxaa,
+    /// Multisampling: the edges of what the world is made of drawn at
+    /// several samples for each pixel shown.
+    Msaa,
+    /// Supersampling: the world drawn at several pixels for each one
+    /// shown, and filtered down.
+    Ssaa,
+    /// Temporal anti-aliasing: the world drawn a part of a pixel aside
+    /// each frame, blended with the frames before.
+    Taa,
 }
 
 impl AntiAliasing {
@@ -126,6 +135,9 @@ impl AntiAliasing {
         match self {
             Self::Off => "off",
             Self::Fxaa => "fxaa",
+            Self::Msaa => "msaa",
+            Self::Ssaa => "ssaa",
+            Self::Taa => "taa",
         }
     }
 
@@ -143,6 +155,37 @@ impl AntiAliasing {
         match self {
             Self::Off => "melon.options.antiAliasing.off",
             Self::Fxaa => "melon.options.antiAliasing.fxaa",
+            Self::Msaa => "melon.options.antiAliasing.msaa",
+            Self::Ssaa => "melon.options.antiAliasing.ssaa",
+            Self::Taa => "melon.options.antiAliasing.taa",
+        }
+    }
+
+    /// The [`AntiAliasingLevel`]s it has, from least to most; none for a
+    /// method without levels.
+    #[must_use]
+    pub fn levels(self) -> &'static [AntiAliasingLevel] {
+        use AntiAliasingLevel::{X2, X4, X8, X16};
+        match self {
+            Self::Off => &[],
+            // How far an edge is followed; how much is kept of the frames
+            // before; the samples per pixel along edges, as far as the
+            // device goes (the renderer falls to the next lower it takes).
+            Self::Fxaa | Self::Taa | Self::Msaa => &[X2, X4, X8],
+            // Pixels drawn per pixel shown.
+            Self::Ssaa => &[X2, X4, X8, X16],
+        }
+    }
+
+    /// What F3 calls it.
+    #[must_use]
+    pub fn debug_name(self) -> &'static str {
+        match self {
+            Self::Off => "Off",
+            Self::Fxaa => "FXAA",
+            Self::Msaa => "MSAA",
+            Self::Ssaa => "SSAA",
+            Self::Taa => "TAA",
         }
     }
 
@@ -151,32 +194,50 @@ impl AntiAliasing {
         match self {
             Self::Off => "melon.options.antiAliasing.off.tooltip",
             Self::Fxaa => "melon.options.antiAliasing.fxaa.tooltip",
+            Self::Msaa => "melon.options.antiAliasing.msaa.tooltip",
+            Self::Ssaa => "melon.options.antiAliasing.ssaa.tooltip",
+            Self::Taa => "melon.options.antiAliasing.taa.tooltip",
         }
     }
 }
 
 impl Cycle for AntiAliasing {
-    const ALL: &'static [Self] = &[Self::Off, Self::Fxaa];
+    const ALL: &'static [Self] = &[Self::Off, Self::Fxaa, Self::Msaa, Self::Ssaa, Self::Taa];
 }
 
-/// How much work [`AntiAliasing`] puts in, for the methods that have no
-/// sample count (Melon's own option).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum AntiAliasingQuality {
-    Low,
+/// [`AntiAliasing`]'s level, shown as a multiplier the way vanilla shows
+/// its anisotropic filtering ("4x"): the samples per pixel where the method
+/// takes samples, and otherwise how much work it puts in (Melon's own
+/// option).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum AntiAliasingLevel {
+    X2,
     #[default]
-    Medium,
-    High,
+    X4,
+    X8,
+    X16,
 }
 
-impl AntiAliasingQuality {
+impl AntiAliasingLevel {
+    /// The multiplier: 2, 4, 8 or 16.
+    #[must_use]
+    pub fn count(self) -> u8 {
+        match self {
+            Self::X2 => 2,
+            Self::X4 => 4,
+            Self::X8 => 8,
+            Self::X16 => 16,
+        }
+    }
+
     /// The `options.txt` value.
     #[must_use]
     pub fn id(self) -> &'static str {
         match self {
-            Self::Low => "low",
-            Self::Medium => "medium",
-            Self::High => "high",
+            Self::X2 => "2",
+            Self::X4 => "4",
+            Self::X8 => "8",
+            Self::X16 => "16",
         }
     }
 
@@ -185,22 +246,37 @@ impl AntiAliasingQuality {
         Self::ALL
             .iter()
             .copied()
-            .find(|quality| quality.id() == id)
+            .find(|level| level.id() == id)
             .unwrap_or_default()
     }
 
+    /// The level after this one among `levels`, round to the first; itself
+    /// when there are none.
     #[must_use]
-    pub fn key(self) -> &'static str {
-        match self {
-            Self::Low => "melon.options.antiAliasingQuality.low",
-            Self::Medium => "melon.options.antiAliasingQuality.medium",
-            Self::High => "melon.options.antiAliasingQuality.high",
-        }
+    pub fn next_of(self, levels: &[Self]) -> Self {
+        levels
+            .iter()
+            .copied()
+            .find(|&level| level > self)
+            .or_else(|| levels.first().copied())
+            .unwrap_or(self)
+    }
+
+    /// This level if `levels` has it, else the highest below it, else the
+    /// lowest there is; itself when there are none.
+    #[must_use]
+    pub fn within(self, levels: &[Self]) -> Self {
+        levels
+            .iter()
+            .copied()
+            .rfind(|&level| level <= self)
+            .or_else(|| levels.first().copied())
+            .unwrap_or(self)
     }
 }
 
-impl Cycle for AntiAliasingQuality {
-    const ALL: &'static [Self] = &[Self::Low, Self::Medium, Self::High];
+impl Cycle for AntiAliasingLevel {
+    const ALL: &'static [Self] = &[Self::X2, Self::X4, Self::X8, Self::X16];
 }
 
 /// The speakers sounds are rendered for (Melon's own option; vanilla

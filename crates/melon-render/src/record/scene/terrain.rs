@@ -248,7 +248,7 @@ impl<P: crate::Platform> Renderer<P> {
         let pass = self.pack_pipeline(
             Mode::TranslucentTerrain,
             DrawKind::Compact,
-            self.pipelines.translucent_compact,
+            self.pipes().translucent_compact,
         );
         let (Some(indirect), Some(pass), Some(compact)) =
             (&self.cull.indirect, pass, &self.memory.compact)
@@ -298,7 +298,7 @@ impl<P: crate::Platform> Renderer<P> {
         let pass = self.pack_pipeline(
             Mode::TranslucentTerrain,
             DrawKind::BlocksMulti,
-            self.pipelines.translucent_terrain_indirect,
+            self.pipes().translucent_terrain_indirect,
         );
         let (Some(indirect), Some(pass)) = (&self.cull.indirect, pass) else {
             return false;
@@ -347,6 +347,7 @@ impl<P: crate::Platform> Renderer<P> {
     fn cull_terrain(&self, view_proj: Mat4, pass: &mut ScenePass<'_, '_, P::B>) {
         self.gpu_timer.close_pass_in(pass.in_pass());
         pass.end();
+        self.resolve_scene_depth(pass);
         if let (Some(occlusion), Some(indirect)) = (&self.cull.occlusion, &self.cull.indirect) {
             let draws = (indirect.gathered(), indirect.run_count());
             self.gpu_timer.pass(pass.recording(), "occlusion");

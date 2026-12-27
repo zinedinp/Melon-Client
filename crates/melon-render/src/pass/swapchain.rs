@@ -29,6 +29,21 @@ const STARTS: [PassStart; 6] = [
     PassStart::Over,
 ];
 
+/// The samples a texel textures of `format` take for `usage` on `device`,
+/// beyond one.
+fn sample_set<B: Backend>(
+    device: &B::Device,
+    format: majestix_core::desc::Format,
+    usage: TextureUsage,
+) -> majestix_aa::SampleSet {
+    use majestix_aa::Samples;
+    let counts = device.sample_counts(format, usage);
+    [Samples::X2, Samples::X4, Samples::X8, Samples::X16]
+        .into_iter()
+        .filter(|samples| counts & samples.count() != 0)
+        .fold(majestix_aa::SampleSet::NONE, majestix_aa::SampleSet::with)
+}
+
 /// `color` and `depth` as a target, ready for `starts`.
 fn scene_target<B: Backend>(
     device: &B::Device,
@@ -103,29 +118,107 @@ impl<P: crate::Platform> Renderer<P> {
             let ui = scene_target::<P::B>(device, layers.ui, depth, &[PassStart::Clear])?;
             self.swapchain.ui_layer = Some((layers.ui, ui));
         }
+        self.rebuild_aa(extent, depth);
+        self.resize_post()?;
+        let (scene_extent, scene_depth) = self.scene_sized();
+        if let (Some(occlusion), Some(scene_depth)) = (&mut self.cull.occlusion, scene_depth) {
+            occlusion.resize(scene_depth, scene_extent)?;
+        }
+        if let Some(pack) = &mut self.pack {
+            pack.resize(self.swapchain.extent)?;
+        }
+        Ok(())
+    }
+
+    /// The anti-aliasing's scene for a window of `extent`, whose depth
+    /// buffer is `depth`: its image, its depth buffers and its technique.
+    /// What can't be made is logged, and the frame is drawn as it is
+    /// without anti-aliasing.
+    fn rebuild_aa(&mut self, extent: Extent, depth: crate::TexOf<P>) {
+        let device = &*self.device;
         // Full HDR's scene is linear light, the window's own is coded.
         let encoding = if self.output.surface_info().hdr_scene {
             majestix_aa::Encoding::Linear
         } else {
             majestix_aa::Encoding::Coded
         };
-        let made = self
-            .aa
-            .rebuild(device, (self.swapchain.format, encoding), extent, |image| {
-                scene_target::<P::B>(device, image, depth, &STARTS)
+        let coded = crate::aa::Coded {
+            color: self.swapchain.format,
+            depth: self.swapchain.depth_format,
+            encoding,
+        };
+        let caps = majestix_aa::Caps {
+            max_texture_side: self.max_texture_side,
+            color_samples: sample_set::<P::B>(
+                device,
+                coded.color,
+                TextureUsage::COLOR_TARGET | TextureUsage::SAMPLED,
+            ),
+            depth_samples: sample_set::<P::B>(
+                device,
+                coded.depth,
+                TextureUsage::DEPTH_TARGET | TextureUsage::SAMPLED,
+            ),
+        };
+        let wanted = self.aa.wanted();
+        let mut plan = majestix_aa::Plan::new(wanted, caps, extent);
+        if plan.method != wanted {
+            melon_base::warn!(
+                "renderer: anti-aliasing {wanted:?} is more than this device takes at {}x{}, using {:?}",
+                extent.width,
+                extent.height,
+                plan.method
+            );
+        }
+        // A multisampled scene is drawn by pipelines of its samples.
+        if plan.samples > 1
+            && let Err(e) = self.ensure_multisampled(plan.samples)
+        {
+            melon_base::warn!("renderer: anti-aliasing {:?}: {e:#}", plan.method);
+            plan = majestix_aa::Plan::off(extent);
+        }
+        let device = &*self.device;
+        if plan.needs.contains(majestix_aa::Needs::SCENE) || plan.samples > 1 {
+            // A scene of another size has a depth buffer of its own.
+            let own = plan.render != extent;
+            let made = if own {
+                self.create_depth(plan.render)
+            } else {
+                Ok(depth)
+            }
+            .and_then(|scene_depth| {
+                // A multisampled one draws with a depth buffer of its
+                // samples, beside the one everything else reads.
+                let many = if plan.samples > 1 {
+                    let sized = (coded.depth, plan.render);
+                    let many = crate::aa::Many::new(device, sized, scene_depth, plan.samples);
+                    match many {
+                        Ok(many) => Some(many),
+                        Err(e) => {
+                            if own {
+                                device.retire_texture(scene_depth);
+                            }
+                            return Err(e);
+                        }
+                    }
+                } else {
+                    None
+                };
+                let drawn_with = many.as_ref().map_or(scene_depth, |many| many.depth);
+                let depth = crate::aa::SceneDepth {
+                    texture: scene_depth,
+                    own,
+                    many,
+                };
+                self.aa.rebuild(device, coded, (&plan, depth), |image| {
+                    scene_target::<P::B>(device, image, drawn_with, &STARTS)
+                })
             });
-        // Without it the frame is drawn as it is without anti-aliasing.
-        if let Err(e) = made {
-            melon_base::warn!("renderer: anti-aliasing {:?}: {e:#}", self.aa.wanted());
+            // Without it the frame is drawn as it is without anti-aliasing.
+            if let Err(e) = made {
+                melon_base::warn!("renderer: anti-aliasing {:?}: {e:#}", plan.method);
+            }
         }
-        self.resize_post()?;
-        if let Some(occlusion) = &mut self.cull.occlusion {
-            occlusion.resize(depth, self.swapchain.extent)?;
-        }
-        if let Some(pack) = &mut self.pack {
-            pack.resize(self.swapchain.extent)?;
-        }
-        Ok(())
     }
 
     /// The depth buffer for `extent`: transient unless a post chain or

@@ -61,6 +61,7 @@ impl<P: Platform> Renderer<P> {
         let formats = Formats {
             color: scene_format,
             depth: Some(depth_format),
+            samples: 1,
         };
         // The glint is white until a world's resources bind theirs.
         let white = RgbaImage::from_pixel(1, 1, image::Rgba([255, 255, 255, 255]));
@@ -87,6 +88,7 @@ impl<P: Platform> Renderer<P> {
             device_info: info,
             swapchain,
             pipelines: parts.pipelines,
+            multisampled: Vec::new(),
             frames: resources::create_frames(),
             ui_vertices: parts.ui_vertices,
             gui_uniforms: parts.gui_uniforms,
@@ -173,8 +175,10 @@ impl<B: UiShaders> Parts<B> {
         let pictures = crate::pass::picture::Pictures::default();
         let globals = crate::memory::globals::GlobalBuffers::new(layer, ring)?;
         let (gui_uniforms, glint) = crate::GuiUniforms::new(layer, ring, white)?;
+        // The outline's target, one sample a texel whatever the scene's.
         let color = Formats {
             depth: None,
+            samples: 1,
             ..scene
         };
         let cull = create_cull::<B>(

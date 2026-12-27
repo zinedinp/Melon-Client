@@ -512,6 +512,15 @@ impl<P: crate::Platform> Renderer<P> {
 
     /// The world camera's `projection * rotation` for `layer`.
     pub(crate) fn world_view_projection(&self, world: &WorldDraw, layer: RenderLayer) -> Mat4 {
+        self.jittered(self.world_view_projection_still(world, layer))
+    }
+
+    /// [`Self::world_view_projection`] without the frame's jitter.
+    pub(crate) fn world_view_projection_still(
+        &self,
+        world: &WorldDraw,
+        layer: RenderLayer,
+    ) -> Mat4 {
         let fov = world.fov_for(layer);
         let mut rotation = world.view;
         rotation.w_axis = glam::Vec4::W;
@@ -556,7 +565,7 @@ impl<P: crate::Platform> Renderer<P> {
             );
             let view_proj = projection * sky.view;
             let push = view_proj.to_cols_array();
-            ip.bind_pipeline(self.pipelines.sky);
+            ip.bind_pipeline(self.pipes().sky);
             ip.push_bytes(
                 0,
                 pipeline::push_constant_bytes(&push, pipeline::sky::PUSH_CONSTANT_SIZE),
@@ -577,10 +586,11 @@ impl<P: crate::Platform> Renderer<P> {
             return;
         }
         let far = world.map_or(200.0, |w| w.far);
-        let view_proj = world_projection(sky.fov_y_degrees, self.aspect_ratio(), far) * sky.view;
+        let view_proj =
+            self.jittered(world_projection(sky.fov_y_degrees, self.aspect_ratio(), far) * sky.view);
         // At the cleared depth, so the depth test keeps the sky to where
         // the opaque terrain drawn before it left the depth clear.
-        let extent = self.swapchain.extent;
+        let extent = self.world_extent();
         let viewport = |depth: (f32, f32)| Viewport {
             x: 0.0,
             y: 0.0,
@@ -616,7 +626,7 @@ impl<P: crate::Platform> Renderer<P> {
             && !self.pack_drawing()
         {
             let push = pipeline::sky::occluder_push(view_proj, occluder.color, occluder.angles);
-            ip.bind_pipeline(self.pipelines.occluder);
+            ip.bind_pipeline(self.pipes().occluder);
             self.recording.forget_pushes();
             ip.push_bytes(
                 0,
@@ -688,7 +698,7 @@ impl<P: crate::Platform> Renderer<P> {
                 Mode::Opaque,
                 false,
             ));
-        for (translucent, vanilla) in [false, true].into_iter().zip(self.pipelines.particles) {
+        for (translucent, vanilla) in [false, true].into_iter().zip(self.pipes().particles) {
             // A pack's `gbuffers_particles` (and `_translucent`), each in
             // its own pass.
             let mode = if translucent {
@@ -797,7 +807,7 @@ impl<P: crate::Platform> Renderer<P> {
         if draw == crate::record::OitDraw::Off {
             return vanilla;
         }
-        let staged = vanilla.and_then(|v| self.pipelines.oit.as_ref()?.of(v));
+        let staged = vanilla.and_then(|v| self.pipes().oit.as_ref()?.of(v));
         match (draw, staged) {
             (crate::record::OitDraw::Around, None) => vanilla,
             (crate::record::OitDraw::Stage(stage), Some(staged)) => {
@@ -833,28 +843,28 @@ impl<P: crate::Platform> Renderer<P> {
     /// Vanilla's pipeline drawing vertex meshes of category `mode`.
     fn vanilla_world_pipeline(&self, mode: Mode) -> Option<crate::PipeOf<P>> {
         Some(match mode {
-            Mode::Solid => self.pipelines.solid,
-            Mode::Opaque => self.pipelines.world,
-            Mode::Translucent => self.pipelines.translucent,
-            Mode::Lightning => self.pipelines.lightning,
-            Mode::EnergySwirl => self.pipelines.energy_swirl,
-            Mode::Scrolled => self.pipelines.scrolled,
-            Mode::WorldBorder => self.pipelines.world_border,
-            Mode::TranslucentTerrain => self.pipelines.translucent_terrain,
-            Mode::Text => self.pipelines.text,
-            Mode::EntityTranslucent => self.pipelines.entity_translucent,
-            Mode::Clouds => self.pipelines.clouds,
-            Mode::Weather => self.pipelines.weather,
-            Mode::Celestial => self.pipelines.celestial,
-            Mode::SkyDisc => self.pipelines.sky_disc,
-            Mode::SkyGlow => self.pipelines.sky_glow,
-            Mode::Crumbling => self.pipelines.crumbling,
-            Mode::WaterMask => return self.pipelines.water_mask,
-            Mode::Outline => self.pipelines.outline,
-            Mode::Lines => self.pipelines.lines[0],
-            Mode::LinesDepthBias => self.pipelines.lines[1],
-            Mode::LinesTranslucent => self.pipelines.lines[2],
-            Mode::LinesNoDepthWrite => self.pipelines.lines[3],
+            Mode::Solid => self.pipes().solid,
+            Mode::Opaque => self.pipes().world,
+            Mode::Translucent => self.pipes().translucent,
+            Mode::Lightning => self.pipes().lightning,
+            Mode::EnergySwirl => self.pipes().energy_swirl,
+            Mode::Scrolled => self.pipes().scrolled,
+            Mode::WorldBorder => self.pipes().world_border,
+            Mode::TranslucentTerrain => self.pipes().translucent_terrain,
+            Mode::Text => self.pipes().text,
+            Mode::EntityTranslucent => self.pipes().entity_translucent,
+            Mode::Clouds => self.pipes().clouds,
+            Mode::Weather => self.pipes().weather,
+            Mode::Celestial => self.pipes().celestial,
+            Mode::SkyDisc => self.pipes().sky_disc,
+            Mode::SkyGlow => self.pipes().sky_glow,
+            Mode::Crumbling => self.pipes().crumbling,
+            Mode::WaterMask => return self.pipes().water_mask,
+            Mode::Outline => self.pipes().outline,
+            Mode::Lines => self.pipes().lines[0],
+            Mode::LinesDepthBias => self.pipes().lines[1],
+            Mode::LinesTranslucent => self.pipes().lines[2],
+            Mode::LinesNoDepthWrite => self.pipes().lines[3],
             Mode::Glint => return None,
         })
     }
@@ -907,7 +917,7 @@ impl<P: crate::Platform> Renderer<P> {
         ) else {
             return false;
         };
-        self.bind_textured(ip, self.pipelines.glint, &[&item.set, &glint.set]);
+        self.bind_textured(ip, self.pipes().glint, &[&item.set, &glint.set]);
         true
     }
 
@@ -983,8 +993,8 @@ impl<P: crate::Platform> Renderer<P> {
     /// Vanilla's pipeline drawing terrain quads of category `mode`.
     fn vanilla_terrain_pipeline(&self, mode: Mode) -> Option<crate::PipeOf<P>> {
         Some(match mode {
-            Mode::Solid => self.pipelines.terrain[0],
-            Mode::Opaque => self.pipelines.terrain[1],
+            Mode::Solid => self.pipes().terrain[0],
+            Mode::Opaque => self.pipes().terrain[1],
             Mode::Translucent
             | Mode::Lightning
             | Mode::EnergySwirl

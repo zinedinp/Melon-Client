@@ -19,9 +19,6 @@ pub(crate) enum MelonOption {
     Toasts,
     ChatSigning,
     UnlockRenderDistance,
-    /// How the world's edges are smoothed, and how much work that puts in.
-    AntiAliasing,
-    AntiAliasingQuality,
     /// The distance fog on or off.
     Fog,
     /// Where the render distance's fog begins.
@@ -41,8 +38,6 @@ static SECTIONS: [Section<MelonOption>; 5] = [
     Section {
         header: Some("melon.options.video.header"),
         options: &[
-            MelonOption::AntiAliasing,
-            MelonOption::AntiAliasingQuality,
             MelonOption::UnlockRenderDistance,
             MelonOption::Fog,
             MelonOption::FogStart,
@@ -66,10 +61,6 @@ impl OptionEntry for MelonOption {
     fn press(self, _ctx: &ScreenContext) -> ConfigChange {
         Box::new(move |config| match self {
             Self::PresentMode => config.present_mode = config.present_mode.next(),
-            Self::AntiAliasing => config.anti_aliasing = config.anti_aliasing.next(),
-            Self::AntiAliasingQuality => {
-                config.anti_aliasing_quality = config.anti_aliasing_quality.next();
-            }
             Self::SpeakerLayout => config.speaker_layout = config.speaker_layout.next(),
             Self::Toasts => config.toasts = config.toasts.next(),
             Self::ChatSigning => config.toggles.flip(Toggle::ChatSigning),
@@ -127,16 +118,6 @@ impl OptionEntry for MelonOption {
                 "melon.options.presentMode",
                 lang.get(config.present_mode.key()),
             ),
-            Self::AntiAliasing => value_label(
-                lang,
-                "melon.options.antiAliasing",
-                lang.get(config.anti_aliasing.key()),
-            ),
-            Self::AntiAliasingQuality => value_label(
-                lang,
-                "melon.options.antiAliasingQuality",
-                lang.get(config.anti_aliasing_quality.key()),
-            ),
             Self::SpeakerLayout => value_label(
                 lang,
                 "melon.options.speakerLayout",
@@ -163,8 +144,6 @@ impl OptionEntry for MelonOption {
     fn tooltip(self, config: &Config) -> Option<&'static str> {
         match self {
             Self::PresentMode => Some(config.present_mode.tooltip_key()),
-            Self::AntiAliasing => Some(config.anti_aliasing.tooltip_key()),
-            Self::AntiAliasingQuality => Some("melon.options.antiAliasingQuality.tooltip"),
             Self::SpeakerLayout => Some("melon.options.speakerLayout.tooltip"),
             Self::Toasts => Some("melon.options.toasts.tooltip"),
             Self::ChatSigning => Some("melon.options.chatSigning.tooltip"),

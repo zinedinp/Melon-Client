@@ -16,7 +16,7 @@ members = ["crates/*"]
 # The client's crates are versioned with it: `CARGO_PKG_VERSION` is the
 # client's in each (the `+mc` part names the game version servers see).
 [workspace.package]
-version = "0.16.2+mc26.4.1"
+version = "0.17.0+mc26.4.1"
 authors = ["Zinedin Polic"]
 edition = "2024"
 rust-version = "1.100.1"
@@ -35,7 +35,7 @@ chrono = { version = "0.4.45", default-features = false, features = ["std", "clo
 crossbeam-channel = "0.5.17"
 # The login's session server digest (Base32Hex).
 data-encoding = { version = "2.11.1", default-features = false, features = ["alloc"] }
-flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
+flate2 = { version = "1.2.0", default-features = false, features = ["rust_backend"] }
 glam = "0.34.3"
 # The login's key derivation (`SessionKeyExchange`): HKDF and HMAC over SHA-256.
 hkdf = { version = "0.13.0", default-features = false }
@@ -47,28 +47,28 @@ exr = "1.74.3"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 libloading = "0.9.1"
 # The safe Vulkan call layer: devices, frame rings, swapchains, mapped rings.
-majestix-vk = "^0.12.0"
+majestix-vk = "^0.13.0"
 # What the majestix backends share: neutral descriptions, the backend traits.
-majestix-core = "^0.6.1"
+majestix-core = "^0.7.0"
 # The safe OpenGL 3.3+ / GLES 3.0+ call layer.
-majestix-gl = "^0.6.1"
+majestix-gl = "^0.7.0"
 # The safe Direct3D 12 and 11 call layers, the DXGI under both, and SPIR-V to
 # the DXIL and DXBC they take.
-majestix-dx11 = "^0.1.2"
-majestix-dx12 = "^0.1.1"
+majestix-dx11 = "^0.2.0"
+majestix-dx12 = "^0.2.0"
 majestix-dxgi = "^0.1.0"
-majestix-hlsl = "^0.1.1"
+majestix-hlsl = "^0.1.2"
 # For build scripts: the shaders as SPIR-V, and from it the GLSL, DXIL and
 # DXBC the backends take.
-majestix-shader-build = "^0.1.0"
+majestix-shader-build = "^0.1.1"
 # Anti-aliasing over majestix-core's traits; each `melon-render-<api>` turns
 # on its backend's shaders.
-majestix-aa = { version = "^0.1.0", default-features = false, features = ["fxaa"] }
+majestix-aa = { version = "^0.2.0", default-features = false, features = ["fxaa", "ssaa", "msaa", "taa"] }
 # GL contexts on the window (WGL, GLX, EGL, CGL).
 glutin = "0.32.3"
 miraculix = "^0.8.5"
 # Controllers (SDL3, built in), keyboards, mice and touch by device, and who plays with which.
-automatix = { version = "^0.2.0", features = ["controller", "keyboard", "touch", "winit"] }
+automatix = { version = "^0.2.1", features = ["controller", "keyboard", "touch", "winit"] }
 # The GPU's vendor and architecture from its PCI ids, for vendor paths at run time.
 numerobis = { version = "^0.11.0", default-features = false, features = ["vulkan"] }
 open = "5.4.5"
@@ -100,11 +100,11 @@ sha1 = "0.11.0"
 sha2 = { version = "0.11.3", default-features = false }
 shaderc = "0.10.1"
 socket2 = { version = "0.6.5", features = ["all"] }
-tokio = { version = "1.54.1", features = ["rt-multi-thread", "io-util", "macros", "time"] }
+tokio = { version = "1.55.1", features = ["rt-multi-thread", "io-util", "macros", "time"] }
 tokio-util = { version = "0.7.20", features = ["rt", "io-util"] }
 # The signaling WebSocket (`melon-services`), blocking, over our own rustls stream.
 tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
-ureq = { version = "3.6.0", default-features = false, features = ["rustls", "json"] }
+ureq = { version = "3.6.1", default-features = false, features = ["rustls", "json"] }
 uuid = { version = "1.30.0", features = ["v3", "v4", "v5"] }
 # Their root certificates (`util::crypto::tls`), as ureq's.
 webpki-roots = "1.0.12"

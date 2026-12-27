@@ -11,7 +11,7 @@ use melon_assets::i18n::Lang;
 use melon_assets::i18n::languages::Language;
 use melon_net::ClientInfo;
 use melon_settings::options::Toggle;
-use melon_settings::options::{self, AntiAliasing, AntiAliasingQuality, Config, PresentMode};
+use melon_settings::options::{self, AntiAliasing, AntiAliasingLevel, Config, PresentMode};
 use miraculix::cast::Cast;
 
 impl RunningState {
@@ -205,15 +205,30 @@ fn light_gains(groups: &melon_settings::options::LightGroups) -> melon_render::L
     }
 }
 
-/// The renderer's anti-aliasing for `config`'s method and quality.
+/// The work a method without a sample count puts in at `level`.
+fn quality(level: AntiAliasingLevel) -> melon_render::aa::Quality {
+    use melon_render::aa::Quality;
+    match level {
+        AntiAliasingLevel::X2 => Quality::Low,
+        AntiAliasingLevel::X4 => Quality::Medium,
+        AntiAliasingLevel::X8 | AntiAliasingLevel::X16 => Quality::High,
+    }
+}
+
+/// The renderer's anti-aliasing for `config`'s method and level.
 fn antialiasing(config: &Config) -> melon_render::aa::Method {
-    use melon_render::aa::{Method, Quality};
+    use melon_render::aa::{Method, Samples};
+    let samples = match config.anti_aliasing_level {
+        AntiAliasingLevel::X2 => Samples::X2,
+        AntiAliasingLevel::X4 => Samples::X4,
+        AntiAliasingLevel::X8 => Samples::X8,
+        AntiAliasingLevel::X16 => Samples::X16,
+    };
     match config.anti_aliasing {
         AntiAliasing::Off => Method::Off,
-        AntiAliasing::Fxaa => Method::Fxaa(match config.anti_aliasing_quality {
-            AntiAliasingQuality::Low => Quality::Low,
-            AntiAliasingQuality::Medium => Quality::Medium,
-            AntiAliasingQuality::High => Quality::High,
-        }),
+        AntiAliasing::Fxaa => Method::Fxaa(quality(config.anti_aliasing_level)),
+        AntiAliasing::Taa => Method::Taa(quality(config.anti_aliasing_level)),
+        AntiAliasing::Msaa => Method::Msaa(samples),
+        AntiAliasing::Ssaa => Method::Ssaa(samples),
     }
 }

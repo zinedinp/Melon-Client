@@ -450,7 +450,7 @@ impl<P: crate::Platform> Renderer<P> {
         self.inputs.clouds_in_fog = frame
             .scene
             .is_some_and(|s| s.improved_fog == ImprovedFog::SkyAndClouds);
-        let Some(depth) = self.swapchain.depth else {
+        let Some(depth) = self.world_depth() else {
             self.inputs.drawn = Bits::NONE;
             return;
         };
@@ -465,7 +465,7 @@ impl<P: crate::Platform> Renderer<P> {
             return;
         };
         let inputs_frame = Frame {
-            extent: self.swapchain.extent,
+            extent: self.world_extent(),
             color: self.swapchain.format,
             depth: (depth, self.swapchain.depth_format),
             white: (white, self.memory.textures.nearest_sampler),
@@ -523,7 +523,7 @@ impl<P: crate::Platform> Renderer<P> {
         }
         if drawn.on(Input::Sky)
             && let (Some(sky), Some(image), Some(depth)) =
-                (&scene.sky, &self.inputs.sky, self.swapchain.depth)
+                (&scene.sky, &self.inputs.sky, self.world_depth())
         {
             self.gpu_timer.pass(rec, "sky_target");
             rec.barrier(&[
@@ -617,13 +617,13 @@ impl<P: crate::Platform> Renderer<P> {
     /// Improved Fog's sky laid behind the opaque terrain, where the depth
     /// is still clear (vanilla `LevelRenderer.blitSky`).
     pub(crate) fn blit_sky(&self, ip: &mut crate::PassOf<'_, '_, P>) {
-        self.blit_input(ip, self.pipelines.blit_sky, true);
+        self.blit_input(ip, self.pipes().blit_sky, true);
     }
 
     /// The clouds' target laid into the scene at their depth (vanilla
     /// `blitClouds`).
     pub(crate) fn blit_clouds(&self, ip: &mut crate::PassOf<'_, '_, P>) {
-        self.blit_input(ip, self.pipelines.blit_clouds, false);
+        self.blit_input(ip, self.pipes().blit_clouds, false);
     }
 
     /// A full-screen triangle through `pipeline` over the inputs' set;
@@ -640,7 +640,7 @@ impl<P: crate::Platform> Renderer<P> {
         };
         if at_clear {
             let clear = self.depth_clear();
-            let extent = self.swapchain.extent;
+            let extent = self.world_extent();
             Commands::set_viewport(
                 ip,
                 &majestix_core::desc::Viewport {
@@ -661,7 +661,8 @@ impl<P: crate::Platform> Renderer<P> {
 
     /// Whether `pipeline` reads the inputs' set (set 5): vanilla's terrain.
     pub(crate) fn reads_inputs(&self, pipeline: crate::PipeOf<P>) -> bool {
-        let p = &self.pipelines;
+        // Of the pass that is open, as `pipeline` is.
+        let p = self.pipes();
         [p.solid, p.terrain[0], p.terrain[1], p.translucent_terrain].contains(&pipeline)
             || p.translucent_terrain_indirect == Some(pipeline)
             || p.translucent_compact == Some(pipeline)

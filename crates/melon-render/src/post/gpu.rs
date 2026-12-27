@@ -697,6 +697,7 @@ fn build_parts<B: Backend>(
                 Formats {
                     color: format,
                     depth: None,
+                    samples: 1,
                 },
             )?;
         let blocks = pass

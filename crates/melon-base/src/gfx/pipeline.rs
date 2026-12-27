@@ -12,6 +12,9 @@ use miraculix::cast::Cast;
 pub struct Formats {
     pub color: Format,
     pub depth: Option<Format>,
+    /// The samples per texel of the attachments: 1 unless they are
+    /// multisampled.
+    pub samples: u32,
 }
 
 /// An attribute's format and its offset in the vertex or instance.
@@ -159,6 +162,7 @@ impl<'a, B: Backend> PipelineDesc<'a, B> {
                 mask: self.mask,
             }; MAX_TARGETS][..self.targets.clamp(1, MAX_TARGETS)],
             depth_format: formats.depth,
+            samples: formats.samples,
             ..Graphics::new(Shader::new(self.vert), Some(Shader::new(self.frag)))
         })?)
     }

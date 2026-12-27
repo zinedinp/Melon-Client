@@ -15,7 +15,7 @@ mod frame;
 use frame::{How, TOLERANCE, compare, draw, has_terrain, hidden_window};
 use image::RgbaImage;
 use melon_render::Platform;
-use melon_render::aa::{Method, Quality};
+use melon_render::aa::{Method, Quality, Samples};
 use melon_render_opengl::GlPlatform;
 use melon_render_vulkan::VulkanPlatform;
 use winit::application::ApplicationHandler;
@@ -58,6 +58,16 @@ impl ApplicationHandler for Check {
     fn window_event(&mut self, _: &ActiveEventLoop, _: WindowId, _: WindowEvent) {}
 }
 
+/// The pixels temporal anti-aliasing changes at the least once its jitter
+/// has gone round: without the jitter only its sharpening is left, a few
+/// dozen.
+const TAA_EDGES: usize = 1000;
+
+/// The pixels multisampling changes at the most beside order-independent
+/// transparency: the edges, a few hundred, and none of what the terrain
+/// hides of the quad behind it, over a thousand.
+const MSAA_OIT_EDGES: usize = 800;
+
 impl Check {
     fn run(&mut self, event_loop: &ActiveEventLoop) {
         let window = || hidden_window(event_loop);
@@ -68,13 +78,39 @@ impl Check {
                 None
             }
         };
-        if let Some(Frames { plain, oit, fxaa }) = &vulkan {
+        if let Some(Frames {
+            plain,
+            oit,
+            fxaa,
+            ssaa,
+            ssaa_oit,
+            msaa,
+            msaa_oit,
+            oit_behind,
+            taa,
+            taa_oit,
+        }) = &vulkan
+        {
             if !has_terrain(plain) {
                 self.failed
                     .push("Vulkan drew no terrain face at the centre".into());
             }
             self.expect_same("Vulkan's order-independent frame", (oit, plain), true);
             self.expect_smoothed("Vulkan's FXAA frame", fxaa, plain);
+            self.expect_smoothed("Vulkan's SSAA frame", ssaa, plain);
+            self.expect_same(
+                "Vulkan's supersampled order-independent frame",
+                (ssaa_oit, ssaa),
+                true,
+            );
+            self.expect_smoothed("Vulkan's MSAA frame", msaa, plain);
+            self.expect_multisampled_oit("Vulkan", msaa_oit, oit_behind);
+            self.expect_softened("Vulkan's TAA frame", (taa, plain), TAA_EDGES);
+            self.expect_same(
+                "Vulkan's temporal order-independent frame",
+                (taa_oit, taa),
+                true,
+            );
         }
         for (name, gl_floor) in [("GL 4.6", false), ("GL 3.3 alone", true)] {
             melon_base::gfx::switches::set(melon_base::gfx::switches::Switches {
@@ -85,6 +121,13 @@ impl Check {
                 plain: image,
                 oit,
                 fxaa,
+                ssaa,
+                ssaa_oit,
+                msaa,
+                msaa_oit,
+                oit_behind,
+                taa,
+                taa_oit,
             } = match draw_both::<GlPlatform>(&window(), true) {
                 Ok(images) => images,
                 Err(e) => {
@@ -98,6 +141,20 @@ impl Check {
                 true,
             );
             self.expect_smoothed(&format!("{name}'s FXAA frame"), &fxaa, &image);
+            self.expect_smoothed(&format!("{name}'s SSAA frame"), &ssaa, &image);
+            self.expect_same(
+                &format!("{name}'s supersampled order-independent frame"),
+                (&ssaa_oit, &ssaa),
+                true,
+            );
+            self.expect_smoothed(&format!("{name}'s MSAA frame"), &msaa, &image);
+            self.expect_multisampled_oit(name, &msaa_oit, &oit_behind);
+            self.expect_softened(&format!("{name}'s TAA frame"), (&taa, &image), TAA_EDGES);
+            self.expect_same(
+                &format!("{name}'s temporal order-independent frame"),
+                (&taa_oit, &taa),
+                true,
+            );
             if let Some(reference) = &vulkan {
                 self.expect_same(name, (&image, &reference.plain), false);
                 self.expect_same(
@@ -106,6 +163,14 @@ impl Check {
                     false,
                 );
                 self.expect_same(&format!("{name}, FXAA"), (&fxaa, &reference.fxaa), false);
+                self.expect_same(&format!("{name}, SSAA"), (&ssaa, &reference.ssaa), false);
+                self.expect_same(&format!("{name}, MSAA"), (&msaa, &reference.msaa), false);
+                self.expect_same(
+                    &format!("{name}, MSAA order-independent"),
+                    (&msaa_oit, &reference.msaa_oit),
+                    false,
+                );
+                self.expect_same(&format!("{name}, TAA"), (&taa, &reference.taa), false);
             } else {
                 println!("{name}: every pipeline linked, a frame captured");
             }
@@ -124,6 +189,32 @@ impl Check {
     /// still there, some pixels changed, and most of the frame (the flat
     /// areas, the UI drawn after it) did not.
     fn expect_smoothed(&mut self, name: &str, smoothed: &RgbaImage, plain: &RgbaImage) {
+        self.expect_softened(name, (smoothed, plain), 1);
+    }
+
+    /// Multisampling with order-independent transparency, whose stages
+    /// test against the depth taken to one sample a pixel: the frame is
+    /// the one without multisampling but along edges. What the terrain
+    /// hides of the quad behind it stays hidden.
+    fn expect_multisampled_oit(&mut self, name: &str, both: &RgbaImage, staged: &RgbaImage) {
+        let name = format!("{name}'s multisampled order-independent frame");
+        self.expect_smoothed(&name, both, staged);
+        let (changed, _) = compare(staged, both);
+        if changed > MSAA_OIT_EDGES {
+            self.failed.push(format!(
+                "{name}: {changed} pixels changed, more than its edges ({MSAA_OIT_EDGES})"
+            ));
+        }
+    }
+
+    /// [`Self::expect_smoothed`] with at least `edges` pixels changed:
+    /// more than a pass that only sharpens or rounds would leave.
+    fn expect_softened(
+        &mut self,
+        name: &str,
+        (smoothed, plain): (&RgbaImage, &RgbaImage),
+        edges: usize,
+    ) {
         let (changed, max) = compare(plain, smoothed);
         let pixels = plain.pixels().len();
         println!("{name}: {changed} of {pixels} pixels changed, by up to {max}");
@@ -131,8 +222,10 @@ impl Check {
             self.failed
                 .push(format!("{name}: no terrain face at the centre"));
         }
-        if changed == 0 {
-            self.failed.push(format!("{name}: no edge was softened"));
+        if changed < edges {
+            self.failed.push(format!(
+                "{name}: no edge was softened ({changed} pixels changed, not {edges})"
+            ));
         }
         if changed > pixels / 4 {
             self.failed.push(format!(
@@ -167,10 +260,28 @@ struct Frames {
     oit: RgbaImage,
     /// With FXAA over the world.
     fxaa: RgbaImage,
+    /// With the world drawn at four pixels for each one shown.
+    ssaa: RgbaImage,
+    /// The same with order-independent transparency, whose targets are
+    /// then the larger scene's size.
+    ssaa_oit: RgbaImage,
+    /// With the world's edges drawn at four samples a pixel.
+    msaa: RgbaImage,
+    /// The same with order-independent transparency, whose stages read
+    /// the depth taken to one sample a pixel, and a quad behind the
+    /// terrain that tells.
+    msaa_oit: RgbaImage,
+    /// That frame without multisampling.
+    oit_behind: RgbaImage,
+    /// With temporal anti-aliasing, a round of its jitter gathered.
+    taa: RgbaImage,
+    /// The same with order-independent transparency, which reads the
+    /// depth buffer too.
+    taa_oit: RgbaImage,
 }
 
 /// The frame on `P`, then with order-independent transparency, then with
-/// FXAA.
+/// each anti-aliasing.
 fn draw_both<P: Platform>(window: &Window, validation: bool) -> anyhow::Result<Frames> {
     let how = |oit, aa| How {
         validation,
@@ -182,5 +293,24 @@ fn draw_both<P: Platform>(window: &Window, validation: bool) -> anyhow::Result<F
         plain: draw::<P>(window, how(false, Method::Off))?,
         oit: draw::<P>(window, how(true, Method::Off))?,
         fxaa: draw::<P>(window, how(false, Method::Fxaa(Quality::High)))?,
+        ssaa: draw::<P>(window, how(false, Method::Ssaa(Samples::X4)))?,
+        ssaa_oit: draw::<P>(window, how(true, Method::Ssaa(Samples::X4)))?,
+        msaa: draw::<P>(window, how(false, Method::Msaa(Samples::X4)))?,
+        msaa_oit: draw::<P>(
+            window,
+            How {
+                behind: true,
+                ..how(true, Method::Msaa(Samples::X4))
+            },
+        )?,
+        oit_behind: draw::<P>(
+            window,
+            How {
+                behind: true,
+                ..how(true, Method::Off)
+            },
+        )?,
+        taa: draw::<P>(window, how(false, Method::Taa(Quality::Medium)))?,
+        taa_oit: draw::<P>(window, how(true, Method::Taa(Quality::Medium)))?,
     })
 }

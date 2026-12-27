@@ -42,7 +42,9 @@ void main() {
     vec4 clip = pc.view_proj * vec4(eye + (pos - eye) * VIEW_SHRINK, 1.0);
     float width = float(in_width) / 16.0;
     // Half the width in NDC: the NDC's 2 units span the screen's pixels.
-    vec2 half_width = vec2(width) / g.screen.xy;
+    // The width counts pixels as shown, of which a supersampled frame has
+    // fewer than it draws.
+    vec2 half_width = vec2(width) * (1.0 + g.screen.w) / g.screen.xy;
     vec2 offset;
     if (in_point != 0u) {
         offset = CORNERS[corner] * half_width;

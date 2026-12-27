@@ -238,6 +238,9 @@ impl<P: crate::Platform> Renderer<P> {
             self.record_inputs(rec, scene);
         }
         let mut scene_pass = ScenePass::new(rec, target.main, target.depth, index);
+        if self.recording.aa.get() && self.aa.multisampled() {
+            scene_pass = scene_pass.multisampled(self.recording.multisampled.clone());
+        }
         let into = Into::Scene(self.scene_target(index), frame.clear_color);
         if let Some((set, flip)) = over {
             scene_pass.begin(PassStart::Clear, &into);
@@ -253,7 +256,15 @@ impl<P: crate::Platform> Renderer<P> {
             !chains.names.is_empty() && self.swapchain.flags.on(SwapchainFlag::DepthSampled);
         // Culling reads the depth phase 1 leaves, as a post chain does;
         // Improved Transparency's stages test it in passes of their own.
-        let start = if split || occluding || self.oit.active {
+        // Temporal anti-aliasing reads the depth the world leaves, and
+        // draws the hand itself.
+        let hand_after = self.hand_after_aa();
+        let again = if hand_after {
+            PassStart::ResumeKeep
+        } else {
+            PassStart::Resume
+        };
+        let start = if split || occluding || self.oit.active || hand_after {
             PassStart::SceneSplit
         } else {
             PassStart::Clear
@@ -273,7 +284,7 @@ impl<P: crate::Platform> Renderer<P> {
             return scene_pass;
         };
         let main = (target.main, index);
-        let part = if split && chains.outlined {
+        let part = if (split && chains.outlined) || hand_after {
             ScenePart::World
         } else {
             ScenePart::All
@@ -290,21 +301,23 @@ impl<P: crate::Platform> Renderer<P> {
                 if chains.effects {
                     PassStart::ResumeKeep
                 } else {
-                    PassStart::Resume
+                    again
                 },
             );
-            self.record_scene(scene, ScenePart::Hand, &mut scene_pass);
+            if !hand_after {
+                self.record_scene(scene, ScenePart::Hand, &mut scene_pass);
+            }
             self.record_outline_blit(scene_pass.in_pass(), &chains.names);
         }
         if split && chains.effects {
             scene_pass.end();
             self.record_effect_chains(scene_pass.recording(), main, &chains.names);
-            resume(&mut scene_pass, PassStart::Resume);
+            resume(&mut scene_pass, again);
         }
         if world && self.freezing() {
             scene_pass.end();
             self.record_freeze(scene_pass.recording(), target.main);
-            resume(&mut scene_pass, PassStart::Resume);
+            resume(&mut scene_pass, again);
         }
         scene_pass
     }

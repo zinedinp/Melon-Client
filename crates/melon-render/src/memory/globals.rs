@@ -28,7 +28,8 @@ pub(crate) struct Globals {
     pub glint: [f32; 4],
     /// xy: the size of the frame in pixels (vanilla `ScreenSize`); z: which
     /// of the frame's own targets the terrain reads
-    /// (`pass::inputs::shader_bits`).
+    /// (`pass::inputs::shader_bits`); w: the frame's pixels a side for each
+    /// one shown, less one (0 unless the scene is supersampled).
     pub screen: [f32; 4],
     /// Full HDR's light groups on the encoded colour ([`LightGains`]).
     pub light_gain: [f32; 4],

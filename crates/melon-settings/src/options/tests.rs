@@ -63,7 +63,7 @@ fn reads_back_what_it_writes() {
         debug_gui_scale: 2,
         present_mode: PresentMode::Mailbox,
         anti_aliasing: AntiAliasing::Fxaa,
-        anti_aliasing_quality: AntiAliasingQuality::High,
+        anti_aliasing_level: AntiAliasingLevel::X8,
         hdr: sample_hdr(),
         max_fps: 60,
         inactivity_fps_limit: InactivityFpsLimit::Minimized,
@@ -413,15 +413,39 @@ joinedFirstServer:true
 fn anti_aliasing_is_off_until_asked_for_and_ignores_what_it_doesnt_know() {
     let read = |text| {
         let config = Config::parse(text);
-        (config.anti_aliasing, config.anti_aliasing_quality)
+        (config.anti_aliasing, config.anti_aliasing_level)
     };
-    assert_eq!(read(""), (AntiAliasing::Off, AntiAliasingQuality::Medium));
+    assert_eq!(read(""), (AntiAliasing::Off, AntiAliasingLevel::X4));
     assert_eq!(
-        read("antiAliasing:fxaa\nantiAliasingQuality:high"),
-        (AntiAliasing::Fxaa, AntiAliasingQuality::High)
+        read("antiAliasing:fxaa\nantiAliasingLevel:8"),
+        (AntiAliasing::Fxaa, AntiAliasingLevel::X8)
     );
     assert_eq!(
-        read("antiAliasing:bogus\nantiAliasingQuality:bogus"),
-        (AntiAliasing::Off, AntiAliasingQuality::Medium)
+        read("antiAliasing:bogus\nantiAliasingLevel:3"),
+        (AntiAliasing::Off, AntiAliasingLevel::X4)
     );
+}
+
+#[test]
+fn an_anti_aliasing_level_steps_and_clamps_within_its_methods_levels() {
+    use AntiAliasingLevel::{X2, X4, X8, X16};
+    let levels = AntiAliasing::Fxaa.levels();
+    assert_eq!(levels, [X2, X4, X8]);
+    assert_eq!(X2.next_of(levels), X4);
+    assert_eq!(X8.next_of(levels), X2, "round to the first");
+    assert_eq!(X16.next_of(levels), X2);
+    assert_eq!(X16.within(levels), X8, "the highest below");
+    assert_eq!(X4.within(levels), X4);
+    assert_eq!(X2.within(&[X4, X8]), X4, "the lowest there is");
+    assert_eq!(X4.next_of(&[]), X4);
+    assert_eq!(X4.within(&[]), X4);
+    assert!(AntiAliasing::Off.levels().is_empty());
+    assert_eq!(AntiAliasing::Ssaa.levels(), [X2, X4, X8, X16]);
+    assert_eq!(X16.next_of(AntiAliasing::Ssaa.levels()), X2);
+    assert_eq!(AntiAliasing::from_id("ssaa"), AntiAliasing::Ssaa);
+    assert_eq!(AntiAliasing::from_id("taa"), AntiAliasing::Taa);
+    assert_eq!(AntiAliasing::from_id("msaa"), AntiAliasing::Msaa);
+    assert_eq!(AntiAliasing::Msaa.levels(), [X2, X4, X8]);
+    assert_eq!(X16.within(AntiAliasing::Msaa.levels()), X8);
+    assert_eq!(X16.within(AntiAliasing::Taa.levels()), X8);
 }

@@ -32,14 +32,9 @@ pub(super) fn create<B: UiShaders>(
     Ok(pipelines)
 }
 
-/// Improved Transparency's pipelines, for the blended ones of `vanilla`
-/// in the layers it draws.
-fn oit_pipelines<B: UiShaders>(
-    device: &B::Device,
-    scene: Formats,
-    vanilla: &Pipelines<B>,
-    code: Code<B>,
-) -> anyhow::Result<pipeline::oit::OitPipelines<B>> {
+/// The blended pipelines of `vanilla` Improved Transparency's stages draw
+/// instead, in the layers it draws.
+fn blended<B: UiShaders>(vanilla: &Pipelines<B>) -> Vec<(B::Pipeline, Mode, Geometry)> {
     let mut blended = vec![
         (
             vanilla.translucent_terrain,
@@ -60,7 +55,102 @@ fn oit_pipelines<B: UiShaders>(
     if let Some(compact) = vanilla.translucent_compact {
         blended.push((compact, Mode::TranslucentTerrain, Geometry::Compact));
     }
-    pipeline::oit::create::<B>(device, scene, &blended, code)
+    blended
+}
+
+/// Improved Transparency's pipelines, for the blended ones of `vanilla`.
+fn oit_pipelines<B: UiShaders>(
+    device: &B::Device,
+    scene: Formats,
+    vanilla: &Pipelines<B>,
+    code: Code<B>,
+) -> anyhow::Result<pipeline::oit::OitPipelines<B>> {
+    pipeline::oit::create::<B>(device, scene, &blended(vanilla), code)
+}
+
+/// Improved Transparency's pipelines for a multisampled scene's `own`
+/// ones: the stages draw into targets of one sample a texel, so they are
+/// `single`'s, found by `own`'s blended pipelines; only the composite,
+/// which draws into the scene, is made for `scene`.
+fn oit_over<B: UiShaders>(
+    device: &B::Device,
+    scene: Formats,
+    (own, single): (&Pipelines<B>, &pipeline::oit::OitPipelines<B>),
+    code: Code<B>,
+) -> anyhow::Result<pipeline::oit::OitPipelines<B>> {
+    let staged = blended(own)
+        .into_iter()
+        .zip(&single.staged)
+        .map(|((vanilla, ..), staged)| pipeline::oit::Staged {
+            vanilla,
+            stages: staged.stages,
+            reads_inputs: staged.reads_inputs,
+        })
+        .collect();
+    Ok(pipeline::oit::OitPipelines {
+        staged,
+        cull: single.cull,
+        composite: pipeline::oit::create_composite::<B>(device, scene, code)?,
+        clouds: single.clouds,
+    })
+}
+
+impl<P: crate::Platform> crate::Renderer<P> {
+    /// Makes the pipelines of the scene's passes for a scene of `samples`
+    /// a texel, unless they are there. They stay, as the others do.
+    ///
+    /// # Errors
+    ///
+    /// Out of memory, or shaders the driver fails.
+    pub(crate) fn ensure_multisampled(&mut self, samples: u32) -> anyhow::Result<()> {
+        if self.multisampled.iter().any(|(s, _)| *s == samples) {
+            return Ok(());
+        }
+        let scene = Formats {
+            samples,
+            ..self.swapchain.formats()
+        };
+        // The outline's target has one sample a texel.
+        let outline = Formats {
+            depth: None,
+            samples: 1,
+            ..scene
+        };
+        let compact = self.pipelines.translucent_compact.is_some();
+        let mut pipelines =
+            create_vanilla::<P::B>(&self.device, (scene, outline), compact, P::shader)?;
+        if let Some(single) = &self.pipelines.oit {
+            let over = oit_over::<P::B>(&self.device, scene, (&pipelines, single), P::shader)?;
+            pipelines.oit = Some(over);
+        }
+        self.multisampled.push((samples, pipelines));
+        Ok(())
+    }
+
+    /// The pipelines of this frame's scene passes: those of its samples
+    /// while the world goes into a multisampled image.
+    pub(crate) fn scene_pipes(&self) -> &Pipelines<P::B> {
+        let samples = self
+            .aa
+            .scene()
+            .filter(|_| self.recording.aa.get())
+            .and_then(|scene| scene.many.as_ref())
+            .map(|many| many.samples);
+        samples
+            .and_then(|samples| self.multisampled.iter().find(|(s, _)| *s == samples))
+            .map_or(&self.pipelines, |(_, pipelines)| pipelines)
+    }
+
+    /// The pipelines of the pass that is open: the scene's
+    /// ([`Self::scene_pipes`]) in one over its image, else those of one
+    /// sample a texel.
+    pub(crate) fn pipes(&self) -> &Pipelines<P::B> {
+        if self.recording.multisampled.get() {
+            self.scene_pipes()
+        } else {
+            &self.pipelines
+        }
+    }
 }
 
 /// Every pipeline but Improved Transparency's.
@@ -149,6 +239,7 @@ fn water_mask<B: UiShaders>(
     let formats = Formats {
         color: format,
         depth: None,
+        samples: 1,
     };
     pipeline::world::create::<B>(device, formats, (Mode::WaterMask, Geometry::Vertices), code)
         .map(Some)

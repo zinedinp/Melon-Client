@@ -148,6 +148,9 @@ pub struct Renderer<P: Platform> {
 
     swapchain: Swapchain<P::B>,
     pipelines: Pipelines<P::B>,
+    /// The same for a scene of several samples a texel, by their count:
+    /// made when multisampling first asks for it (`setup::pipelines`).
+    multisampled: Vec<(u32, Pipelines<P::B>)>,
     frames: Frames,
     ui_vertices: UiVertices<P::B>,
     /// What the command buffer being recorded has bound and pushed.
@@ -235,6 +238,7 @@ impl<B: Backend> Swapchain<B> {
         pipeline::Formats {
             color: self.format,
             depth: Some(self.depth_format),
+            samples: 1,
         }
     }
 }

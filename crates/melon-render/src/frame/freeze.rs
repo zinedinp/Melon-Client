@@ -38,7 +38,8 @@ impl<P: crate::Platform> Renderer<P> {
         if self.freeze.is_some() {
             return Ok(true);
         }
-        let extent = self.swapchain.extent;
+        // The world's image is what is kept, at its own size.
+        let (extent, _) = self.scene_sized();
         if !self.swapchain.flags.on(SwapchainFlag::CanCopy)
             || extent.width == 0
             || extent.height == 0

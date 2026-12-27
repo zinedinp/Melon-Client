@@ -561,6 +561,7 @@ pub(crate) fn create_stage<B: Backend>(
     let formats = Formats {
         color: stage.format(),
         depth: Some(depth_format),
+        samples: 1,
     };
     build::<B>(device, formats, (mode, geometry), code, Some(stage))
 }

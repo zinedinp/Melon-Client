@@ -193,9 +193,9 @@ pub struct Config {
     pub debug_gui_scale: i32,
     /// How frames are presented; anything but `Auto` overrides `vsync`.
     pub present_mode: PresentMode,
-    /// How the world's edges are smoothed, and how much work that puts in.
+    /// How the world's edges are smoothed, and at which of its levels.
     pub anti_aliasing: AntiAliasing,
-    pub anti_aliasing_quality: AntiAliasingQuality,
+    pub anti_aliasing_level: AntiAliasingLevel,
     /// The HDR output (Melon's own).
     pub hdr: HdrSettings,
     /// `Options.framerateLimit`; [`MAX_FPS_RANGE`]'s top is unlimited.
@@ -308,7 +308,7 @@ impl Default for Config {
             debug_gui_scale: 0,
             present_mode: PresentMode::Auto,
             anti_aliasing: AntiAliasing::Off,
-            anti_aliasing_quality: AntiAliasingQuality::Medium,
+            anti_aliasing_level: AntiAliasingLevel::X4,
             hdr: HdrSettings::default(),
             max_fps: MAX_FPS_DEFAULT,
             inactivity_fps_limit: InactivityFpsLimit::Afk,

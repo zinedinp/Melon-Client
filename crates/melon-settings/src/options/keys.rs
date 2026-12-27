@@ -3,7 +3,7 @@
 use miraculix::cast::Cast;
 
 use super::{
-    AntiAliasing, AntiAliasingQuality, Arm, AttackIndicator, BIOME_BLEND_RANGE, CLOUD_RANGE_RANGE,
+    AntiAliasing, AntiAliasingLevel, Arm, AttackIndicator, BIOME_BLEND_RANGE, CLOUD_RANGE_RANGE,
     ChatVisibility, ChunkBuilder, CloudStatus, Config, ENTITY_DISTANCE_RANGE, Expansion,
     FOG_START_RANGE, FOV_RANGE, FromStr, GAIN_RANGE, Gamut, GraphicsPreset, HdrMode, HdrOutput,
     InactivityFpsLimit, Language, MAX_FPS_RANGE, MENU_BLUR_RANGE, MusicFrequency, MusicToast,
@@ -392,9 +392,9 @@ pub(super) const KEYS: &[OptionKey] = &[
         write: |c| c.anti_aliasing.id().to_owned(),
     },
     OptionKey {
-        name: "antiAliasingQuality",
-        read: |c, v| c.anti_aliasing_quality = AntiAliasingQuality::from_id(v.trim_matches('"')),
-        write: |c| c.anti_aliasing_quality.id().to_owned(),
+        name: "antiAliasingLevel",
+        read: |c, v| c.anti_aliasing_level = AntiAliasingLevel::from_id(v.trim_matches('"')),
+        write: |c| c.anti_aliasing_level.id().to_owned(),
     },
     OptionKey {
         name: "maxFps",
