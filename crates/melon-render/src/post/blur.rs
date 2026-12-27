@@ -1,7 +1,9 @@
-//! The menu background blur (`Screen.extractBlurredBackground`). The
-//! frame is copied (or shrunk) into a texture of its own and blurred along
-//! x into a second; the y axis is drawn into the frame's image in its own
-//! pass.
+//! The menu background blur (`Screen.extractBlurredBackground`), as
+//! vanilla's `post_effect/blur.json` does it: a box blur along x and then
+//! along y, three times over, which comes out close to a Gaussian. The
+//! frame is copied (or shrunk) into a texture of its own and blurred back
+//! and forth between that and a second; the last y axis is drawn into the
+//! frame's image in its own pass.
 
 use majestix_core::backend::{
     Backend, Barrier, Commands, Device as _, InPass as _, Recording as _, Resource, View,
@@ -31,10 +33,11 @@ pub(crate) struct Blur<B: Backend> {
     targets: Option<Targets<B>>,
 }
 
-/// The x axis's pipeline and what it draws with.
+/// The pipeline that blurs one texture into the other, along either axis,
+/// and what it draws with.
 struct Own<B: Backend> {
     device: B::Device,
-    horizontal: B::Pipeline,
+    between: B::Pipeline,
     sampler: B::Sampler,
 }
 
@@ -43,14 +46,19 @@ struct Targets<B: Backend> {
     extent: Extent,
     /// Their own: half of it, or all of it without [`Blur::halve`].
     size: Extent,
-    /// The frame, shrunk or copied out of its image.
+    /// The frame, shrunk or copied out of its image; each round but the
+    /// last blurs it along y back into here.
     copy: B::Texture,
-    /// The frame blurred along x.
+    /// `copy` blurred along x.
     scratch: B::Texture,
     /// Draws into `scratch`.
     target: B::Target,
-    /// Samples `copy` for [`Own::horizontal`].
+    /// Draws into `copy`.
+    copy_target: B::Target,
+    /// Samples `copy` for [`Own::between`].
     copy_set: B::BindSet,
+    /// Samples `scratch` for [`Own::between`].
+    scratch_set: B::BindSet,
     /// Samples `scratch` for [`Blur::vertical`].
     vertical_set: B::BindSet,
 }
@@ -59,19 +67,57 @@ impl<B: Backend> Targets<B> {
     /// The frames in flight that sample them keep them until they are done.
     fn retire(self, device: &B::Device) {
         device.retire_target(self.target);
+        device.retire_target(self.copy_target);
         device.retire_bind_set(self.copy_set);
+        device.retire_bind_set(self.scratch_set);
         device.retire_bind_set(self.vertical_set);
         device.retire_texture(self.copy);
         device.retire_texture(self.scratch);
     }
 }
 
-/// What the x axis does with `scratch`, all of which it draws.
-const X_AXIS: (Load, Store) = (Load::DontCare, Store::Keep);
+/// What an axis does with the texture it blurs into, all of which it draws.
+const AXIS: (Load, Store) = (Load::DontCare, Store::Keep);
+
+/// How often `blur.json` runs the box blur along both axes.
+const ROUNDS: usize = 3;
+
+/// The box radius of each round in the targets' texels, widest first, for
+/// a blur of `radius` frame pixels (`box_blur.fsh` rounds it). At full
+/// size every round has it, as in vanilla. At half size a texel is two
+/// pixels wide and half the radius is no whole number, so the rounds get
+/// whole radii whose boxes together spread as far as vanilla's three:
+/// a box of radius `h` has the variance `h (h + 1) / 3`. A round of
+/// radius 0 changes nothing; the first is never one.
+fn round_radii(radius: f32, halved: bool) -> [f32; ROUNDS] {
+    let radius = radius.round().max(1.0);
+    if !halved {
+        return [radius; ROUNDS];
+    }
+    // The sum of `h (h + 1)` the rounds should come to, in half-size texels.
+    let wanted = 0.75 * radius * (radius + 1.0);
+    let spread = |h: f32| h * (h + 1.0);
+    let mut base = 0.0;
+    while spread(base + 1.0) * 3.0 <= wanted {
+        base += 1.0;
+    }
+    let mut radii = [base; ROUNDS];
+    let mut sum = spread(base) * 3.0;
+    for round in &mut radii {
+        let widened = sum - spread(base) + spread(base + 1.0);
+        if (widened - wanted).abs() >= (sum - wanted).abs() {
+            break;
+        }
+        *round = base + 1.0;
+        sum = widened;
+    }
+    radii[0] = radii[0].max(1.0);
+    radii
+}
 
 impl<B: Backend> Blur<B> {
-    /// The pipelines from `shaders` (`blur.vert`, `blur.frag`): the x axis's
-    /// for textures of `format`, the y axis's for the frame's `frame`;
+    /// The pipelines from `shaders` (`blur.vert`, `blur.frag`): one for
+    /// textures of `format`, the last y axis's for the frame's `frame`;
     /// halved where `format` blits linearly.
     ///
     /// # Errors
@@ -88,7 +134,7 @@ impl<B: Backend> Blur<B> {
             color: format,
             depth: None,
         };
-        let horizontal = pipeline::blur::create::<B>(device, color, shaders)?;
+        let between = pipeline::blur::create::<B>(device, color, shaders)?;
         let vertical = pipeline::blur::create::<B>(device, frame, shaders)?;
         let linear = SamplerDesc {
             mag: Filter::Linear,
@@ -98,7 +144,7 @@ impl<B: Backend> Blur<B> {
         Ok(Self {
             own: Some(Own {
                 device: device.clone(),
-                horizontal,
+                between,
                 sampler: device.create_sampler(&linear)?,
             }),
             vertical,
@@ -112,7 +158,7 @@ impl<B: Backend> Blur<B> {
         self.destroy_targets();
         if let Some(own) = self.own.take() {
             own.device.retire_pipeline(self.vertical);
-            own.device.retire_pipeline(own.horizontal);
+            own.device.retire_pipeline(own.between);
             own.device.retire_sampler(own.sampler);
         }
     }
@@ -150,14 +196,21 @@ impl<B: Backend> Blur<B> {
                 usage | TextureUsage::SAMPLED,
             ))
         };
-        let copy = image(TextureUsage::COPY_DST)?;
-        let scratch = image(TextureUsage::COLOR_TARGET)?;
+        let copy = image(TextureUsage::COPY_DST | TextureUsage::COLOR_TARGET)?;
+        // The headless check reads the rounds' result back.
+        let scratch = image(if cfg!(test) {
+            TextureUsage::COLOR_TARGET | TextureUsage::COPY_SRC
+        } else {
+            TextureUsage::COLOR_TARGET
+        })?;
         let target = device.create_target(&[View::whole(scratch)], None)?;
+        let copy_target = device.create_target(&[View::whole(copy)], None)?;
         let desc = PassDesc {
-            colors: &[X_AXIS],
+            colors: &[AXIS],
             depth: None,
         };
         device.prepare_pass(&target, &desc)?;
+        device.prepare_pass(&copy_target, &desc)?;
         let set = |texture, sampler| {
             device.create_bind_set(
                 &melon_base::gfx::texture::LAYOUT,
@@ -165,6 +218,7 @@ impl<B: Backend> Blur<B> {
             )
         };
         let copy_set = set(copy, own.sampler)?;
+        let scratch_set = set(scratch, own.sampler)?;
         let vertical_set = set(scratch, self.vertical_sampler)?;
         self.targets = Some(Targets {
             extent,
@@ -172,10 +226,35 @@ impl<B: Backend> Blur<B> {
             copy,
             scratch,
             target,
+            copy_target,
             copy_set,
+            scratch_set,
             vertical_set,
         });
         Ok(())
+    }
+
+    /// The rounds alone, for the headless check: `image` of `format` and
+    /// `extent`, last drawn into, blurred by `radius` at half size
+    /// (`halve`) or whole, up to the last x axis. The texture that holds
+    /// the result, left sampled.
+    #[cfg(test)]
+    pub(crate) fn record_rounds(
+        &mut self,
+        rec: &mut B::Recording<'_>,
+        image: B::Texture,
+        (format, extent): (Format, Extent),
+        (radius, halve): (f32, bool),
+    ) -> anyhow::Result<B::Texture> {
+        self.destroy_targets();
+        self.halve = halve;
+        self.ensure_targets(format, extent)?;
+        let (Some(targets), Some(own)) = (&self.targets, &self.own) else {
+            anyhow::bail!("the blur was destroyed");
+        };
+        copy_frame::<B>(rec, image, targets, extent);
+        blur_rounds::<B>(rec, own, targets, round_radii(radius, halve));
+        Ok(targets.scratch)
     }
 }
 
@@ -215,14 +294,9 @@ impl<P: crate::Platform> Renderer<P> {
         let size = targets.size;
         let halved = size != extent;
         copy_frame::<P::B>(rec, image, targets, extent);
-        let radius = if halved {
-            (radius / 2.0).floor()
-        } else {
-            radius
-        };
-        blur_x::<P::B>(rec, own, targets, radius);
+        let radius = blur_rounds::<P::B>(rec, own, targets, round_radii(radius, halved));
 
-        // The y axis, straight into the frame's image in its own pass.
+        // The last y axis, straight into the frame's image in its own pass.
         let push = [0.0, 1.0 / size.height.nearest_as::<f32>(), radius, 0.0];
         // The label opened outside the pass closes outside it.
         self.gpu_timer.close_pass(scene_pass.recording());
@@ -291,25 +365,107 @@ fn copy_frame<B: Backend>(
     )]);
 }
 
-/// The x axis: `targets.copy` blurred into `targets.scratch`, left sampled.
-fn blur_x<B: Backend>(rec: &mut B::Recording<'_>, own: &Own<B>, targets: &Targets<B>, radius: f32) {
+/// Every round's x axis and every round's but the last's y axis, between
+/// `targets.copy` and `targets.scratch`: the last x axis's result is left
+/// sampled in `scratch`. The radius the last y axis is still to blur with.
+fn blur_rounds<B: Backend>(
+    rec: &mut B::Recording<'_>,
+    own: &Own<B>,
+    targets: &Targets<B>,
+    radii: [f32; ROUNDS],
+) -> f32 {
     let size = targets.size;
-    {
-        let desc = PassDesc {
-            colors: &[X_AXIS],
-            depth: None,
-        };
-        let mut pass = rec.begin_pass(&targets.target, &desc);
-        pass.bind_pipeline(own.horizontal);
-        pass.bind_set(0, &targets.copy_set, &[]);
-        let push = [1.0 / size.width.nearest_as::<f32>(), 0.0, radius, 0.0];
-        pass.push(0, &push);
-        pass.draw(3, 1, 0, 0);
-        pass.end();
+    let along_x = |radius| [1.0 / size.width.nearest_as::<f32>(), 0.0, radius, 0.0];
+    let along_y = |radius| [0.0, 1.0 / size.height.nearest_as::<f32>(), radius, 0.0];
+    // A round of radius 0 would only copy; they come last.
+    let rounds = radii.iter().rposition(|&r| r > 0.0).map_or(1, |i| i + 1);
+    let (&last, before) = radii[..rounds].split_last().unwrap_or((&radii[0], &[][..]));
+    for &radius in before {
+        blur_axis::<B>(
+            rec,
+            own,
+            &targets.target,
+            &targets.copy_set,
+            along_x(radius),
+        );
+        rec.barrier(&[
+            Barrier::texture(targets.scratch, Access::COLOR_WRITE, Access::SAMPLED_READ),
+            Barrier::discard(targets.copy, Access::SAMPLED_READ, Access::COLOR_WRITE),
+        ]);
+        let from = &targets.scratch_set;
+        blur_axis::<B>(rec, own, &targets.copy_target, from, along_y(radius));
+        rec.barrier(&[
+            Barrier::texture(targets.copy, Access::COLOR_WRITE, Access::SAMPLED_READ),
+            Barrier::discard(targets.scratch, Access::SAMPLED_READ, Access::COLOR_WRITE),
+        ]);
     }
+    blur_axis::<B>(rec, own, &targets.target, &targets.copy_set, along_x(last));
     rec.barrier(&[Barrier::texture(
         targets.scratch,
         Access::COLOR_WRITE,
         Access::SAMPLED_READ,
     )]);
+    last
+}
+
+/// One axis: what `from` samples blurred into all of `target`, by the
+/// shader's `push` (the texel step along the axis, then the radius).
+fn blur_axis<B: Backend>(
+    rec: &mut B::Recording<'_>,
+    own: &Own<B>,
+    target: &B::Target,
+    from: &B::BindSet,
+    push: [f32; 4],
+) {
+    let desc = PassDesc {
+        colors: &[AXIS],
+        depth: None,
+    };
+    let mut pass = rec.begin_pass(target, &desc);
+    pass.bind_pipeline(own.between);
+    pass.bind_set(0, from, &[]);
+    pass.push(0, &push);
+    pass.draw(3, 1, 0, 0);
+    pass.end();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The variance of the three boxes together, in frame pixels.
+    fn spread(radii: [f32; ROUNDS], texel: f32) -> f32 {
+        radii.iter().map(|h| h * (h + 1.0) / 3.0).sum::<f32>() * texel * texel
+    }
+
+    #[test]
+    fn at_full_size_every_round_has_the_whole_radius() {
+        assert_eq!(round_radii(5.0, false), [5.0; ROUNDS]);
+        assert_eq!(round_radii(1.0, false), [1.0; ROUNDS]);
+        // `box_blur.fsh` rounds the radius.
+        assert_eq!(round_radii(2.6, false), [3.0; ROUNDS]);
+    }
+
+    #[test]
+    fn at_half_size_the_rounds_spread_as_far_as_the_full_ones() {
+        assert_eq!(round_radii(1.0, true), [1.0, 0.0, 0.0]);
+        assert_eq!(round_radii(2.0, true), [1.0, 1.0, 0.0]);
+        assert_eq!(round_radii(5.0, true), [3.0, 2.0, 2.0]);
+        assert_eq!(round_radii(10.0, true), [5.0, 5.0, 4.0]);
+        for radius in 1..=10_u8 {
+            let radius = f32::from(radius);
+            let half = round_radii(radius, true);
+            let full = spread(round_radii(radius, false), 1.0);
+            // No whole radii come closer than one step of the narrowest round.
+            let step = (half[2] + 1.0) * 2.0 / 3.0 * 4.0;
+            assert!(
+                (spread(half, 2.0) - full).abs() <= step / 2.0,
+                "{radius}: {half:?}"
+            );
+            assert!(
+                half[0] >= 1.0 && half.is_sorted_by(|a, b| a >= b),
+                "{half:?}"
+            );
+        }
+    }
 }

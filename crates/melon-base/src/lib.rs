@@ -4,6 +4,7 @@ pub mod auth;
 pub mod diagnose;
 #[cfg(feature = "vulkan")]
 pub mod display;
+pub mod folders;
 pub mod gfx;
 #[cfg(feature = "glyphs")]
 pub mod glyphs;

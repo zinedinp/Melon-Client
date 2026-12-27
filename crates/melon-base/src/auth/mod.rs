@@ -373,7 +373,7 @@ pub fn load_or_refresh(game_dir: &Path) -> Option<Account> {
 
 /// The single account earlier versions kept in `account.json`.
 fn legacy_account(game_dir: &Path) -> Option<StoredAccount> {
-    let path = game_dir.join("account.json");
+    let path = crate::folders::settings_dir(game_dir).join("account.json");
     let old = game_dir.join("assets").join("account.json");
     crate::json_file::load(&path).or_else(|| crate::json_file::load(&old))
 }

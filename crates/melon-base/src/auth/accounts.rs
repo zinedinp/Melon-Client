@@ -453,11 +453,11 @@ fn load_tokens(key: &str) -> Option<Tokens> {
 }
 
 fn path(game_dir: &Path) -> PathBuf {
-    game_dir.join("accounts.json")
+    crate::folders::settings_dir(game_dir).join("accounts.json")
 }
 
 fn others_path(game_dir: &Path) -> PathBuf {
-    game_dir.join("accounts_alternative.json")
+    crate::folders::settings_dir(game_dir).join("accounts_alternative.json")
 }
 
 #[cfg(test)]

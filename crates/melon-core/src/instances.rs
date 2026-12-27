@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 /// The instance played when none is named: `instances/melon/`.
 pub const MELON: &str = "melon";
 const FILE: &str = "instances.json";
-const OWN: &str = "instances";
 /// Folders every instance has.
 const GAME_DIRS: [&str; 6] = [
     "mods",
@@ -22,7 +21,7 @@ const GAME_DIRS: [&str; 6] = [
 /// The folder of the instance `id`.
 #[must_use]
 pub fn dir(main: &Path, id: &str) -> PathBuf {
-    main.join(OWN).join(id)
+    melon_base::folders::instances_dir(main).join(id)
 }
 
 /// A folder name the launcher could have made: letters, digits, `-` and `_`.
@@ -54,7 +53,8 @@ pub fn find(main: &Path, query: &str) -> Option<PathBuf> {
     if is_folder_name(query) && (query == MELON || dir(main, query).is_dir()) {
         return Some(dir(main, query));
     }
-    let store: Store = melon_base::json_file::load(&main.join(FILE)).unwrap_or_default();
+    let file = melon_base::folders::settings_dir(main).join(FILE);
+    let store: Store = melon_base::json_file::load(&file).unwrap_or_default();
     store
         .instances
         .iter()
@@ -105,7 +105,8 @@ pub struct LauncherSettings {
 impl LauncherSettings {
     #[must_use]
     pub fn load(main: &Path) -> Self {
-        melon_base::json_file::load(&main.join("launcher.json")).unwrap_or_default()
+        let file = melon_base::folders::settings_dir(main).join("launcher.json");
+        melon_base::json_file::load(&file).unwrap_or_default()
     }
 
     /// Base folder for extracted assets (settings path, or the OS personal folder).
@@ -161,7 +162,10 @@ mod tests {
         let main = scratch("instances");
         assert_eq!(find(&main, MELON), Some(dir(&main, MELON)));
         assert_eq!(find(&main, "vanilla"), None);
-        assert!(!main.join(OWN).exists(), "finding creates no folders");
+        assert!(
+            !main.join("instances").exists(),
+            "finding creates no folders"
+        );
 
         std::fs::create_dir_all(dir(&main, "survival-2")).unwrap();
         std::fs::write(
@@ -172,6 +176,35 @@ mod tests {
         assert_eq!(find(&main, "survival-2"), Some(dir(&main, "survival-2")));
         assert_eq!(find(&main, "survival 2"), Some(dir(&main, "survival-2")));
         assert_eq!(find(&main, "../evil"), None);
+        std::fs::remove_dir_all(main).unwrap();
+    }
+
+    #[test]
+    fn moved_instances_and_settings_are_found_where_they_are() {
+        let main = scratch("moved");
+        let folders = melon_base::folders::Folders {
+            settings: Some(PathBuf::from("config")),
+            instances: Some(main.join("elsewhere")),
+        };
+        folders.save(&main).unwrap();
+        assert_eq!(dir(&main, MELON), main.join("elsewhere").join(MELON));
+        std::fs::create_dir_all(dir(&main, "survival-2")).unwrap();
+        std::fs::create_dir_all(main.join("config")).unwrap();
+        std::fs::write(
+            main.join("config").join(FILE),
+            r#"{"instances":{"survival-2":{"name":"Survival 2"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            find(&main, "survival 2"),
+            Some(main.join("elsewhere").join("survival-2"))
+        );
+        std::fs::write(
+            main.join("config").join("launcher.json"),
+            r#"{"music_on_demand":true}"#,
+        )
+        .unwrap();
+        assert!(LauncherSettings::load(&main).music_on_demand);
         std::fs::remove_dir_all(main).unwrap();
     }
 

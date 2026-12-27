@@ -409,6 +409,132 @@ fn synchronization_validation_sees_a_missing_barrier() {
     messages.clear();
 }
 
+/// The menu blur's rounds on a white square: what comes out is as bright
+/// in all, spread evenly to both sides and far wider than one box, at
+/// full and at half size, with validation on.
+#[test]
+fn the_menu_blur_spreads_evenly_and_keeps_the_brightness() {
+    use crate::post::blur::Blur;
+    use crate::shaders::Shader;
+    use image::{Rgba, RgbaImage};
+    use majestix_core::backend::Barrier;
+    use majestix_core::desc::{Access, Extent, Format};
+    use melon_base::gfx::vulkan::texture::Uploader;
+    use melon_base::gfx::vulkan::texture_update;
+
+    const SIZE: u32 = 64;
+    let _serial = serial();
+    messages().clear();
+    let gpu = Gpu::new().expect("Vulkan instance with validation");
+    let (layer, queue) = gpu.device().expect("layer");
+    let uploader = Uploader {
+        device: &layer,
+        sampler: nearest_sampler(&layer),
+        // The blur copies out of a frame it was drawn into.
+        usage: TextureUsage::COPY_SRC | TextureUsage::COLOR_TARGET,
+    };
+    let square = 28..36;
+    let dot = RgbaImage::from_fn(SIZE, SIZE, |x, y| {
+        let lit = square.contains(&x) && square.contains(&y);
+        Rgba([if lit { 255 } else { 0 }, 0, 0, 255])
+    });
+    let format = Format::Rgba8Unorm;
+    let formats = pipeline::Formats {
+        color: format,
+        depth: None,
+    };
+    let shaders = (
+        spirv::code(&layer, Shader::BlurVert),
+        spirv::code(&layer, Shader::BlurFrag),
+    );
+    let mut blur =
+        Blur::<Vk>::new(&layer, format, formats, nearest_sampler(&layer), shaders).expect("blur");
+    let mut frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
+    let lit = |pixels: &RgbaImage| pixels.pixels().map(|p| u32::from(p.0[0])).sum::<u32>();
+
+    for halve in [false, true] {
+        let (frame_image, init) = uploader.image_2d(&dot).expect("2d");
+        texture_update::submit_now(&layer, &queue, &[init]).expect("upload");
+        let frame = frames.begin().expect("frame");
+        let mut rec = frame.record().expect("record");
+        majestix_core::backend::Recording::barrier(
+            &mut rec,
+            &[Barrier::<Vk>::texture(
+                frame_image.texture,
+                Access::SAMPLED_READ,
+                Access::COLOR_WRITE,
+            )],
+        );
+        let extent = Extent::new(SIZE, SIZE);
+        let blurred = blur
+            .record_rounds(
+                &mut rec,
+                frame_image.texture,
+                (format, extent),
+                (4.0, halve),
+            )
+            .expect("rounds");
+        let recorded = rec.finish().expect("finish");
+        frame.submit(&queue, [recorded], &[], &[]).expect("submit");
+        layer.wait_idle().expect("idle");
+        assert_clean_at(if halve {
+            "at half size"
+        } else {
+            "at full size"
+        });
+
+        let size = if halve { SIZE / 2 } else { SIZE };
+        let pixels = read_back(
+            &layer,
+            (&mut frames, &queue),
+            blurred.image(),
+            (0, 0),
+            (size, size),
+        );
+        // As bright in all as the square, but for each pass's rounding.
+        let texel = (SIZE / size).pow(2);
+        let (before, after) = (lit(&dot), lit(&pixels) * texel);
+        assert!(
+            before.abs_diff(after) * 20 < before,
+            "halve {halve}: {before} became {after}"
+        );
+        // The same to the left as to the right, and to the top as to the bottom.
+        for (x, y, pixel) in pixels.enumerate_pixels() {
+            let across = pixels.get_pixel(size - 1 - x, y).0[0];
+            let down = pixels.get_pixel(x, size - 1 - y).0[0];
+            let red = pixel.0[0];
+            assert!(
+                red.abs_diff(across) <= 2 && red.abs_diff(down) <= 2,
+                "halve {halve}: ({x}, {y}) is {red}, mirrored {across} and {down}"
+            );
+        }
+        // One box of radius 4 reaches 4 pixels past the square and ends
+        // hard; three reach 12 and fade out.
+        let row = size / 2;
+        let at = |x: u32| pixels.get_pixel(x * size / SIZE, row).0[0];
+        // The square is narrower than the blur: its middle dims, and stays the brightest.
+        let middle = at(31);
+        assert!(
+            (60..200).contains(&middle),
+            "halve {halve}: the middle is {middle}"
+        );
+        assert!(
+            at(27) < middle,
+            "halve {halve}: the edge outshines the middle"
+        );
+        assert!(at(20) > 0, "halve {halve}: nothing 8 pixels out");
+        assert!(at(20) < at(24) && at(24) < at(27), "halve {halve}: no fade");
+        assert_eq!(at(10), 0, "halve {halve}: light 18 pixels out");
+    }
+
+    blur.destroy();
+    layer.wait_idle().expect("idle");
+    drop(frames);
+    drop(queue);
+    drop(layer);
+    assert_clean();
+}
+
 /// Many small textures share a few memory blocks, and once retired and
 /// the device idle, their memory and sets are gone again, with validation on.
 #[test]
