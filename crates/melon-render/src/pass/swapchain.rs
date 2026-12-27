@@ -20,12 +20,13 @@ impl<B: majestix_core::backend::Backend> crate::Swapchain<B> {
 }
 
 /// The ways the scene's pass starts on a frame's image.
-const STARTS: [PassStart; 5] = [
+const STARTS: [PassStart; 6] = [
     PassStart::Clear,
     PassStart::Overwrite,
     PassStart::SceneSplit,
     PassStart::Resume,
     PassStart::ResumeKeep,
+    PassStart::Over,
 ];
 
 /// `color` and `depth` as a target, ready for `starts`.

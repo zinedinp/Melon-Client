@@ -44,7 +44,11 @@ fn load_one<B: Backend>(
     id: &str,
     build: Build<B>,
 ) -> anyhow::Result<Option<ChainSource<B>>> {
-    let Some(bytes) = melon_assets::assets::resource(assets_root, "post_effect", id, "json") else {
+    let (namespace, name) = id.split_once(':').unwrap_or(("minecraft", id));
+    let file = format!("post_effect/{name}.json");
+    let Some((bytes, layer)) =
+        melon_assets::assets::packs::active().find(assets_root, namespace, &file)
+    else {
         return Ok(None);
     };
     let json: serde_json::Value =
@@ -75,12 +79,27 @@ fn load_one<B: Backend>(
             }
         }
     }
+    let from_pack = layer > 0 || shaders_from_pack(assets_root, &config.passes);
     Ok(Some(ChainSource {
         id: id.to_owned(),
         config,
         shaders,
         textures,
+        from_pack,
     }))
+}
+
+/// Whether a resource pack, not vanilla, has a shader one of `passes` names.
+fn shaders_from_pack(assets_root: &Path, passes: &[Pass]) -> bool {
+    use melon_assets::assets::shaders::{Stage, source};
+    passes.iter().any(|pass| {
+        [
+            (&pass.vertex_shader, Stage::Vertex),
+            (&pass.fragment_shader, Stage::Fragment),
+        ]
+        .into_iter()
+        .any(|(id, stage)| source(assets_root, id, stage).is_some_and(|(_, pack)| pack))
+    })
 }
 
 const ENTITY_OUTLINE_CHAIN: &str = "minecraft:entity_outline";
@@ -119,5 +138,65 @@ fn blit<B: Backend>(assets_root: &Path, build: Build<B>) -> Option<Compiled<B>> 
             melon_base::warn!("Outline blit: {e:#}");
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::post::shader::vulkan_build;
+    use melon_assets::assets::packs::{self, Pack, ResourceStack};
+
+    /// A pack folder holding vanilla's own copy of each of `files` (paths under
+    /// `assets/minecraft`), activated over vanilla.
+    fn activate_pack_with(root: &Path, folder: &Path, files: &[&str]) {
+        std::fs::create_dir_all(folder).expect("the pack's folder");
+        let meta = r#"{"pack": {"pack_format": 34, "description": "check"}}"#;
+        std::fs::write(folder.join("pack.mcmeta"), meta).expect("pack.mcmeta");
+        for file in files {
+            let to = folder.join("assets/minecraft").join(file);
+            std::fs::create_dir_all(to.parent().expect("a file in a folder")).expect("folders");
+            std::fs::copy(root.join("minecraft").join(file), to).expect("vanilla's file");
+        }
+        let pack = Pack::open("check".into(), "check".into(), folder).expect("the pack opens");
+        packs::activate(ResourceStack {
+            packs: vec![std::sync::Arc::new(pack)],
+            vanilla_at: 0,
+        });
+    }
+
+    #[test]
+    fn a_chain_is_from_a_pack_when_one_has_its_json_or_a_shader_of_it() {
+        let Some(root) = melon_assets::assets::test_root() else {
+            eprintln!("no assets (MELON_ASSETS), test skipped");
+            return;
+        };
+        let _serial = melon_base::gfx::vulkan::check::serial();
+        let from_pack = |id: &str| {
+            load_one(&root, id, vulkan_build)
+                .expect("the chain loads")
+                .unwrap_or_else(|| panic!("{id} is there"))
+                .from_pack
+        };
+        let folder = std::env::temp_dir().join(format!("melon-chain-pack-{}", std::process::id()));
+
+        packs::activate(ResourceStack::default());
+        let vanilla = from_pack("minecraft:blur");
+
+        activate_pack_with(&root, &folder.join("json"), &["post_effect/blur.json"]);
+        let json = (from_pack("minecraft:blur"), from_pack("minecraft:invert"));
+
+        activate_pack_with(
+            &root,
+            &folder.join("shader"),
+            &["shaders/post/box_blur.fsh"],
+        );
+        let shader = from_pack("minecraft:blur");
+
+        packs::activate(ResourceStack::default());
+        std::fs::remove_dir_all(&folder).expect("the pack's folder removed");
+        assert!(!vanilla, "vanilla's own blur is no pack's");
+        assert_eq!(json, (true, false), "only the chain the pack has");
+        assert!(shader, "a pack's shader makes the chain the pack's");
     }
 }

@@ -318,6 +318,30 @@ impl<P: crate::Platform> Renderer<P> {
         self.gpu_timer.mark_in(scene_pass.in_pass(), "menu");
         scene_pass.end();
     }
+
+    /// [`Self::record_blur`] with a resource pack's `blur.json`: its chain over the frame's
+    /// `image`, then the UI drawn over it.
+    pub(crate) fn record_pack_blur(
+        &self,
+        scene_pass: &mut crate::pass::scene::ScenePass<'_, '_, P::B>,
+        image: crate::TexOf<P>,
+        frame: &Frame<'_>,
+        late_calls: &[DrawCall],
+    ) {
+        let image_index = scene_pass.image_index;
+        self.record_blur_chain(scene_pass.recording(), (image, image_index));
+        let target = self.scene_target(image_index);
+        scene_pass.begin(
+            crate::PassStart::Over,
+            &crate::pass::scene::Into::Scene(target, [0.0; 4]),
+        );
+        let ip = scene_pass.in_pass();
+        Self::set_view(ip, self.swapchain.extent);
+        self.gpu_timer.counted_pass(ip, "menu");
+        self.record_ui(ip, frame, late_calls);
+        self.gpu_timer.mark_in(scene_pass.in_pass(), "menu");
+        scene_pass.end();
+    }
 }
 
 /// The frame (`image`) shrunk or copied into `targets.copy`, left sampled;

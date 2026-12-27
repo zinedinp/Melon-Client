@@ -114,7 +114,7 @@ impl RunningState {
         if config.sound_volumes != old.sound_volumes {
             self.env.audio.set_volumes(&config.sound_volumes);
         }
-        melon_base::gfx::gui_blocks::set_glint(config.glint_speed, config.glint_strength);
+        set_shader_options(&config);
         self.env.config = config;
         if display {
             self.apply_display_options();
@@ -180,6 +180,12 @@ impl RunningState {
         }
         limit
     }
+}
+
+/// Hands the options the GUI's shaders read (`Globals`) to where they are filled.
+pub(super) fn set_shader_options(config: &Config) {
+    melon_base::gfx::gui_blocks::set_glint(config.glint_speed, config.glint_strength);
+    melon_base::gfx::gui_blocks::set_menu_blur_radius(config.menu_blur);
 }
 
 /// Full HDR's light groups, percent to factors.

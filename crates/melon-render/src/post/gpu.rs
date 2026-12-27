@@ -111,6 +111,8 @@ pub(crate) struct Chain<B: Backend> {
     pub passes: Vec<GpuPass<B>>,
     internal: Vec<Internal<B>>,
     textures: Vec<EffectTexture<B>>,
+    /// [`ChainSource::from_pack`].
+    pub from_pack: bool,
 }
 
 /// A chain to build: its JSON, its shaders and its textures.
@@ -120,6 +122,8 @@ pub struct ChainSource<B: Backend> {
     pub shaders: Vec<Compiled<B>>,
     /// `textures/effect/<location>.png` by the input's location.
     pub textures: HashMap<String, RgbaImage>,
+    /// Whether a resource pack has the chain's JSON or one of its shaders, not only vanilla.
+    pub from_pack: bool,
 }
 
 /// The device's part; given up in [`Post::destroy`], before the device goes.
@@ -588,6 +592,7 @@ fn build_chain<B: Backend>(
         config,
         shaders,
         textures,
+        from_pack,
         ..
     } = source;
     let mut chain = Chain {
@@ -605,6 +610,7 @@ fn build_chain<B: Backend>(
         textures: Vec::new(),
         passes: Vec::new(),
         config,
+        from_pack,
     };
     let mut inits = Vec::new();
     match build_parts(own, format, &mut chain, &mut inits, (&shaders, &textures)) {

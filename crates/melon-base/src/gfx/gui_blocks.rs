@@ -4,7 +4,7 @@
 
 use miraculix::cast::Cast;
 use numerobis::elem::Pod;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
 
 /// Each block's binding in set 1, by the name a shader declares it with.
 pub const BLOCKS: [&str; 3] = ["DynamicTransforms", "Projection", "Globals"];
@@ -54,7 +54,7 @@ impl Globals {
             camera_offset: [0, 1, 2].map(|i| (block[i] - frame.camera[i]).nearest_as::<f32>()),
             game_time: frame.game_time,
             screen_size: [frame.screen_size.0, frame.screen_size.1],
-            menu_blur_radius: 5,
+            menu_blur_radius: menu_blur_radius(),
             use_rgss: 0,
         }
     }
@@ -103,6 +103,19 @@ pub fn set_glint(speed: f64, strength: f64) {
 /// `GlintAlpha`: `Options.glintStrength`.
 pub fn glint_strength() -> f32 {
     f32::from_bits(GLINT_STRENGTH.load(Ordering::Relaxed))
+}
+
+/// `Options.menuBackgroundBlurriness`, vanilla's default until set.
+static MENU_BLUR_RADIUS: AtomicI32 = AtomicI32::new(5);
+
+/// Takes over the menu blur's radius, for the shaders that read `MenuBlurRadius`.
+pub fn set_menu_blur_radius(radius: u8) {
+    MENU_BLUR_RADIUS.store(i32::from(radius), Ordering::Relaxed);
+}
+
+/// `MenuBlurRadius`: `Options.menuBackgroundBlurriness`.
+pub fn menu_blur_radius() -> i32 {
+    MENU_BLUR_RADIUS.load(Ordering::Relaxed)
 }
 
 /// `Util.getMillis() * glintSpeed * 8` from process start: what scrolls the glint.
@@ -174,5 +187,21 @@ mod tests {
         assert_eq!(globals.camera_block_pos, [-2, 64, 3]);
         assert_eq!(globals.camera_offset, [-0.75, -0.5, 0.0]);
         assert_eq!(globals.game_time, 0.25);
+    }
+
+    #[test]
+    fn the_menu_blur_radius_shaders_see_is_the_one_set() {
+        let frame = GuiFrame {
+            gui_size: (1.0, 1.0),
+            screen_size: (1.0, 1.0),
+            game_time: 0.0,
+            camera: [0.0; 3],
+        };
+        let before = menu_blur_radius();
+        set_menu_blur_radius(8);
+        assert_eq!(Globals::of(&frame).menu_blur_radius, 8);
+        set_menu_blur_radius(0);
+        assert_eq!(Globals::of(&frame).menu_blur_radius, 0);
+        set_menu_blur_radius(before.saturating_as::<u8>());
     }
 }

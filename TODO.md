@@ -89,9 +89,6 @@ How the shader packs work is in the module docs of `melon-shaderpack` and
   chains after the hand see only its depth today.
 - **The spectated entity's chain** (creeper, spider, enderman): needs
   `ClientboundSetCameraPacket`, which Melon doesn't handle yet.
-- **`blur.json`** for the menu blur instead of `blur.rs`.
-- **`MenuBlurRadius`** in the packs' `Globals` is always 5
-  (`melon-base/src/gfx/gui_blocks.rs`), not `Options.menuBackgroundBlurriness`.
 - **`gl_VertexIndex` in the pack outline pass** counts from the entity's
   place in the mesh arena; vanilla batches the frame's outlined vertices.
   Lumiere's markers read it.

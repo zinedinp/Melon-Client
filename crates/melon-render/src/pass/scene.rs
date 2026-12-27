@@ -54,7 +54,10 @@ const COLOR_USES: Access = Access::COLOR_WRITE
 const DEPTH_USES: Access = Access::DEPTH_WRITE.with(Access::SAMPLED_READ);
 
 fn loads(start: PassStart) -> bool {
-    matches!(start, PassStart::Resume | PassStart::ResumeKeep)
+    matches!(
+        start,
+        PassStart::Resume | PassStart::ResumeKeep | PassStart::Over
+    )
 }
 
 fn keeps(start: PassStart) -> bool {
@@ -72,6 +75,7 @@ pub(crate) fn ops(start: PassStart, clear: [f32; 4]) -> ((Load, Store), (Load, S
         ),
         PassStart::Overwrite => (Load::DontCare, Load::DontCare),
         PassStart::Resume | PassStart::ResumeKeep => (Load::Keep, Load::Keep),
+        PassStart::Over => (Load::Keep, Load::DontCare),
     };
     let kept = if keeps(start) {
         Store::Keep
@@ -295,5 +299,18 @@ impl<'r, 'a: 'r, B: Backend> ScenePass<'r, 'a, B> {
             State::Out(rec) => rec,
             State::In(_) | State::Moving => unreachable!("ended just above"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pass_over_the_image_keeps_its_colour_and_wants_no_depth() {
+        let (color, depth) = ops(PassStart::Over, [0.0; 4]);
+        assert!(matches!(color, (Load::Keep, Store::Keep)));
+        assert!(matches!(depth, (Load::DontCare, Store::DontCare)));
+        assert!(loads(PassStart::Over) && !keeps(PassStart::Over));
     }
 }

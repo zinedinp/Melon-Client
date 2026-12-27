@@ -303,10 +303,11 @@ impl<P: crate::Platform> Renderer<P> {
         waits: &mut FrameWaits,
     ) {
         let chains = self.world_chains(frame, features);
+        let pack_blur = self.has_pack_blur();
         let blur = frame
             .blur
             .filter(|blur| blur.radius > 0.0)
-            .filter(|_| self.prepare_blur());
+            .filter(|_| pack_blur || self.prepare_blur());
         let layered = self.swapchain.ui_layer.is_some();
         let (early, late) = split_ui(calls, blur.map(|blur| blur.ui_split), layered);
 
@@ -330,13 +331,12 @@ impl<P: crate::Platform> Renderer<P> {
 
         scene_pass.end();
         if let Some(blur) = blur {
-            self.record_blur(
-                &mut scene_pass,
-                main,
-                blur.radius,
-                frame,
-                if layered { &[] } else { late },
-            );
+            let late = if layered { &[] } else { late };
+            if pack_blur {
+                self.record_pack_blur(&mut scene_pass, main, frame, late);
+            } else {
+                self.record_blur(&mut scene_pass, main, blur.radius, frame, late);
+            }
         }
         let _ = scene_pass.finish();
         if layered {

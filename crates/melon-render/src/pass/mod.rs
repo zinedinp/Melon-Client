@@ -21,6 +21,8 @@ pub(crate) enum PassStart {
     SceneSplit,
     /// What follows a post chain.
     Resume,
+    /// Draws over what the image holds, without the depth: the UI after a pack's menu blur.
+    Over,
     /// terrain's occlusion culling: loads the scene and keeps
     /// its depth for a post chain to read, as [`Self::SceneSplit`] does.
     ResumeKeep,

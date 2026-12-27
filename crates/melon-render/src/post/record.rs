@@ -14,6 +14,9 @@ use miraculix::cast::Cast;
 /// The chain glowing entities feed (`entity_outline.json`).
 pub(crate) const OUTLINE_CHAIN: &str = "minecraft:entity_outline";
 
+/// The chain vanilla blurs the screen behind a menu with (`blur.json`).
+const BLUR_CHAIN: &str = "minecraft:blur";
+
 /// The most bytes one buffer update writes.
 const UPDATE_MAX: usize = 65536;
 
@@ -111,6 +114,25 @@ impl<P: crate::Platform> Renderer<P> {
         for id in chains.iter().filter(|id| *id != OUTLINE_CHAIN) {
             self.record_post_chain(rec, main, id);
         }
+    }
+
+    /// Whether a resource pack brings its own menu blur: `blur.json` or a shader it names.
+    /// Vanilla's own is drawn by [`Self::record_blur`], which looks the same for less.
+    pub(crate) fn has_pack_blur(&self) -> bool {
+        self.post
+            .chains
+            .get(BLUR_CHAIN)
+            .is_some_and(|chain| chain.from_pack)
+    }
+
+    /// The pack's menu blur over `main` (`GameRenderer.processBlurEffect`).
+    pub(crate) fn record_blur_chain(
+        &self,
+        rec: &mut crate::RecOf<'_, P>,
+        main: (crate::TexOf<P>, usize),
+    ) {
+        begin_post::<P::B>(rec, &self.post);
+        self.record_post_chain(rec, main, BLUR_CHAIN);
     }
 
     /// `blitEntityOutline`.
