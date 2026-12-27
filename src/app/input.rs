@@ -271,6 +271,7 @@ impl RunningState {
     /// The cursor hidden while a controller leads in a menu or an inventory.
     pub(super) fn sync_cursor_hidden(&mut self) {
         self.input.sync_hidden(&self.window);
+        melon_gui::input_state::set_pad_leads(self.input.pad_leads());
     }
 
     /// `AbstractWidget.handleCursor`.
@@ -327,8 +328,11 @@ impl RunningState {
                 | WindowEvent::CursorMoved { .. }
         ) {
             self.input.last_input = Instant::now();
-            // Keyboard and mouse in hand: their glyphs, not a pad's.
-            self.env.gui_assets.pad_glyphs.active = None;
+            // Keyboard and mouse in hand: their glyphs, not a pad's. A mouse merely
+            // nudged while a controller leads is not in hand.
+            if !matches!(event, WindowEvent::CursorMoved { .. }) {
+                self.env.gui_assets.pad_glyphs.active = None;
+            }
         }
         match event {
             WindowEvent::Focused(focused) => {
@@ -355,6 +359,7 @@ impl RunningState {
             }
             WindowEvent::CursorMoved { position, .. } => {
                 if self.input.mouse_moved(position) {
+                    self.env.gui_assets.pad_glyphs.active = None;
                     self.cursor_moved();
                 }
             }

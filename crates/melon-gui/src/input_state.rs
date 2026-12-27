@@ -7,6 +7,7 @@ thread_local! {
     static CONTROL: Cell<bool> = const { Cell::new(false) };
     static ALT: Cell<bool> = const { Cell::new(false) };
     static LEFT_HELD: Cell<bool> = const { Cell::new(false) };
+    static PAD_LEADS: Cell<bool> = const { Cell::new(false) };
 }
 
 pub fn set_shift(down: bool) {
@@ -46,4 +47,14 @@ pub fn set_left_held(held: bool) {
 /// The left button is down: a mouse move is a drag.
 pub(crate) fn left_held() -> bool {
     LEFT_HELD.with(Cell::get)
+}
+
+pub fn set_pad_leads(leads: bool) {
+    PAD_LEADS.with(|s| s.set(leads));
+}
+
+/// A controller has the pointer: what it is on shows it as the old console
+/// editions did.
+pub(crate) fn pad_leads() -> bool {
+    PAD_LEADS.with(Cell::get)
 }

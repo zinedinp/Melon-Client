@@ -150,8 +150,8 @@ impl RunningState {
             );
         }
         let (shown, list) = (self.screens.shown(), &mut self.draw_list);
-        let nav = self.pads.menu_targets(self.input.pad_leads());
-        let blur = draw_screens(shown, list, (&self.env, scale), scene.is_some(), None, nav);
+        let pad = self.pads.draw(&self.input, None);
+        let blur = draw_screens(shown, list, (&self.env, scale), scene.is_some(), None, pad);
         super::toasts::update_and_draw(
             &mut self.draw_list,
             &self.env,
@@ -304,8 +304,8 @@ impl RunningState {
         world.draw_debug(&mut self.draw_list, gui, &self.renderer, &debug, size);
         let (shown, list) = (self.screens.shown(), &mut self.draw_list);
         // A screen's blur covers more than a module panel's in place of the menu.
-        let nav = self.pads.menu_targets(self.input.pad_leads());
-        let blur = draw_screens(shown, list, (env, scale), true, Some(painter), nav).or(world_blur
+        let pad = self.pads.draw(&self.input, world.pad_inventory());
+        let blur = draw_screens(shown, list, (env, scale), true, Some(painter), pad).or(world_blur
             .map(|ui_split| Blur {
                 radius: f32::from(env.config.menu_blur),
                 ui_split,
@@ -562,9 +562,9 @@ fn draw_screens(
     (env, scale): (&super::Env, melon_gui::screen::GuiScale),
     has_background: bool,
     items: Option<ItemPainter>,
-    (nav, pointer): (&mut melon_gui::nav::MenuNav, Option<(f32, f32)>),
+    pad: super::pad_menu::PadDraw,
 ) -> Option<Blur> {
-    let targets = nav.begin();
+    let targets = pad.pads.menu.begin();
     let blurred = shown
         .iter()
         .rposition(|screen| has_background && screen.blurs_background());
@@ -589,11 +589,19 @@ fn draw_screens(
         }
         screen.draw(&mut ui, &env.ctx(scale));
     }
-    nav.finish();
-    if let Some(target) = pointer.and_then(|at| nav.focused(at))
-        && !target.shows_hover
-    {
-        push_outline(draw_list, env.gui_assets.white, target.rect);
+    pad.pads.menu.finish();
+    if pad.leads {
+        if let Some(target) = pad.pads.menu.focused(pad.pads.pointer)
+            && !target.shows_hover
+        {
+            push_outline(draw_list, env.gui_assets.white, target.rect);
+        }
+        let closes = shown.last().map(|screen| screen.closes_on_escape());
+        if let Some(hints) = pad.into_hints(closes, &env.config.input.pad.binds) {
+            let size = scale.virtual_size();
+            let mut ui = Ui::new(draw_list, &env.gui_assets, &env.lang, size);
+            melon_gui::widgets::pad_hints::draw(&mut ui, &hints);
+        }
     }
     blur
 }

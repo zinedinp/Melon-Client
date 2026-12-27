@@ -4,6 +4,10 @@ use crate::sprite::GuiSprite;
 use crate::text::StyledText;
 use crate::widgets::{Label, Rect, Ui, Widget};
 
+/// The label of the button a controller's pointer is on: yellow, as the old console
+/// editions showed the focus.
+const PAD_FOCUS_COLOR: [f32; 4] = [1.0, 1.0, 0.33, 1.0];
+
 /// The three button states' sprites (vanilla's are 200x20 nine-slices).
 #[derive(Clone, Copy)]
 pub struct ButtonTextures {
@@ -137,10 +141,12 @@ impl Button {
 
     /// Draws the button with `label` in place of its own.
     pub(crate) fn draw_labeled(&self, ui: &mut Ui, label: &str) {
-        let color = if self.enabled {
-            [1.0, 1.0, 1.0, 1.0]
-        } else {
+        let color = if !self.enabled {
             [0.62, 0.62, 0.62, 1.0]
+        } else if self.hovered && crate::input_state::pad_leads() {
+            PAD_FOCUS_COLOR
+        } else {
+            [1.0, 1.0, 1.0, 1.0]
         };
         self.draw_labeled_colored(ui, label, color);
     }

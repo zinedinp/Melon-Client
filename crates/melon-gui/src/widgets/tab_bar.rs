@@ -159,7 +159,7 @@ impl TabBar {
             .get(selected, hovered)
             .draw(ui.draw_list, x, self.y, w, HEIGHT);
         if self.is_active(index) {
-            ui.hover_target(Rect::new(x, self.y, w, HEIGHT));
+            ui.tab_target(Rect::new(x, self.y, w, HEIGHT), selected);
         }
 
         if selected {

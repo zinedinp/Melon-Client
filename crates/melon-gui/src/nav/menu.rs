@@ -38,6 +38,9 @@ pub struct Target {
     /// Whether it shows the pointer on it itself (a button's highlight); one that
     /// doesn't gets an outline while the controller leads.
     pub shows_hover: bool,
+    /// A tab of a tab bar, and whether it is the one selected: the bumpers go
+    /// through them.
+    pub tab: Option<bool>,
 }
 
 impl Target {
@@ -140,6 +143,29 @@ impl MenuNav {
         self.targets
             .iter()
             .rposition(|target| target.rect.contains(x, y))
+    }
+
+    /// A bumper: where to click for the tab after the selected one (`next`) or
+    /// before it, around at the ends. `None` without tabs.
+    #[must_use]
+    pub fn tab(&self, next: bool) -> Option<(f32, f32)> {
+        let tabs = || self.targets.iter().filter(|target| target.tab.is_some());
+        let count = tabs().count();
+        let selected = tabs().position(|target| target.tab == Some(true))?;
+        let index = if next {
+            (selected + 1) % count
+        } else {
+            (selected + count - 1) % count
+        };
+        (index != selected)
+            .then(|| tabs().nth(index).map(Target::at))
+            .flatten()
+    }
+
+    /// Whether the screen has tabs to go through.
+    #[must_use]
+    pub fn has_tabs(&self) -> bool {
+        self.tab(true).is_some()
     }
 
     /// The target nearest to `pointer`, whole ones first.
@@ -325,6 +351,7 @@ mod tests {
             area: None,
             slide: None,
             shows_hover: true,
+            tab: None,
         }
     }
 
@@ -413,6 +440,7 @@ mod tests {
             area: Some(area),
             slide: None,
             shows_hover: false,
+            tab: None,
         })
     }
 
@@ -455,6 +483,24 @@ mod tests {
             moved(nav.arrow((150.0, 120.0), Direction::Up)),
             (150.0, 85.0)
         );
+    }
+
+    #[test]
+    fn the_bumpers_go_around_the_tabs() {
+        let tab = |x: f32, selected: bool| Target {
+            tab: Some(selected),
+            ..target(x, 0.0, 50.0, 24.0)
+        };
+        let nav = nav(&[
+            tab(0.0, false),
+            tab(50.0, false),
+            tab(100.0, true),
+            target(0.0, 40.0, 100.0, 20.0),
+        ]);
+        assert!(nav.has_tabs());
+        assert_eq!(nav.tab(true), Some((25.0, 12.0)), "around to the first");
+        assert_eq!(nav.tab(false), Some((75.0, 12.0)));
+        assert_eq!(title().tab(true), None);
     }
 
     #[test]

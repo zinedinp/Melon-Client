@@ -209,6 +209,14 @@ Devices come from `automatix` (sibling repo, SDL3 built in), started in
   tooltips from the user's assets
   (`<assets>/melon/gui/controller/<glyph_set>/<button>.png`, the family's
   `fallback` until a set is there).
+- **Menus with a pad** (`melon_gui::nav::MenuNav`, `src/app/pad_menu.rs`):
+  the hand-made click areas say nothing yet and so can't be reached
+  (`Ui::target` as they are drawn: the friends overlay, the social screen,
+  the mods' config, parts of Realms and the server dialogs); an on-screen
+  keyboard for text fields; a free pointer on the left stick in
+  inventories that snaps to the slot on release, as on the old console
+  editions (needs a pointer sprite); the button hints in the HUD while
+  playing; a focus sound of our own in place of the quiet click.
 - **Extras:** paddles and extra buttons, gyro aim with a bow, touchpad
   look, trigger rumble; the DualSense speaker over USB only (a 4-channel
   USB audio device: a second output in `melon-audio`).

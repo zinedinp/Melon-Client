@@ -5,6 +5,7 @@
 //! is not loaded. A resource pack's own sprites replace the embedded ones,
 //! at `melon:gui/sprites/controller/<set>/<size>/<name>.png`.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 
 use melon_assets::assets::{Assets, packs};
@@ -34,6 +35,9 @@ pub struct PadGlyphs {
     /// The set whose glyphs show: the controller last used, or the one the
     /// player chose. `None` while the keyboard is in use.
     pub active: Option<String>,
+    /// The large glyphs the hints asked for, by set and button: found once, not
+    /// every frame.
+    hints: RefCell<HashMap<String, HashMap<&'static str, Option<Glyph>>>>,
 }
 
 impl PadGlyphs {
@@ -83,6 +87,7 @@ impl PadGlyphs {
         }
         self.places.clear();
         self.loaded.clear();
+        self.hints.borrow_mut().clear();
     }
 
     /// The sets in the atlas, keyboard included.
@@ -108,6 +113,20 @@ impl PadGlyphs {
     #[must_use]
     pub fn button(&self, set: &str, button: &str, size: Size) -> Option<Glyph> {
         self.sprite(Catalog::get().button(set, button, size)?)
+    }
+
+    /// [`Self::button`] at the large size, remembered: for what is drawn every
+    /// frame (`crate::widgets::pad_hints`).
+    #[must_use]
+    pub fn hint(&self, set: &str, button: &'static str) -> Option<Glyph> {
+        let mut hints = self.hints.borrow_mut();
+        if !hints.contains_key(set) {
+            hints.insert(set.to_owned(), HashMap::new());
+        }
+        *hints
+            .get_mut(set)?
+            .entry(button)
+            .or_insert_with(|| self.button(set, button, Size::Large))
     }
 
     /// The glyph of a keyboard key by its vanilla name (`key.keyboard.e`)

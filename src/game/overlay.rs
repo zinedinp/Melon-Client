@@ -46,6 +46,16 @@ impl InWorld {
         self.overlay.as_ref().map(|overlay| overlay.cursor())
     }
 
+    /// Whether a controller's inventory buttons work now (slots are open, no module's
+    /// panel over them), and if so whether a stack is carried.
+    pub fn pad_inventory(&self) -> Option<bool> {
+        let slots = match self.overlay_kind()? {
+            OverlayKind::Inventory | OverlayKind::Creative | OverlayKind::Container => true,
+            OverlayKind::Chat | OverlayKind::Switcher => false,
+        };
+        (slots && !self.mods_modal()).then(|| !self.inventory.carried().is_empty())
+    }
+
     /// Which overlay is open, if any.
     pub(super) fn overlay_kind(&self) -> Option<OverlayKind> {
         self.overlay.as_ref().map(|overlay| overlay.kind())

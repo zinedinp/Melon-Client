@@ -466,6 +466,16 @@ impl AudioEngine {
         self.play(&SoundInstance::for_ui(CLICK));
     }
 
+    /// A controller's pointer went to another widget: the click, quiet and high, as
+    /// the old console editions ticked.
+    pub fn play_focus(&self) {
+        self.play(
+            &SoundInstance::for_ui(CLICK)
+                .volume(UI_VOLUME * 0.4)
+                .pitch(1.8),
+        );
+    }
+
     /// [`Self::play`], and what the game can ask of it afterwards; `None`
     /// when it does not start (`SoundManager.isActive` is false then).
     pub(crate) fn play_watched(&self, instance: &SoundInstance) -> Option<Arc<Playing>> {

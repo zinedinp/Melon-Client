@@ -52,6 +52,8 @@ pub(super) struct Pads {
     pub(super) menu: MenuNav,
     /// Where a controller put the pointer, in GUI pixels.
     pub(super) pointer: (f32, f32),
+    /// The buttons that confirm and go back in menus on the controller in hand.
+    pub(super) menu_buttons: (Button, Button),
 }
 
 impl Pads {
@@ -88,6 +90,7 @@ impl Pads {
             wheel: StickArrows::default(),
             menu: MenuNav::default(),
             pointer: (0.0, 0.0),
+            menu_buttons: menu_buttons(None, ButtonLayout::ByLabel),
         };
         pads.apply(settings);
         pads
@@ -198,6 +201,8 @@ enum Nav {
     Arrow(Direction),
     Confirm,
     Back,
+    /// A bumper: the tab after the selected one (`true`) or before it.
+    Tab(bool),
 }
 
 /// A key a pad action stands for in an inventory.
@@ -250,16 +255,18 @@ fn dpad_arrow(button: Button) -> Option<Direction> {
     })
 }
 
-/// With buttons by label, A confirms on every pad as `South`; by position,
-/// Nintendo's A sits `East`.
-fn nav(button: Button, family: Option<Family>, layout: ButtonLayout) -> Option<Nav> {
-    let by_position =
-        layout == ButtonLayout::ByPosition && family.is_some_and(Family::nintendo_layout);
-    let (confirm, back) = if by_position {
+/// The buttons that confirm and go back in menus: with buttons by label, A
+/// confirms on every pad as `South`; by position, Nintendo's A sits `East`.
+fn menu_buttons(family: Option<Family>, layout: ButtonLayout) -> (Button, Button) {
+    if layout == ButtonLayout::ByPosition && family.is_some_and(Family::nintendo_layout) {
         (Button::East, Button::South)
     } else {
         (Button::South, Button::East)
-    };
+    }
+}
+
+/// What `button` does in a menu, `confirm` and `back` being [`menu_buttons`].
+fn nav(button: Button, (confirm, back): (Button, Button)) -> Option<Nav> {
     if let Some(dir) = dpad_arrow(button) {
         return Some(Nav::Arrow(dir));
     }
@@ -267,6 +274,10 @@ fn nav(button: Button, family: Option<Family>, layout: ButtonLayout) -> Option<N
         Some(Nav::Confirm)
     } else if button == back || button == PAUSE {
         Some(Nav::Back)
+    } else if button == Button::LeftShoulder {
+        Some(Nav::Tab(false))
+    } else if button == Button::RightShoulder {
+        Some(Nav::Tab(true))
     } else {
         None
     }
@@ -432,7 +443,9 @@ impl RunningState {
                     self.env.gui_assets.pad_glyphs.active = set;
                 }
                 let family = hub.device(device).and_then(|d| d.family);
-                let menu = nav(button, family, hub.button_layout());
+                let buttons = menu_buttons(family, hub.button_layout());
+                self.pads.menu_buttons = buttons;
+                let menu = nav(button, buttons);
                 self.pad_takes_over();
                 if self.screens.top().is_some() {
                     if down {
@@ -555,6 +568,7 @@ impl RunningState {
         match nav {
             Some(Nav::Arrow(dir)) => self.menu_arrow(dir, event_loop),
             Some(Nav::Confirm) => self.menu_confirm(event_loop),
+            Some(Nav::Tab(next)) => self.menu_tab(next, event_loop),
             Some(Nav::Back) if self.screens.top_closes_on_escape() => {
                 self.escape_top_screen(event_loop);
             }
@@ -610,8 +624,9 @@ mod tests {
 
     #[test]
     fn the_confirm_button_follows_the_layout() {
-        let enter = |b, f, l| nav(b, f, l) == Some(Nav::Confirm);
-        let back = |b, f, l| nav(b, f, l) == Some(Nav::Back);
+        let does = |b, f, l| nav(b, menu_buttons(f, l));
+        let enter = |b, f, l| does(b, f, l) == Some(Nav::Confirm);
+        let back = |b, f, l| does(b, f, l) == Some(Nav::Back);
         let (label, position) = (ButtonLayout::ByLabel, ButtonLayout::ByPosition);
         assert!(enter(Button::South, Some(Family::Ps5), position));
         assert!(back(Button::East, Some(Family::XboxOne), position));
@@ -621,14 +636,18 @@ mod tests {
         assert!(back(Button::South, Some(Family::SwitchPro), position));
         assert!(back(PAUSE, None, label));
         assert_eq!(
-            nav(Button::DpadUp, None, label),
+            does(Button::DpadUp, None, label),
             Some(Nav::Arrow(Direction::Up))
         );
         assert_eq!(
-            nav(Button::DpadRight, None, label),
+            does(Button::DpadRight, None, label),
             Some(Nav::Arrow(Direction::Right))
         );
-        assert!(nav(Button::Guide, None, label).is_none());
+        assert_eq!(
+            does(Button::RightShoulder, None, label),
+            Some(Nav::Tab(true))
+        );
+        assert!(does(Button::Guide, None, label).is_none());
     }
 
     #[test]

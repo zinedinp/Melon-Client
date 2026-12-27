@@ -8,6 +8,7 @@ pub mod edit_box;
 pub mod layout;
 pub mod multiline_edit;
 pub mod options_list;
+pub mod pad_hints;
 pub mod progress_bar;
 pub mod row_icon;
 pub mod scroll_list;
@@ -148,6 +149,16 @@ impl<'a> Ui<'a> {
         self.push_target(rect, None, true);
     }
 
+    /// [`Self::hover_target`] for a tab of a tab bar, `selected` or not.
+    pub(crate) fn tab_target(&mut self, rect: Rect, selected: bool) {
+        self.push_target(rect, None, true);
+        if let Some(target) = self.targets.as_mut().and_then(|targets| targets.last_mut())
+            && target.full == rect
+        {
+            target.tab = Some(selected);
+        }
+    }
+
     /// [`Self::hover_target`] for a slider, whose handle left and right drag.
     pub(crate) fn slide_target(&mut self, rect: Rect, slide: crate::nav::Slide) {
         self.push_target(rect, Some(slide), true);
@@ -173,6 +184,7 @@ impl<'a> Ui<'a> {
                 area: self.clip,
                 slide,
                 shows_hover,
+                tab: None,
             });
         }
     }

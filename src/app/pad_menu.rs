@@ -6,19 +6,99 @@
 use std::time::Instant;
 
 use melon_gui::input_state::set_left_held;
-use melon_gui::nav::{Direction, MenuNav, MenuStep};
+use melon_gui::nav::{Direction, MenuStep};
 use melon_gui::screen::{ScreenAction, TextEvent};
+use melon_gui::widgets::pad_hints::PadHint;
+use melon_settings::input::pad::{PadAction, PadBind, PadBinds};
 use winit::event_loop::ActiveEventLoop;
 
 use super::RunningState;
 use super::pads::Pads;
 
+/// The hints shown at once.
+pub(super) type Hints = [Option<PadHint>; 4];
+
+/// What the buttons do on the top screen: select what the pointer is on, go back
+/// if the screen `closes`, the bumpers through its tabs.
+fn menu_hints(pads: &Pads, closes: bool) -> Hints {
+    let (confirm, back) = pads.menu_buttons;
+    let on = pads.menu.focused(pads.pointer);
+    [
+        on.filter(|target| target.slide.is_none())
+            .map(|_| PadHint::new(confirm.name(), "melon.controller.hint.select")),
+        on.filter(|target| target.slide.is_some())
+            .map(|_| PadHint::pair("dpad_left", "dpad_right", "melon.controller.hint.change")),
+        closes.then(|| PadHint::new(back.name(), "melon.controller.hint.back")),
+        pads.menu.has_tabs().then(|| {
+            PadHint::pair(
+                "left_shoulder",
+                "right_shoulder",
+                "melon.controller.hint.tab",
+            )
+        }),
+    ]
+}
+
+/// What the buttons do in an open inventory, with a stack `carried` or not, by the
+/// player's binds.
+fn inventory_hints(binds: &PadBinds, carried: bool) -> Hints {
+    let hint = |action, text| match binds.get(action) {
+        PadBind::Button(button) => Some(PadHint::new(button.name(), text)),
+        PadBind::Unbound | PadBind::Extra(_) => None,
+    };
+    if carried {
+        [
+            hint(PadAction::Pickup, "melon.controller.hint.place"),
+            hint(PadAction::PickupHalf, "melon.controller.hint.placeOne"),
+            hint(PadAction::DropItem, "melon.controller.hint.drop"),
+            hint(PadAction::Close, "melon.controller.hint.back"),
+        ]
+    } else {
+        [
+            hint(PadAction::Pickup, "melon.controller.hint.take"),
+            hint(PadAction::PickupHalf, "melon.controller.hint.takeHalf"),
+            hint(PadAction::QuickMove, "melon.controller.hint.quickMove"),
+            hint(PadAction::Close, "melon.controller.hint.close"),
+        ]
+    }
+}
+
+/// What the frame's draw needs of the controller.
+pub(super) struct PadDraw<'a> {
+    /// The top screen's widgets are listed in its [`Pads::menu`].
+    pub(super) pads: &'a mut Pads,
+    /// Whether a controller leads: its pointer's widget is outlined, the hints show.
+    pub(super) leads: bool,
+    /// An inventory is open in the world, with a stack carried or not.
+    inventory: Option<bool>,
+}
+
+impl PadDraw<'_> {
+    /// The hints to show: the top screen's (which `closes` on back or not), else the
+    /// open inventory's; `None` while playing.
+    pub(super) fn into_hints(self, closes: Option<bool>, binds: &PadBinds) -> Option<Hints> {
+        match closes {
+            Some(closes) => Some(menu_hints(self.pads, closes)),
+            None => self
+                .inventory
+                .map(|carried| inventory_hints(binds, carried)),
+        }
+    }
+}
+
 impl Pads {
-    /// Where the top screen's widgets are listed as it is drawn, and the pointer to
-    /// outline the widget under, if a controller `leads`.
-    pub(super) fn menu_targets(&mut self, leads: bool) -> (&mut MenuNav, Option<(f32, f32)>) {
-        let pointer = leads.then_some(self.pointer);
-        (&mut self.menu, pointer)
+    /// For the frame's draw, a controller leading or not, an inventory open with a
+    /// stack carried or not.
+    pub(super) fn draw(
+        &mut self,
+        input: &super::input::InputState,
+        inventory: Option<bool>,
+    ) -> PadDraw<'_> {
+        PadDraw {
+            pads: self,
+            leads: input.pad_leads(),
+            inventory,
+        }
     }
 }
 
@@ -46,7 +126,26 @@ impl RunningState {
     pub(super) fn menu_arrow(&mut self, dir: Direction, event_loop: &ActiveEventLoop) {
         self.pad_takes_over();
         let step = self.pads.menu.arrow(self.pads.pointer, dir);
+        if step != MenuStep::None {
+            self.env.audio.play_focus();
+        }
         self.menu_step(step, event_loop);
+    }
+
+    /// A bumper: a click on the tab after the selected one (`next`) or before it;
+    /// the pointer stays.
+    pub(super) fn menu_tab(&mut self, next: bool, event_loop: &ActiveEventLoop) {
+        let Some((x, y)) = self.pads.menu.tab(next) else {
+            return;
+        };
+        let ctx = self.env.ctx(self.scale());
+        let Some(screen) = self.screens.top_mut() else {
+            return;
+        };
+        let action = screen.on_click(x, y, &ctx);
+        screen.on_mouse_up(x, y, &ctx);
+        self.apply(action, event_loop);
+        self.cursor_moved();
     }
 
     /// The sticks on the top screen: the left one as arrows, the right one as the
