@@ -386,10 +386,10 @@ impl RunningState {
             WindowEvent::KeyboardInput { event, .. } => self.keyboard(&event, event_loop),
             WindowEvent::Ime(Ime::Commit(text)) => self.ime_commit(&text, event_loop),
             WindowEvent::Ime(Ime::Preedit(text, _)) => {
-                self.ime_events(vec![TextEvent::Preedit(text)], event_loop);
+                self.typed(vec![TextEvent::Preedit(text)], event_loop);
             }
             WindowEvent::Ime(Ime::Disabled) => {
-                self.ime_events(vec![TextEvent::Preedit(String::new())], event_loop);
+                self.typed(vec![TextEvent::Preedit(String::new())], event_loop);
             }
             WindowEvent::DroppedFile(path) => {
                 let ctx = self.env.ctx(self.scale());
@@ -527,11 +527,12 @@ impl RunningState {
                 .filter(|c| !c.is_control())
                 .map(TextEvent::Char),
         );
-        self.ime_events(events, event_loop);
+        self.typed(events, event_loop);
     }
 
-    /// What an input method typed, to the world's overlay (the chat) or the top screen.
-    fn ime_events(&mut self, events: Vec<TextEvent>, event_loop: &ActiveEventLoop) {
+    /// What an input method or a controller's keyboard typed, to the world's overlay
+    /// (the chat) or the top screen.
+    pub(super) fn typed(&mut self, events: Vec<TextEvent>, event_loop: &ActiveEventLoop) {
         if self.world.is_some() && !self.paused() {
             self.world_key(
                 &Key::Unidentified(NativeKey::Unidentified),

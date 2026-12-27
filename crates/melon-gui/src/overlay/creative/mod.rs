@@ -478,6 +478,10 @@ impl Overlay for CreativeOverlay {
         self.tab_type() == TabType::Search
     }
 
+    fn text_field(&self) -> Option<crate::widgets::Rect> {
+        self.search_rect()
+    }
+
     fn effects_panel(&self) -> Option<crate::hud::effects::EffectsPanel> {
         Some(crate::hud::effects::EffectsPanel {
             left: self.left,

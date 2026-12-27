@@ -340,6 +340,12 @@ pub trait Overlay {
         false
     }
 
+    /// Where the overlay's text field is on screen, if it shows one: the confirm
+    /// button on it brings up a controller's keyboard.
+    fn text_field(&self) -> Option<crate::widgets::Rect> {
+        None
+    }
+
     /// The OS cursor it asks for (`GuiGraphicsExtractor.requestCursor`).
     fn cursor(&self) -> CursorKind {
         CursorKind::Default

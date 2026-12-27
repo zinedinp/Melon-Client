@@ -9,6 +9,7 @@ pub mod layout;
 pub mod multiline_edit;
 pub mod options_list;
 pub mod pad_hints;
+pub mod pad_keyboard;
 pub mod progress_bar;
 pub mod row_icon;
 pub mod scroll_list;
@@ -144,6 +145,17 @@ impl<'a> Ui<'a> {
         self.push_target(rect, None, false);
     }
 
+    /// [`Self::target`] for a text field: the confirm button on it brings up the
+    /// controller's keyboard.
+    pub fn text_target(&mut self, rect: Rect) {
+        self.push_target(rect, None, false);
+        if let Some(target) = self.targets.as_mut().and_then(|targets| targets.last_mut())
+            && target.full == rect
+        {
+            target.text = true;
+        }
+    }
+
     /// [`Self::target`] for a widget that shows the pointer on it itself.
     pub(crate) fn hover_target(&mut self, rect: Rect) {
         self.push_target(rect, None, true);
@@ -185,6 +197,7 @@ impl<'a> Ui<'a> {
                 slide,
                 shows_hover,
                 tab: None,
+                text: false,
             });
         }
     }

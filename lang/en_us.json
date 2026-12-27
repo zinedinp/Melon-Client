@@ -202,6 +202,8 @@
   "melon.controller.hint.place": "Place",
   "melon.controller.hint.placeOne": "Place One",
   "melon.controller.hint.done": "Done",
+  "melon.controller.hint.delete": "Delete",
+  "melon.controller.hint.space": "Space",
   "melon.controller.hint.drop": "Drop",
   "melon.controller.join.ignore": "Ignore",
   "melon.lowMemory.gpu.title": "GPU memory full, freeing memory",

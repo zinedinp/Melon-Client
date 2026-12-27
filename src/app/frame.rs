@@ -598,10 +598,13 @@ fn draw_screens(
             let color = if held { HELD_COLOR } else { [1.0; 4] };
             push_outline(draw_list, env.gui_assets.white, target.rect, color);
         }
+        let size = scale.virtual_size();
+        let mut ui = Ui::new(draw_list, &env.gui_assets, &env.lang, size);
+        if let Some(keyboard) = &pad.pads.keyboard {
+            keyboard.keys.draw(&mut ui);
+        }
         let closes = shown.last().map(|screen| screen.closes_on_escape());
         if let Some(hints) = pad.into_hints(closes, &env.config.input.pad.binds) {
-            let size = scale.virtual_size();
-            let mut ui = Ui::new(draw_list, &env.gui_assets, &env.lang, size);
             melon_gui::widgets::pad_hints::draw(&mut ui, &hints);
         }
     }

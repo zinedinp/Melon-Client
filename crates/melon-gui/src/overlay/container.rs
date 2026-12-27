@@ -659,6 +659,21 @@ impl Overlay for ContainerOverlay {
         self.kind == ContainerKind::Anvil || self.book.as_ref().is_some_and(RecipeBookPanel::typing)
     }
 
+    /// The recipe book's search field, or the menu's own (the anvil's name).
+    fn text_field(&self) -> Option<crate::widgets::Rect> {
+        if let Some(rect) = self.book.as_ref().and_then(RecipeBookPanel::search_rect) {
+            return Some(rect);
+        }
+        let field = self.screen.as_ref()?.text_field()?;
+        let (left, top) = (self.layout.left(), self.layout.top());
+        Some(crate::widgets::Rect::new(
+            left + field.x,
+            top + field.y,
+            field.w,
+            field.h,
+        ))
+    }
+
     /// `AbstractMountInventoryScreen.extractBackground`.
     fn entity_preview(&self) -> Option<EntityPreview> {
         let ContainerKind::Mount { look, .. } = self.kind else {

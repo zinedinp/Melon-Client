@@ -42,6 +42,8 @@ pub struct Target {
     /// A tab of a tab bar, and whether it is the one selected: the bumpers go
     /// through them.
     pub tab: Option<bool>,
+    /// A text field: the confirm button on it brings up the controller's keyboard.
+    pub text: bool,
 }
 
 impl Target {
@@ -194,6 +196,21 @@ impl MenuNav {
     #[must_use]
     pub fn has_tabs(&self) -> bool {
         self.tab(true).is_some()
+    }
+
+    /// Where the pointer starts on a screen just opened: its top left target, tabs
+    /// (the bumpers') aside.
+    #[must_use]
+    pub fn first(&self) -> Option<(f32, f32)> {
+        self.targets
+            .iter()
+            .filter(|target| target.whole() && target.tab.is_none())
+            .min_by(|a, b| {
+                (a.rect.y, a.rect.x)
+                    .partial_cmp(&(b.rect.y, b.rect.x))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .map(Target::at)
     }
 
     /// The target nearest to `pointer`, whole ones first.
@@ -383,6 +400,7 @@ mod tests {
             slide: None,
             shows_hover: true,
             tab: None,
+            text: false,
         }
     }
 
@@ -448,6 +466,8 @@ mod tests {
         assert_eq!(moved(nav.settle((300.0, 0.0))), (200.0, 70.0));
         assert_eq!(nav.settle((200.0, 70.0)), MenuStep::None);
         assert_eq!(MenuNav::default().settle((1.0, 1.0)), MenuStep::None);
+        assert_eq!(nav.first(), Some((200.0, 70.0)), "a new screen's top left");
+        assert_eq!(MenuNav::default().first(), None);
     }
 
     #[test]
@@ -472,6 +492,7 @@ mod tests {
             slide: None,
             shows_hover: false,
             tab: None,
+            text: false,
         })
     }
 

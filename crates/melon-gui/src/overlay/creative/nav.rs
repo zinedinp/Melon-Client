@@ -2,12 +2,12 @@
 //! it in): the picker or the inventory tab's slots, the hotbar, and the tabs above
 //! and below the panel.
 
-use super::{COLUMNS, CreativeOverlay, ROWS, Slot, TAB_HEIGHT, TAB_WIDTH};
+use super::{COLUMNS, CreativeOverlay, ROWS, SEARCH_BOX, Slot, TAB_HEIGHT, TAB_WIDTH};
 use crate::nav::{Direction, GroupHint, Node, Role};
 use crate::overlay::OverlayNode;
 use crate::overlay::menu_layout::SLOT_SIZE;
 use crate::widgets::Rect;
-use melon_world::creative_tabs::{Row, tabs};
+use melon_world::creative_tabs::{Row, TabType, tabs};
 use melon_world::inventory;
 
 /// Where Tab finds the tab rows: the top one before everything, the bottom one after.
@@ -15,6 +15,13 @@ const TOP_TABS: i32 = -1;
 const BOTTOM_TABS: i32 = 12;
 
 impl CreativeOverlay {
+    /// The search tab's field on screen, a pixel around its text.
+    pub(super) fn search_rect(&self) -> Option<Rect> {
+        let (x, y, w, h) = SEARCH_BOX;
+        (self.tab_type() == TabType::Search)
+            .then(|| Rect::new(self.left + x - 1.0, self.top + y - 1.0, w + 2.0, h + 2.0))
+    }
+
     pub(super) fn nav_nodes(&self) -> Vec<Node<OverlayNode>> {
         let slots = self.slots().map(|(index, slot, (x, y))| {
             let role = match slot {
@@ -48,7 +55,15 @@ impl CreativeOverlay {
             };
             Node::new(OverlayNode::Widget(index), rect, group)
         });
-        slots.chain(tabs).collect()
+        // The search field after the tabs: a controller types there by its keyboard.
+        let search = self.search_rect().map(|rect| {
+            let group = GroupHint::Named {
+                name: "creative.search".to_owned(),
+                order: 0,
+            };
+            Node::new(OverlayNode::Widget(self.tabs.len()), rect, group)
+        });
+        slots.chain(tabs).chain(search).collect()
     }
 
     /// An arrow off the picker's top or bottom row scrolls it a row.

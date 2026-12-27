@@ -4,6 +4,7 @@ use pumpkin_data::item_stack::ItemStack;
 
 use super::{Frame, Loader, MenuDraw, MenuScreen};
 use crate::hud::item_slot;
+use crate::nav::{Node, Role};
 use crate::overlay::container_input::MouseButtonKind;
 use crate::overlay::{OverlayAction, OverlayContext};
 use crate::screen::TextEvent;
@@ -17,6 +18,8 @@ use melon_world::inventory::{empty, stacks_equal};
 const MAX_NAME: usize = 50;
 /// Where the field's text starts and how wide it is.
 const FIELD: (f32, f32, f32) = (62.0, 24.0, 103.0);
+/// How high the field takes clicks.
+const FIELD_HEIGHT: f32 = 12.0;
 /// `ExperienceItemCost` limit: from here an anvil job is too expensive.
 const TOO_EXPENSIVE: i16 = 40;
 
@@ -160,6 +163,24 @@ impl MenuScreen for AnvilScreen {
             .collect()
     }
 
+    /// The name field, for a controller to go to and type in by its keyboard.
+    fn nav_nodes(&self, _menu: &melon_world::inventory::OpenContainer) -> Vec<Node<()>> {
+        vec![super::nav_button(
+            (FIELD.0, FIELD.1, FIELD.2, FIELD_HEIGHT),
+            Role::BeforeInput,
+            0,
+        )]
+    }
+
+    fn text_field(&self) -> Option<crate::widgets::Rect> {
+        Some(crate::widgets::Rect::new(
+            FIELD.0,
+            FIELD.1,
+            FIELD.2,
+            FIELD_HEIGHT,
+        ))
+    }
+
     /// `name.mouseClicked`: the cursor where the click landed.
     fn press(
         &mut self,
@@ -169,8 +190,8 @@ impl MenuScreen for AnvilScreen {
     ) -> Option<OverlayAction> {
         let menu = ctx.container.as_deref()?;
         let (x, y) = frame.local();
-        let inside =
-            (FIELD.0..FIELD.0 + FIELD.2).contains(&x) && (FIELD.1..FIELD.1 + 12.0).contains(&y);
+        let inside = (FIELD.0..FIELD.0 + FIELD.2).contains(&x)
+            && (FIELD.1..FIELD.1 + FIELD_HEIGHT).contains(&y);
         if menu.slots[0].is_empty() || !inside {
             return None;
         }

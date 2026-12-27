@@ -524,6 +524,10 @@ impl Overlay for InventoryOverlay {
         self.book.typing()
     }
 
+    fn text_field(&self) -> Option<crate::widgets::Rect> {
+        self.book.search_rect()
+    }
+
     fn effects_panel(&self) -> Option<crate::hud::effects::EffectsPanel> {
         Some(crate::hud::effects::EffectsPanel {
             left: self.layout.menu.left(),

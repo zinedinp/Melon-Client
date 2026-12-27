@@ -291,6 +291,12 @@ pub(crate) trait MenuScreen {
         Vec::new()
     }
 
+    /// The screen's text field, relative to the panel: the confirm button on it
+    /// brings up a controller's keyboard.
+    fn text_field(&self) -> Option<crate::widgets::Rect> {
+        None
+    }
+
     /// An arrow `dir` from node `index` of [`Self::nav_nodes`]: `true` when the
     /// screen scrolled its list instead, the focus staying where it is.
     fn nav_scroll(&mut self, _index: usize, _dir: Direction, _menu: &OpenContainer) -> bool {

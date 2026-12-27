@@ -18,6 +18,14 @@ use melon_settings::input::InputBind;
 use melon_settings::options::ChatToggle;
 use melon_world::pick::Hit;
 
+/// Where a controller's keyboard types in a world.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PadText {
+    Chat,
+    /// An inventory's text field, where it is on screen.
+    Field(melon_gui::widgets::Rect),
+}
+
 /// The menus the server opens and what the overlays keep of them.
 #[derive(Default)]
 pub(super) struct Menus {
@@ -54,6 +62,27 @@ impl InWorld {
             OverlayKind::Chat | OverlayKind::Switcher => false,
         };
         (slots && !self.mods_modal()).then(|| !self.inventory.carried().is_empty())
+    }
+
+    /// What a controller's keyboard would type into: the chat, or the open
+    /// inventory's text field with the pointer on it.
+    pub fn pad_text(&self) -> Option<PadText> {
+        let overlay = self.overlay.as_ref().filter(|_| !self.mods_modal())?;
+        if overlay.kind() == OverlayKind::Chat {
+            return Some(PadText::Chat);
+        }
+        let (x, y) = self.keys.mouse;
+        overlay
+            .text_field()
+            .filter(|field| field.contains(x, y))
+            .map(PadText::Field)
+    }
+
+    /// Whether a text field of the open overlay has the keys.
+    pub fn overlay_typing(&self) -> bool {
+        self.overlay
+            .as_ref()
+            .is_some_and(|overlay| overlay.typing())
     }
 
     /// Which overlay is open, if any.

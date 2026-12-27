@@ -81,6 +81,9 @@ impl PadDraw<'_> {
     /// The hints to show: the top screen's (which `closes` on back or not), else the
     /// open inventory's; `None` while playing.
     pub(super) fn into_hints(self, closes: Option<bool>, binds: &PadBinds) -> Option<Hints> {
+        if self.pads.keyboard.is_some() {
+            return Some(super::pad_keyboard::keyboard_hints(self.pads.menu_buttons));
+        }
         match closes {
             Some(closes) => Some(menu_hints(self.pads, closes)),
             None => self
@@ -123,8 +126,48 @@ impl RunningState {
         {
             return;
         }
-        let step = self.pads.menu.settle(self.pads.pointer);
+        let step = if self.pads.fresh {
+            // A new screen starts at its top left, once it is drawn.
+            let Some(at) = self.pads.menu.first() else {
+                return;
+            };
+            self.pads.fresh = false;
+            MenuStep::Move { at }
+        } else {
+            self.pads.menu.settle(self.pads.pointer)
+        };
         self.menu_step(step, event_loop);
+    }
+
+    /// Once a frame: follows the screens opening and closing. A screen come back
+    /// to has the pointer where it was left, a new one at its first widget.
+    pub(super) fn menu_trail(&mut self, event_loop: &ActiveEventLoop) {
+        let leads = self.input.pad_leads();
+        let pointer = self.pads.pointer;
+        let open = self.screens.len();
+        let trail = &mut self.pads.trail;
+        let same = self
+            .screens
+            .ids()
+            .zip(trail.iter())
+            .take_while(|(id, seen)| *id == seen.0)
+            .count();
+        if same == open && same == trail.len() {
+            match trail.last_mut() {
+                Some(top) if leads => top.1 = pointer,
+                Some(_) | None => self.pads.fresh = false,
+            }
+            return;
+        }
+        let back = same == open;
+        trail.truncate(same);
+        trail.extend(self.screens.ids().skip(same).map(|id| (id, pointer)));
+        // The old screen's widgets are nothing to go to.
+        self.pads.menu.clear();
+        self.pads.fresh = leads && !back && open > 0;
+        if let (true, true, Some(&(_, at))) = (leads, back, self.pads.trail.last()) {
+            self.menu_step(MenuStep::Move { at }, event_loop);
+        }
     }
 
     /// The d-pad or the left stick on the top screen.
@@ -180,8 +223,17 @@ impl RunningState {
             self.env.audio.play_focus();
             return;
         }
-        let on_widget =
-            self.input.pad_leads() && self.pads.menu.focused(self.pads.pointer).is_some();
+        let on = self
+            .pads
+            .menu
+            .focused(self.pads.pointer)
+            .filter(|_| self.input.pad_leads());
+        let on_widget = on.is_some();
+        let field = on.filter(|target| target.text).map(|target| target.rect);
+        if let Some(field) = field {
+            // Before the click: a screen it opens is not the field's.
+            self.keyboard_for_screen(field);
+        }
         let (x, y) = self.gui_cursor();
         let ctx = self.env.ctx(self.scale());
         let Some(screen) = self.screens.top_mut() else {

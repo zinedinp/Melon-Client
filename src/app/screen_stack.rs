@@ -17,6 +17,26 @@ impl ScreenStack {
         self.screens.is_empty()
     }
 
+    /// How many screens are open.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.screens.len()
+    }
+
+    /// The open screens bottom first, each by an id it keeps while it is open
+    /// (where it lives): what tells a screen come back to from one newly opened.
+    pub fn ids(&self) -> impl Iterator<Item = usize> + '_ {
+        self.screens
+            .iter()
+            .map(|screen| std::ptr::from_ref(screen.as_ref()).cast::<()>().addr())
+    }
+
+    /// The top screen's id of [`Self::ids`].
+    #[must_use]
+    pub fn top_id(&self) -> Option<usize> {
+        self.ids().last()
+    }
+
     pub fn top(&self) -> Option<&dyn Screen> {
         self.screens.last().map(Box::as_ref)
     }

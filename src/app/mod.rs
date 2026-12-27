@@ -12,6 +12,7 @@ mod hdr;
 mod heartbeat;
 pub mod input;
 mod low_memory;
+mod pad_keyboard;
 mod pad_menu;
 mod pads;
 mod reload;

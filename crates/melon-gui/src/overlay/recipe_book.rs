@@ -509,6 +509,13 @@ impl RecipeBookPanel {
         self.covers_menu(self.size.0)
     }
 
+    /// The search field on screen, while the book is open.
+    pub(crate) fn search_rect(&self) -> Option<crate::widgets::Rect> {
+        let (xo, yo) = self.origin();
+        (self.visible && self.popup.is_none())
+            .then(|| crate::widgets::Rect::new(xo + SEARCH.0, yo + SEARCH.1, SEARCH.2, SEARCH.3))
+    }
+
     /// The search field has the keys.
     pub(crate) fn typing(&self) -> bool {
         self.visible && self.focused

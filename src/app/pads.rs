@@ -54,6 +54,13 @@ pub(super) struct Pads {
     pub(super) pointer: (f32, f32),
     /// The buttons that confirm and go back in menus on the controller in hand.
     pub(super) menu_buttons: (Button, Button),
+    /// The keyboard on screen while a controller types.
+    pub(super) keyboard: Option<super::pad_keyboard::Keyboard>,
+    /// The open screens by their ids, each with where the pointer was on it: a
+    /// screen come back to has it there again.
+    pub(super) trail: Vec<(usize, (f32, f32))>,
+    /// The top screen is new: the pointer goes to its first widget once drawn.
+    pub(super) fresh: bool,
 }
 
 impl Pads {
@@ -91,6 +98,9 @@ impl Pads {
             menu: MenuNav::default(),
             pointer: (0.0, 0.0),
             menu_buttons: menu_buttons(None, ButtonLayout::ByLabel),
+            keyboard: None,
+            trail: Vec::new(),
+            fresh: false,
         };
         pads.apply(settings);
         pads
@@ -245,7 +255,7 @@ fn overlay_key(action: PadAction, binds: &melon_settings::input::KeyBinds) -> Op
 }
 
 /// The d-pad as the arrow keys.
-fn dpad_arrow(button: Button) -> Option<Direction> {
+pub(super) fn dpad_arrow(button: Button) -> Option<Direction> {
     Some(match button {
         Button::DpadUp => Direction::Up,
         Button::DpadDown => Direction::Down,
@@ -303,6 +313,8 @@ impl RunningState {
             self.pad_event(event, event_loop);
         }
         self.pads.events = events;
+        self.keyboard_sync();
+        self.menu_trail(event_loop);
         self.menu_settle(event_loop);
         self.pad_frame(event_loop);
     }
@@ -347,7 +359,12 @@ impl RunningState {
             pad_input(&mut self.input.last_input, &mut self.pads.told_active, now);
             self.pad_takes_over();
         }
-        if self.screens.top().is_some() {
+        if self.pads.keyboard.is_some() {
+            self.pads.wheel.reset();
+            if let Some(dir) = self.pads.stick.update(state.stick(Side::Left), now) {
+                self.keyboard_arrow(dir);
+            }
+        } else if self.screens.top().is_some() {
             let (left, right) = (state.stick(Side::Left), state.stick(Side::Right));
             self.menu_sticks(left, right, now, event_loop);
         } else {
@@ -447,7 +464,9 @@ impl RunningState {
                 self.pads.menu_buttons = buttons;
                 let menu = nav(button, buttons);
                 self.pad_takes_over();
-                if self.screens.top().is_some() {
+                if down && self.pads.keyboard.is_some() {
+                    self.keyboard_button(button, event_loop);
+                } else if self.screens.top().is_some() {
                     if down {
                         self.menu_nav(menu, event_loop);
                     }
@@ -521,6 +540,7 @@ impl RunningState {
             self.world_escape(event_loop);
             return;
         }
+        let confirms = down && actions.contains(&PadAction::Pickup);
         let mut keys: Vec<_> = actions
             .into_iter()
             .filter_map(|action| overlay_key(action, &config.input.binds))
@@ -545,6 +565,9 @@ impl RunningState {
             if !matches!(result, ScreenAction::None) {
                 self.apply(result, event_loop);
             }
+        }
+        if confirms {
+            self.keyboard_for_overlay();
         }
     }
 
