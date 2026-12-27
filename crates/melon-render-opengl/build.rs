@@ -1,7 +1,5 @@
 //! Melon's shaders as GLSL 330 for the GL floor (`shaders/glsl.rs`).
 
-use std::process::Command;
-
 include!("../../shaders/spirv.rs");
 include!("../../shaders/glsl.rs");
 

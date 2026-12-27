@@ -21,7 +21,7 @@ pub struct PackStage {
 
 /// One graphics API.
 pub trait Platform: Sized + 'static {
-    type B: Backend + melon_base::gfx::ui::UiShaders;
+    type B: Backend + melon_base::gfx::ui::UiShaders + majestix_aa::AaShaders;
     /// The way from the frame to the window: Vulkan's HDR output.
     type Output: crate::output::Output<Self::B>;
     /// GPU time and shading per pass: Vulkan's queries.

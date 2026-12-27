@@ -23,6 +23,7 @@ keinbonus.workspace = true
 anyhow.workspace = true
 glam.workspace = true
 image.workspace = true
+majestix-aa.workspace = true
 majestix-core.workspace = true
 miraculix.workspace = true
 numerobis.workspace = true
@@ -39,6 +40,11 @@ melon-world = { path = "../melon-world", features = ["test-support"] }
 pumpkin-data.workspace = true
 ash.workspace = true
 majestix-vk.workspace = true
+majestix-aa = { workspace = true, features = ["vk"] }
+
+# Melon's shaders as SPIR-V (`shaders/spirv.rs`).
+[build-dependencies]
+majestix-shader-build.workspace = true
 
 [lints.rust]
 unreachable_pub = "warn"

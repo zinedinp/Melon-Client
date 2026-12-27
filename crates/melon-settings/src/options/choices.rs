@@ -109,6 +109,100 @@ impl Cycle for PresentMode {
     ];
 }
 
+/// How the world's edges are smoothed (Melon's own option). A shader pack
+/// that draws the world brings its own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AntiAliasing {
+    #[default]
+    Off,
+    /// One pass over the finished image that softens its edges.
+    Fxaa,
+}
+
+impl AntiAliasing {
+    /// The `options.txt` value.
+    #[must_use]
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Fxaa => "fxaa",
+        }
+    }
+
+    #[must_use]
+    pub fn from_id(id: &str) -> Self {
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|method| method.id() == id)
+            .unwrap_or_default()
+    }
+
+    #[must_use]
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Off => "melon.options.antiAliasing.off",
+            Self::Fxaa => "melon.options.antiAliasing.fxaa",
+        }
+    }
+
+    #[must_use]
+    pub fn tooltip_key(self) -> &'static str {
+        match self {
+            Self::Off => "melon.options.antiAliasing.off.tooltip",
+            Self::Fxaa => "melon.options.antiAliasing.fxaa.tooltip",
+        }
+    }
+}
+
+impl Cycle for AntiAliasing {
+    const ALL: &'static [Self] = &[Self::Off, Self::Fxaa];
+}
+
+/// How much work [`AntiAliasing`] puts in, for the methods that have no
+/// sample count (Melon's own option).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AntiAliasingQuality {
+    Low,
+    #[default]
+    Medium,
+    High,
+}
+
+impl AntiAliasingQuality {
+    /// The `options.txt` value.
+    #[must_use]
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+        }
+    }
+
+    #[must_use]
+    pub fn from_id(id: &str) -> Self {
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|quality| quality.id() == id)
+            .unwrap_or_default()
+    }
+
+    #[must_use]
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Low => "melon.options.antiAliasingQuality.low",
+            Self::Medium => "melon.options.antiAliasingQuality.medium",
+            Self::High => "melon.options.antiAliasingQuality.high",
+        }
+    }
+}
+
+impl Cycle for AntiAliasingQuality {
+    const ALL: &'static [Self] = &[Self::Low, Self::Medium, Self::High];
+}
+
 /// The speakers sounds are rendered for (Melon's own option; vanilla
 /// leaves this to OpenAL Soft's `alsoft.conf`). `Auto` opens the device
 /// with the channels it prefers.

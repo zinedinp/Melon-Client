@@ -21,9 +21,9 @@ vulkan = ["gfx", "dep:ash", "dep:majestix-vk"]
 # The OpenGL parts of `gfx`: GL 3.3+ or GLES 3.0+ through glutin.
 opengl = ["gfx", "dep:glutin", "dep:majestix-gl"]
 # The Direct3D 12 parts of `gfx`; without effect but on Windows.
-directx12 = ["gfx", "numerobis/directx", "dep:majestix-dxgi", "dep:majestix-dx12", "dep:majestix-hlsl"]
+directx12 = ["gfx", "numerobis/directx", "dep:majestix-dxgi", "dep:majestix-dx12", "majestix-shader-build/directx"]
 # The same for Direct3D 11.
-directx11 = ["gfx", "numerobis/directx", "dep:majestix-dxgi", "dep:majestix-dx11", "dep:majestix-hlsl"]
+directx11 = ["gfx", "numerobis/directx", "dep:majestix-dxgi", "dep:majestix-dx11", "majestix-shader-build/directx"]
 # Controller and keyboard glyphs and controller pictures, embedded
 # (`glyphs`, from `assets/controller/`).
 glyphs = []
@@ -80,11 +80,10 @@ winit.workspace = true
 x25519-dalek = { workspace = true, optional = true }
 zip.workspace = true
 
-# The SPIR-V names GL binds by, written before SPIRV-Cross translates
-# (`opengl`), and the UI's DXIL and DXBC (`directx12`, `directx11`).
+# The UI's shaders as SPIR-V, as GLSL (`opengl`), and as DXIL and DXBC
+# (`directx12`, `directx11`).
 [build-dependencies]
-majestix-core.workspace = true
-majestix-hlsl = { workspace = true, features = ["cli"], optional = true }
+majestix-shader-build = { workspace = true, features = ["gl"] }
 
 [target.'cfg(windows)'.dependencies]
 majestix-dx11 = { workspace = true, optional = true }

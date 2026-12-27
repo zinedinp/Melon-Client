@@ -218,7 +218,7 @@ There are three kinds of shaders, and each has its own path.
 **Melon's own shaders** (the world, sky, particles, culling, HDR output, UI):
 
 - The sources are GLSL in `shaders/`: one file per stage (`.vert`, `.frag`, `.comp`), with shared code in `.glsl` includes (`shaders/hdr/` for the HDR output, `crates/melon-base/shaders/` for the UI). There is one source for every API. Never write a per-API copy of a shader.
-- The build fragments in `shaders/*.rs` are pulled into the backend crates' `build.rs` with `include!`:
+- The build fragments in `shaders/*.rs` are pulled into the backend crates' `build.rs` with `include!`. They hold only Melon's lists; the steps themselves (glslc, spirv-val, SPIRV-Cross, DXC) are `majestix-shader-build`'s, shared with majestix' own crates:
   1. `spirv.rs`: `glslc` compiles each shader to SPIR-V for Vulkan 1.0, and `spirv-val` checks it. Vulkan uses this SPIR-V as it is.
   2. `glsl.rs` (OpenGL): built again with `MELON_GL_FLOOR`, renamed the way majestix-gl binds, and turned into GLSL 330 by `spirv-cross`. Vertex shaders come twice, for depth zero to one and for GL's -1 to 1.
   3. `dxil.rs` (Direct3D 12): SPIRV-Cross and DXC through majestix-hlsl, to DXIL for shader model 6.0 and 6.8.

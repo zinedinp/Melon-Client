@@ -81,6 +81,7 @@ impl<P: Platform> Renderer<P> {
             presenter: Some(presenter),
             post: parts.post,
             blur: parts.blur,
+            aa: crate::aa::Aa::new(),
             inputs: crate::pass::inputs::Inputs::new(),
             oit: crate::pass::oit::Oit::new(),
             device_info: info,

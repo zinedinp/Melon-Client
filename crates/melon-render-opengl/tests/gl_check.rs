@@ -15,6 +15,7 @@ mod frame;
 use frame::{How, TOLERANCE, compare, draw, has_terrain, hidden_window};
 use image::RgbaImage;
 use melon_render::Platform;
+use melon_render::aa::{Method, Quality};
 use melon_render_opengl::GlPlatform;
 use melon_render_vulkan::VulkanPlatform;
 use winit::application::ApplicationHandler;
@@ -67,19 +68,24 @@ impl Check {
                 None
             }
         };
-        if let Some((image, oit)) = &vulkan {
-            if !has_terrain(image) {
+        if let Some(Frames { plain, oit, fxaa }) = &vulkan {
+            if !has_terrain(plain) {
                 self.failed
                     .push("Vulkan drew no terrain face at the centre".into());
             }
-            self.expect_same("Vulkan's order-independent frame", (oit, image), true);
+            self.expect_same("Vulkan's order-independent frame", (oit, plain), true);
+            self.expect_smoothed("Vulkan's FXAA frame", fxaa, plain);
         }
         for (name, gl_floor) in [("GL 4.6", false), ("GL 3.3 alone", true)] {
             melon_base::gfx::switches::set(melon_base::gfx::switches::Switches {
                 gl_floor,
                 ..melon_base::gfx::switches::Switches::from_env()
             });
-            let (image, oit) = match draw_both::<GlPlatform>(&window(), true) {
+            let Frames {
+                plain: image,
+                oit,
+                fxaa,
+            } = match draw_both::<GlPlatform>(&window(), true) {
                 Ok(images) => images,
                 Err(e) => {
                     println!("{name}: {e:#}, skipped");
@@ -91,13 +97,15 @@ impl Check {
                 (&oit, &image),
                 true,
             );
-            if let Some((reference, reference_oit)) = &vulkan {
-                self.expect_same(name, (&image, reference), false);
+            self.expect_smoothed(&format!("{name}'s FXAA frame"), &fxaa, &image);
+            if let Some(reference) = &vulkan {
+                self.expect_same(name, (&image, &reference.plain), false);
                 self.expect_same(
                     &format!("{name}, order-independent"),
-                    (&oit, reference_oit),
+                    (&oit, &reference.oit),
                     false,
                 );
+                self.expect_same(&format!("{name}, FXAA"), (&fxaa, &reference.fxaa), false);
             } else {
                 println!("{name}: every pipeline linked, a frame captured");
             }
@@ -112,6 +120,27 @@ impl Check {
 }
 
 impl Check {
+    /// `smoothed` is `plain` with its edges softened: the terrain face is
+    /// still there, some pixels changed, and most of the frame (the flat
+    /// areas, the UI drawn after it) did not.
+    fn expect_smoothed(&mut self, name: &str, smoothed: &RgbaImage, plain: &RgbaImage) {
+        let (changed, max) = compare(plain, smoothed);
+        let pixels = plain.pixels().len();
+        println!("{name}: {changed} of {pixels} pixels changed, by up to {max}");
+        if !has_terrain(smoothed) {
+            self.failed
+                .push(format!("{name}: no terrain face at the centre"));
+        }
+        if changed == 0 {
+            self.failed.push(format!("{name}: no edge was softened"));
+        }
+        if changed > pixels / 4 {
+            self.failed.push(format!(
+                "{name}: {changed} of {pixels} pixels changed, more than edges are"
+            ));
+        }
+    }
+
     /// `image` read back as `reference` does: as drawn without
     /// order-independent transparency (`classic`), or Vulkan's.
     fn expect_same(
@@ -131,18 +160,27 @@ impl Check {
     }
 }
 
-/// The frame on `P`, then with order-independent transparency.
-fn draw_both<P: Platform>(
-    window: &Window,
-    validation: bool,
-) -> anyhow::Result<(RgbaImage, RgbaImage)> {
-    let how = |oit| How {
+/// The frame as each way of drawing it leaves it.
+struct Frames {
+    plain: RgbaImage,
+    /// With order-independent transparency.
+    oit: RgbaImage,
+    /// With FXAA over the world.
+    fxaa: RgbaImage,
+}
+
+/// The frame on `P`, then with order-independent transparency, then with
+/// FXAA.
+fn draw_both<P: Platform>(window: &Window, validation: bool) -> anyhow::Result<Frames> {
+    let how = |oit, aa| How {
         validation,
         oit,
+        aa,
         ..How::default()
     };
-    Ok((
-        draw::<P>(window, how(false))?,
-        draw::<P>(window, how(true))?,
-    ))
+    Ok(Frames {
+        plain: draw::<P>(window, how(false, Method::Off))?,
+        oit: draw::<P>(window, how(true, Method::Off))?,
+        fxaa: draw::<P>(window, how(false, Method::Fxaa(Quality::High)))?,
+    })
 }

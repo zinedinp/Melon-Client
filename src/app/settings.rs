@@ -11,7 +11,7 @@ use melon_assets::i18n::Lang;
 use melon_assets::i18n::languages::Language;
 use melon_net::ClientInfo;
 use melon_settings::options::Toggle;
-use melon_settings::options::{self, Config, PresentMode};
+use melon_settings::options::{self, AntiAliasing, AntiAliasingQuality, Config, PresentMode};
 use miraculix::cast::Cast;
 
 impl RunningState {
@@ -26,6 +26,8 @@ impl RunningState {
         };
         self.renderer
             .set_present(self.env.config.toggles.on(Toggle::Vsync), requested);
+        self.renderer
+            .set_antialiasing(antialiasing(&self.env.config));
         #[cfg(feature = "hdr")]
         {
             self.renderer
@@ -73,10 +75,12 @@ impl RunningState {
             config.toggles.on(Toggle::Vsync),
             config.present_mode,
             config.toggles.on(Toggle::Fullscreen),
+            antialiasing(&config),
         ) != (
             old.toggles.on(Toggle::Vsync),
             old.present_mode,
             old.toggles.on(Toggle::Fullscreen),
+            antialiasing(old),
         ) || config.hdr != old.hdr;
         if config.sound_device != old.sound_device {
             self.env.audio.set_device(&config.sound_device);
@@ -198,5 +202,18 @@ fn light_gains(groups: &melon_settings::options::LightGroups) -> melon_render::L
         block: factor(groups.block),
         glow: factor(groups.glow),
         particles: factor(groups.particles),
+    }
+}
+
+/// The renderer's anti-aliasing for `config`'s method and quality.
+fn antialiasing(config: &Config) -> melon_render::aa::Method {
+    use melon_render::aa::{Method, Quality};
+    match config.anti_aliasing {
+        AntiAliasing::Off => Method::Off,
+        AntiAliasing::Fxaa => Method::Fxaa(match config.anti_aliasing_quality {
+            AntiAliasingQuality::Low => Quality::Low,
+            AntiAliasingQuality::Medium => Quality::Medium,
+            AntiAliasingQuality::High => Quality::High,
+        }),
     }
 }

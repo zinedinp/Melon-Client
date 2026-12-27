@@ -3,14 +3,14 @@
 use miraculix::cast::Cast;
 
 use super::{
-    Arm, AttackIndicator, BIOME_BLEND_RANGE, CLOUD_RANGE_RANGE, ChatVisibility, ChunkBuilder,
-    CloudStatus, Config, ENTITY_DISTANCE_RANGE, Expansion, FOG_START_RANGE, FOV_RANGE, FromStr,
-    GAIN_RANGE, Gamut, GraphicsPreset, HdrMode, HdrOutput, InactivityFpsLimit, Language,
-    MAX_FPS_RANGE, MENU_BLUR_RANGE, MusicFrequency, MusicToast, NOTIFICATION_TIME_RANGE,
-    OutputDepth, PAPER_WHITE_RANGE, ParticleStatus, PresenceSharing, PresentMode,
-    RENDER_DISTANCE_RANGE, SIMULATION_DISTANCE_RANGE, SpeakerLayout, ToastSetting, ToneMapping,
-    TutorialStep, UI_BRIGHTNESS_RANGE, UNLOCKED_CLOUD_RANGE_MAX, UNLOCKED_RENDER_DISTANCE_MAX,
-    WEATHER_RADIUS_RANGE, input,
+    AntiAliasing, AntiAliasingQuality, Arm, AttackIndicator, BIOME_BLEND_RANGE, CLOUD_RANGE_RANGE,
+    ChatVisibility, ChunkBuilder, CloudStatus, Config, ENTITY_DISTANCE_RANGE, Expansion,
+    FOG_START_RANGE, FOV_RANGE, FromStr, GAIN_RANGE, Gamut, GraphicsPreset, HdrMode, HdrOutput,
+    InactivityFpsLimit, Language, MAX_FPS_RANGE, MENU_BLUR_RANGE, MusicFrequency, MusicToast,
+    NOTIFICATION_TIME_RANGE, OutputDepth, PAPER_WHITE_RANGE, ParticleStatus, PresenceSharing,
+    PresentMode, RENDER_DISTANCE_RANGE, SIMULATION_DISTANCE_RANGE, SpeakerLayout, ToastSetting,
+    ToneMapping, TutorialStep, UI_BRIGHTNESS_RANGE, UNLOCKED_CLOUD_RANGE_MAX,
+    UNLOCKED_RENDER_DISTANCE_MAX, WEATHER_RADIUS_RANGE, input,
 };
 
 /// A JSON list of strings, as `options.txt` keeps the pack lists.
@@ -385,6 +385,16 @@ pub(super) const KEYS: &[OptionKey] = &[
         name: "presentMode",
         read: |c, v| c.present_mode = PresentMode::from_id(v.trim_matches('"')),
         write: |c| c.present_mode.id().to_owned(),
+    },
+    OptionKey {
+        name: "antiAliasing",
+        read: |c, v| c.anti_aliasing = AntiAliasing::from_id(v.trim_matches('"')),
+        write: |c| c.anti_aliasing.id().to_owned(),
+    },
+    OptionKey {
+        name: "antiAliasingQuality",
+        read: |c, v| c.anti_aliasing_quality = AntiAliasingQuality::from_id(v.trim_matches('"')),
+        write: |c| c.anti_aliasing_quality.id().to_owned(),
     },
     OptionKey {
         name: "maxFps",

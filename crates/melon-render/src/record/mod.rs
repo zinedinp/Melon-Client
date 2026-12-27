@@ -27,6 +27,9 @@ pub(crate) struct Recording<B: majestix_core::backend::Backend> {
     pub view: Cell<Option<PushBlock<4>>>,
     /// Whether this frame culls the terrain's multi-draws (see `occlusion.rs`).
     pub occluding: Cell<bool>,
+    /// The world is being drawn into the anti-aliasing's image (`aa`), not
+    /// the frame's main one.
+    pub aa: Cell<bool>,
     /// What of vanilla's world this frame draws.
     pub features: Cell<crate::frame::world::WorldFeatures>,
     /// The layer being drawn: a shader pack's pipelines go by it.
@@ -62,6 +65,7 @@ impl<B: majestix_core::backend::Backend> Recording<B> {
             offset: Cell::new(None),
             view: Cell::new(None),
             occluding: Cell::new(false),
+            aa: Cell::new(false),
             features: Cell::new(crate::frame::world::vanilla_features()),
             layer: Cell::new(crate::RenderLayer::Terrain),
             base: Cell::new(0),

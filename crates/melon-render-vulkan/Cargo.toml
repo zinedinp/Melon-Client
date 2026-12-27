@@ -20,6 +20,7 @@ anyhow.workspace = true
 ash.workspace = true
 keinbonus.workspace = true
 melon-assets = { path = "../melon-assets" }
+majestix-aa = { workspace = true, features = ["vk"] }
 majestix-core.workspace = true
 majestix-vk.workspace = true
 miraculix.workspace = true
@@ -29,6 +30,10 @@ winit.workspace = true
 
 [dev-dependencies]
 melon-base = { path = "../melon-base", default-features = false, features = ["vulkan", "test-support"] }
+
+# Melon's shaders as SPIR-V (`shaders/spirv.rs`).
+[build-dependencies]
+majestix-shader-build.workspace = true
 
 [lints.rust]
 unreachable_pub = "warn"

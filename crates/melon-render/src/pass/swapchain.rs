@@ -42,9 +42,14 @@ fn scene_target<B: Backend>(
 }
 
 impl<P: crate::Platform> Renderer<P> {
-    /// The target the scene's passes begin on, for image `image_index`.
+    /// The target the scene's passes begin on, for image `image_index`: the
+    /// anti-aliasing's while the world is drawn into its image.
     pub(crate) fn scene_target(&self, image_index: usize) -> &crate::TargetOf<P> {
-        &self.swapchain.targets[image_index]
+        match self.aa.scene() {
+            // While the world is drawn, before the technique resolves it.
+            Some(scene) if self.recording.aa.get() => &scene.target,
+            _ => &self.swapchain.targets[image_index],
+        }
     }
 
     /// The views, depth buffer, targets and what is sized with them,
@@ -98,6 +103,21 @@ impl<P: crate::Platform> Renderer<P> {
             let ui = scene_target::<P::B>(device, layers.ui, depth, &[PassStart::Clear])?;
             self.swapchain.ui_layer = Some((layers.ui, ui));
         }
+        // Full HDR's scene is linear light, the window's own is coded.
+        let encoding = if self.output.surface_info().hdr_scene {
+            majestix_aa::Encoding::Linear
+        } else {
+            majestix_aa::Encoding::Coded
+        };
+        let made = self
+            .aa
+            .rebuild(device, (self.swapchain.format, encoding), extent, |image| {
+                scene_target::<P::B>(device, image, depth, &STARTS)
+            });
+        // Without it the frame is drawn as it is without anti-aliasing.
+        if let Err(e) = made {
+            melon_base::warn!("renderer: anti-aliasing {:?}: {e:#}", self.aa.wanted());
+        }
         self.resize_post()?;
         if let Some(occlusion) = &mut self.cull.occlusion {
             occlusion.resize(depth, self.swapchain.extent)?;
@@ -143,6 +163,7 @@ impl<P: crate::Platform> Renderer<P> {
         // They draw over the depth buffer going below.
         self.release_inputs();
         self.release_oit();
+        self.aa.release(&self.device);
         if let Some(occlusion) = &mut self.cull.occlusion {
             occlusion.release_sized();
         }

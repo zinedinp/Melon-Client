@@ -2739,11 +2739,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dae608c151f68243f2b000364e1f7b186d9c29845f7d2d85bd31b9ad77ad552b"
 
 [[package]]
-name = "majestix-core"
-version = "0.6.0"
+name = "majestix-aa"
+version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5b44af3dc85ff525bff9dc3c10f41c8feaf49c59a1d3c0739247b6eb5c926108"
+checksum = "66ffe61748c7549000bb30417937ea591be4a0f5419c981e488440f5deefd1a8"
 dependencies = [
+ "majestix-core",
+ "majestix-dx11",
+ "majestix-dx12",
+ "majestix-gl",
+ "majestix-shader-build",
+ "majestix-vk",
+ "miraculix",
+]
+
+[[package]]
+name = "majestix-core"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "92787a834de2c3eb584bfaa16b2faa674691f52615d4fc6e4440c4244c68f537"
+dependencies = [
+ "miraculix",
  "numerobis",
 ]
 
@@ -2763,26 +2779,28 @@ dependencies = [
 
 [[package]]
 name = "majestix-dx11"
-version = "0.1.1"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e187915cc38fec107de1f21929688c9f5b48a258b4e008efb28e54d1efd68883"
+checksum = "08d02781c3379af0ba376659a4dd1e07b228e5608300baff8674b448683f61fc"
 dependencies = [
  "majestix-core",
  "majestix-dxgi",
  "majestix-hlsl",
+ "miraculix",
  "numerobis",
  "windows 0.101.0",
 ]
 
 [[package]]
 name = "majestix-dx12"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7c1dd643d6424d9a49063b44f6154d43bda5d1a8a5b832932dcaa6da6e2398e1"
+checksum = "c237fd188bd6b1689b6a9a96b63113735312381028f5ee9640c10e094e388b71"
 dependencies = [
  "majestix-core",
  "majestix-dxgi",
  "majestix-hlsl",
+ "miraculix",
  "numerobis",
  "windows 0.101.0",
 ]
@@ -2799,12 +2817,13 @@ dependencies = [
 
 [[package]]
 name = "majestix-gl"
-version = "0.6.0"
+version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a7b939a72ab0bda9f1470a0181f3ed60ce9e63eb3bebbd70b1283cc0ef67cd49"
+checksum = "cce5f977214005ffbd342ebdaf1da75fa11d070e4ef18d089d80fad53e62cd6c"
 dependencies = [
  "glow",
  "majestix-core",
+ "miraculix",
  "numerobis",
 ]
 
@@ -2819,16 +2838,27 @@ dependencies = [
 ]
 
 [[package]]
-name = "majestix-vk"
-version = "0.11.0"
+name = "majestix-shader-build"
+version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e775a4701170d930f1b27b8e5756af4a1c15f8e0ac16173116c09d141134f480"
+checksum = "8e70d9621407dd8a75ebe2096db1224a48195090b8dcd50282940a2471c6e69b"
+dependencies = [
+ "majestix-core",
+ "majestix-hlsl",
+]
+
+[[package]]
+name = "majestix-vk"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2eecad78025db9571f1f9b36e1a27ef5cc4e25a10e49b70d010c9c8e68500dc5"
 dependencies = [
  "ash",
  "ash-window",
  "majestix-core",
  "majestix-display",
  "majestix-dxgi",
+ "miraculix",
  "numerobis",
  "raw-window-handle",
  "windows 0.101.0",
@@ -2977,7 +3007,7 @@ dependencies = [
  "majestix-dx12",
  "majestix-dxgi",
  "majestix-gl",
- "majestix-hlsl",
+ "majestix-shader-build",
  "majestix-vk",
  "miraculix",
  "numerobis",
@@ -3149,7 +3179,9 @@ dependencies = [
  "glam",
  "image",
  "keinbonus",
+ "majestix-aa",
  "majestix-core",
+ "majestix-shader-build",
  "majestix-vk",
  "melon-assets",
  "melon-base",
@@ -3173,9 +3205,11 @@ dependencies = [
  "glam",
  "image",
  "keinbonus",
+ "majestix-aa",
  "majestix-core",
  "majestix-dx11",
  "majestix-hlsl",
+ "majestix-shader-build",
  "melon-assets",
  "melon-base",
  "melon-render",
@@ -3195,9 +3229,11 @@ dependencies = [
  "glam",
  "image",
  "keinbonus",
+ "majestix-aa",
  "majestix-core",
  "majestix-dx12",
  "majestix-hlsl",
+ "majestix-shader-build",
  "melon-assets",
  "melon-base",
  "melon-render",
@@ -3230,8 +3266,10 @@ dependencies = [
  "anyhow",
  "glam",
  "image",
+ "majestix-aa",
  "majestix-core",
  "majestix-gl",
+ "majestix-shader-build",
  "melon-base",
  "melon-render",
  "melon-render-vulkan",
@@ -3247,7 +3285,9 @@ dependencies = [
  "anyhow",
  "ash",
  "keinbonus",
+ "majestix-aa",
  "majestix-core",
+ "majestix-shader-build",
  "majestix-vk",
  "melon-assets",
  "melon-base",

@@ -10,6 +10,7 @@
 //! - `pass`: the scene's passes, the swapchain's targets, pictures.
 //! - `pipeline`, `record`: the pipelines and what is drawn with them.
 //! - `post`: post chains, the outline, the menu blur.
+//! - `aa`: anti-aliasing, majestix-aa's techniques in the frame.
 //! - `output`: the way to the window, the platform's: Vulkan's HDR output.
 //! - `hdr`: what the HDR output is asked to do and reports.
 //! - `query`: GPU time and shading per pass.
@@ -22,6 +23,7 @@
 //! (draws push and bind with the bound pipeline's layout), and keeps its
 //! buffers to itself, composed into the world stage's main image.
 
+pub mod aa;
 pub mod cull;
 mod frame;
 pub mod hdr;
@@ -140,6 +142,8 @@ pub struct Renderer<P: Platform> {
     post: post::gpu::Post<P::B>,
     /// The menu background blur.
     blur: post::blur::Blur<P::B>,
+    /// Anti-aliasing.
+    aa: aa::Aa<P::B>,
     device_info: DeviceInfo,
 
     swapchain: Swapchain<P::B>,

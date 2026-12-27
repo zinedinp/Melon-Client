@@ -20,6 +20,7 @@ melon-render = { path = "../melon-render", default-features = false }
 melon-render-dxgi = { path = "../melon-render-dxgi", default-features = false }
 anyhow.workspace = true
 keinbonus.workspace = true
+majestix-aa = { workspace = true, features = ["dx11"] }
 majestix-core.workspace = true
 majestix-dx11.workspace = true
 majestix-hlsl.workspace = true
@@ -41,7 +42,7 @@ name = "dx11_check"
 harness = false
 
 [build-dependencies]
-majestix-hlsl = { workspace = true, features = ["cli"] }
+majestix-shader-build = { workspace = true, features = ["directx"] }
 
 [lints.rust]
 unreachable_pub = "warn"

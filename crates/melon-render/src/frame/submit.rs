@@ -311,8 +311,10 @@ impl<P: crate::Platform> Renderer<P> {
         let layered = self.swapchain.ui_layer.is_some();
         let (early, late) = split_ui(calls, blur.map(|blur| blur.ui_split), layered);
 
+        let aa = self.aa_draws(frame);
+        self.recording.aa.set(aa);
         let target = WorldTarget {
-            main,
+            main: self.aa.scene().filter(|_| aa).map_or(main, |s| s.texture),
             index,
             depth: self.swapchain.depth,
         };
@@ -323,6 +325,9 @@ impl<P: crate::Platform> Renderer<P> {
             (&chains, occluding),
             &mut waits.record_scene,
         );
+        if aa {
+            scene_pass = self.record_aa(scene_pass, main, index);
+        }
         self.gpu_timer.counted_pass(scene_pass.in_pass(), "ui");
         let started = Instant::now();
         self.record_ui(scene_pass.in_pass(), frame, early);

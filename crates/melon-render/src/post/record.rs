@@ -70,8 +70,16 @@ impl<P: crate::Platform> Renderer<P> {
             .swapchain
             .depth
             .filter(|_| self.swapchain.flags.on(SwapchainFlag::DepthSampled));
-        self.post
-            .resize(self.swapchain.extent, &self.swapchain.mains, depth)
+        // The chains run on what the world is drawn into.
+        let own;
+        let mains = match self.aa.scene() {
+            Some(scene) => {
+                own = vec![scene.texture; self.swapchain.mains.len()];
+                &own
+            }
+            None => &self.swapchain.mains,
+        };
+        self.post.resize(self.swapchain.extent, mains, depth)
     }
 
     /// The chains this frame runs, in order: the outline's when an outlined entity is drawn

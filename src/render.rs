@@ -296,6 +296,7 @@ forward! {
     /// As the renderer's.
     fn render(&mut self, frame: &Frame<'_>) -> anyhow::Result<()>;
     fn requery_surface(&mut self);
+    fn set_antialiasing(&mut self, method: melon_render::aa::Method);
     fn request_capture(&mut self);
     fn resize(&mut self, width: u32, height: u32);
     ///

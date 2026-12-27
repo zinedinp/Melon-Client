@@ -40,6 +40,8 @@ pub(crate) struct How<'a> {
     pub(crate) sections: bool,
     /// The post chain `chain.rs` writes over the frame, from this folder.
     pub(crate) post: Option<&'a Path>,
+    /// Anti-aliasing over the world, before the UI.
+    pub(crate) aa: melon_render::aa::Method,
 }
 
 /// The chain's id.
@@ -203,6 +205,7 @@ pub(crate) fn draw<P: Platform>(window: &Window, how: How<'_>) -> anyhow::Result
     if let Some(root) = how.post {
         load_chain(&mut renderer, root)?;
     }
+    renderer.set_antialiasing(how.aa);
     let atlas = renderer.load_texture(&checker())?;
     let white = renderer.white_texture();
     renderer.set_quad_table(&south_face())?;

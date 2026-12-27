@@ -62,6 +62,8 @@ fn reads_back_what_it_writes() {
         gui_scale: 3,
         debug_gui_scale: 2,
         present_mode: PresentMode::Mailbox,
+        anti_aliasing: AntiAliasing::Fxaa,
+        anti_aliasing_quality: AntiAliasingQuality::High,
         hdr: sample_hdr(),
         max_fps: 60,
         inactivity_fps_limit: InactivityFpsLimit::Minimized,
@@ -405,4 +407,21 @@ joinedFirstServer:true
     assert!(parsed.toggles.on(Toggle::ChatSigning));
     assert_eq!(parsed.toasts, ToastSetting::Off);
     assert_eq!(parsed.tutorial_step, TutorialStep::None);
+}
+
+#[test]
+fn anti_aliasing_is_off_until_asked_for_and_ignores_what_it_doesnt_know() {
+    let read = |text| {
+        let config = Config::parse(text);
+        (config.anti_aliasing, config.anti_aliasing_quality)
+    };
+    assert_eq!(read(""), (AntiAliasing::Off, AntiAliasingQuality::Medium));
+    assert_eq!(
+        read("antiAliasing:fxaa\nantiAliasingQuality:high"),
+        (AntiAliasing::Fxaa, AntiAliasingQuality::High)
+    );
+    assert_eq!(
+        read("antiAliasing:bogus\nantiAliasingQuality:bogus"),
+        (AntiAliasing::Off, AntiAliasingQuality::Medium)
+    );
 }
