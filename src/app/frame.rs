@@ -616,7 +616,7 @@ fn draw_screens(
         // An inventory's go to the right as Bedrock's, a menu's to the left as
         // the old console editions'.
         let inventory = closes.is_none() && pad.pads.keyboard.is_none();
-        match pad.into_hints(closes, &env.config.input.pad.binds) {
+        match pad.into_hints(closes, &env.config.input.pad.binds, size) {
             Some(hints) if inventory => {
                 melon_gui::widgets::pad_hints::draw_right(&mut ui, &hints);
             }

@@ -22,8 +22,12 @@ use melon_world::pick::Hit;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PadText {
     Chat,
-    /// An inventory's text field, where it is on screen.
-    Field(melon_gui::widgets::Rect),
+    /// An overlay's text field: where it is on screen, and whether it completes
+    /// commands.
+    Field {
+        rect: melon_gui::widgets::Rect,
+        completes: bool,
+    },
 }
 
 /// What a controller's button hints are about in a world.
@@ -90,9 +94,10 @@ impl InWorld {
     pub fn pad_text(&self) -> Option<PadText> {
         if self.mods_typing() {
             let (x, y) = self.keys.mouse;
-            return Some(PadText::Field(melon_gui::widgets::Rect::new(
-                x, y, 0.0, 0.0,
-            )));
+            return Some(PadText::Field {
+                rect: melon_gui::widgets::Rect::new(x, y, 0.0, 0.0),
+                completes: false,
+            });
         }
         let overlay = self.overlay.as_ref().filter(|_| !self.mods_modal())?;
         if overlay.kind() == OverlayKind::Chat {
@@ -102,7 +107,10 @@ impl InWorld {
         overlay
             .text_field()
             .filter(|field| field.contains(x, y))
-            .map(PadText::Field)
+            .map(|rect| PadText::Field {
+                rect,
+                completes: overlay.completes(),
+            })
     }
 
     /// Whether a text field of the open overlay or of a module's panel has the keys.

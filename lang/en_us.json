@@ -271,6 +271,7 @@
   "melon.options.controller.hudHints": "Button Hints While Playing",
   "melon.options.controller.hudHints.tooltip": "Shows what the buttons do beside the HUD while playing.",
   "melon.controller.hint.complete": "Complete",
+  "melon.controller.hint.browse": "Browse",
   "melon.controller.hint.hotbar": "Hotbar",
   "melon.pad.action.jump": "Jump",
   "melon.pad.action.sneak": "Sneak",

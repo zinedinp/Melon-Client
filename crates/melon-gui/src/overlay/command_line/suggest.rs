@@ -485,7 +485,7 @@ impl CommandLine {
 
     /// `SuggestionsList.cycle`.
     pub(super) fn cycle(&mut self, step: isize) {
-        let lines = self.form.lines();
+        let lines = self.lines;
         let Some(list) = &self.suggestions else {
             return;
         };

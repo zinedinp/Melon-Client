@@ -2,6 +2,7 @@
 
 use super::{Cast, CommandLine, Font, Form, Rect, StyledText, TextStyle, colors};
 use crate::hud::item_slot::ItemPainter;
+use crate::input_state;
 use crate::text;
 use melon_base::gfx::quad::DrawList;
 use melon_core::math::argb;
@@ -50,6 +51,22 @@ impl Form {
         }
     }
 
+    /// How many completions show for the box `field`: as many as a controller's
+    /// keyboard at `keyboard` leaves free, at least one.
+    fn lines_beside(self, field: Rect, keyboard: Option<Rect>) -> usize {
+        let Some(keyboard) = keyboard else {
+            return self.lines();
+        };
+        let (_, top) = self.list_at(field, 0);
+        let room = match self {
+            Self::Chat => top - keyboard.bottom(),
+            Self::CommandBlock => keyboard.y - top,
+        };
+        (room / LINE_HEIGHT)
+            .saturating_as::<usize>()
+            .clamp(1, self.lines())
+    }
+
     /// `extractUsage`'s `lineY`.
     fn usage_y(self, field: Rect, line: usize) -> f32 {
         let below = line.nearest_as::<f32>() * LINE_HEIGHT;
@@ -75,10 +92,24 @@ impl CommandLine {
             .max(0.0)
     }
 
+    /// Shows as many completions as fit now, the selected one among them.
+    pub(super) fn fit_list(&mut self, field: Rect) {
+        self.lines = self.form.lines_beside(field, input_state::keyboard_area());
+        if let Some(list) = &mut self.suggestions {
+            let first = (list.selected + 1).saturating_sub(self.lines);
+            let last = list.matches.len().saturating_sub(self.lines);
+            list.offset = list.offset.min(last);
+            if self.lines < self.form.lines() {
+                // Few lines: the selected one is always one of them.
+                list.offset = list.offset.clamp(first, list.selected.max(first));
+            }
+        }
+    }
+
     /// The completion list's `rect`: x, top of the first line, width, lines shown.
     fn suggestion_box(&self, font: &Font, field: Rect) -> Option<(f32, f32, f32, usize)> {
         let list = self.suggestions.as_ref()?;
-        let shown = list.matches.len().min(self.form.lines());
+        let shown = list.matches.len().min(self.lines);
         let widest = list
             .matches
             .iter()
@@ -205,6 +236,7 @@ impl CommandLine {
         size: (f32, f32),
     ) -> bool {
         let font = painter.font;
+        self.fit_list(field);
         self.hover_suggestions(font, field);
         let (Some((x, top, list_width, shown)), Some(list)) =
             (self.suggestion_box(font, field), &self.suggestions)
@@ -263,6 +295,20 @@ impl CommandLine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_controllers_keyboard_leaves_the_completions_beside_the_line() {
+        let chat = Rect::new(4.0, 228.0, 316.0, 12.0);
+        let top = Rect::new(20.0, 8.0, 270.0, 150.0);
+        assert_eq!(Form::Chat.lines_beside(chat, None), 10);
+        // From 158 to 225.
+        assert_eq!(Form::Chat.lines_beside(chat, Some(top)), 5);
+        let block = Rect::new(10.0, 50.0, 300.0, 20.0);
+        let below = |y| Some(Rect::new(20.0, y, 270.0, 150.0));
+        assert_eq!(Form::CommandBlock.lines_beside(block, below(84.0)), 1);
+        assert_eq!(Form::CommandBlock.lines_beside(block, below(60.0)), 1);
+        assert_eq!(Form::CommandBlock.lines_beside(block, below(180.0)), 7);
+    }
 
     #[test]
     fn completions_go_above_the_chat_and_below_a_command_block() {

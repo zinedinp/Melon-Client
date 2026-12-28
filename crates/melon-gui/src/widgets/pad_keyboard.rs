@@ -20,6 +20,11 @@ const GAP: f32 = 2.0;
 const RIM: f32 = 4.0;
 const TOP: f32 = 8.0;
 const BOTTOM: f32 = 28.0;
+/// The least the panel stays off the bottom edge, over the hints then, to leave a
+/// field above it free.
+const LEAST_BOTTOM: f32 = 2.0;
+/// The room a completing field keeps under it: a line of its completions.
+const COMPLETION_ROOM: f32 = 14.0;
 /// How high a key's button glyph is drawn, in its top left corner.
 const GLYPH: f32 = 9.0;
 
@@ -168,7 +173,7 @@ pub enum KeyPress {
 }
 
 /// The keyboard: which keys show and which one the controller is on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PadKeyboard {
     layout: KeyboardLayout,
     layer: Layer,
@@ -176,8 +181,10 @@ pub struct PadKeyboard {
     column: usize,
     /// At the top of the screen, the field being in its lower half.
     top: bool,
-    /// The field completes what is typed (the chat): the right stick's button does
-    /// that there, not copying.
+    /// The lower edge of a field above the panel, which the panel leaves free.
+    field_bottom: f32,
+    /// The field completes what is typed (a command): the right stick's button does
+    /// that there, not copying, and the d-pad is the field's arrows.
     completes: bool,
 }
 
@@ -192,19 +199,31 @@ impl PadKeyboard {
             row: 1,
             column: 0,
             top,
+            field_bottom: 0.0,
             completes: false,
         }
     }
 
-    /// For a field that completes what is typed (the chat), by the right stick's
-    /// button.
+    /// A keyboard for the field at `field` on a screen `height` tall, in the other
+    /// half of it.
+    #[must_use]
+    pub fn beside(field: Rect, height: f32, layout: KeyboardLayout) -> Self {
+        let top = field.y + field.h / 2.0 > height / 2.0;
+        Self {
+            field_bottom: if top { 0.0 } else { field.bottom() },
+            ..Self::new(top, layout)
+        }
+    }
+
+    /// For a field that completes what is typed (the chat, a command block's
+    /// command), by the right stick's button.
     #[must_use]
     pub const fn completing(mut self) -> Self {
         self.completes = true;
         self
     }
 
-    /// Whether the right stick's button completes.
+    /// Whether the right stick's button completes, and the d-pad goes to the field.
     #[must_use]
     pub const fn completes(&self) -> bool {
         self.completes
@@ -300,23 +319,38 @@ impl PadKeyboard {
         }
     }
 
-    /// Draws the panel and its keys.
-    pub fn draw(&self, ui: &mut Ui) {
+    /// The panel on a screen of `(width, height)`.
+    #[must_use]
+    pub fn area(&self, (width, height): (f32, f32)) -> Rect {
         let pitch = KEY + GAP;
-        let columns = COLUMNS.nearest_as::<f32>();
-        let rows = (ROWS + OPS.len()).nearest_as::<f32>();
-        let (w, h) = (
-            columns * pitch - GAP + 2.0 * RIM,
-            rows * pitch - GAP + 2.0 * RIM,
-        );
-        let x = ((ui.width - w) / 2.0).round();
+        let (columns, rows) = (COLUMNS, ROWS + OPS.len());
+        let w = columns.nearest_as::<f32>() * pitch - GAP + 2.0 * RIM;
+        let h = rows.nearest_as::<f32>() * pitch - GAP + 2.0 * RIM;
         let y = if self.top {
             TOP
         } else {
-            (ui.height - h - BOTTOM).max(TOP)
+            let room = if self.completes { COMPLETION_ROOM } else { 0.0 };
+            (height - h - BOTTOM)
+                .max(self.field_bottom + room)
+                .min(height - h - LEAST_BOTTOM)
+                .max(TOP)
         };
-        ui.fill(Rect::new(x, y, w, h), PANEL_COLOR);
-        let (left, mut key_y) = (x + RIM, y + RIM);
+        Rect::new(((width - w) / 2.0).round(), y, w, h)
+    }
+
+    /// Whether the panel leaves the button hints at the bottom of a screen of
+    /// `size` free.
+    #[must_use]
+    pub fn leaves_hints(&self, size: (f32, f32)) -> bool {
+        self.area(size).bottom() <= size.1 - BOTTOM
+    }
+
+    /// Draws the panel and its keys.
+    pub fn draw(&self, ui: &mut Ui) {
+        let pitch = KEY + GAP;
+        let area = self.area((ui.width, ui.height));
+        ui.fill(area, PANEL_COLOR);
+        let (left, mut key_y) = (area.x + RIM, area.y + RIM);
         for (row, keys) in self.letters().iter().enumerate() {
             let mut key_x = left;
             for (column, key) in keys.chars().enumerate() {
@@ -434,6 +468,24 @@ mod tests {
             KeyPress::Char('y'),
             "the layout is QWERTZ now"
         );
+    }
+
+    #[test]
+    fn the_panel_leaves_the_field_and_a_line_of_completions_free() {
+        // A command block's line, on the smallest usual GUI and on bigger ones.
+        let field = Rect::new(63.0, 50.0, 300.0, 20.0);
+        let keys = |height| PadKeyboard::beside(field, height, KeyboardLayout::Qwerty).completing();
+        for height in [240.0, 270.0, 360.0] {
+            let area = keys(height).area((427.0, height));
+            assert!(area.y >= field.bottom() + 13.0, "{height}: {area:?}");
+            assert!(area.bottom() <= height, "{height}: {area:?}");
+        }
+        assert!(!keys(240.0).leaves_hints((427.0, 240.0)));
+        assert!(keys(270.0).leaves_hints((480.0, 270.0)));
+        // A field in the lower half has it at the top.
+        let chat = Rect::new(4.0, 228.0, 423.0, 12.0);
+        let area = PadKeyboard::beside(chat, 240.0, KeyboardLayout::Qwerty).area((427.0, 240.0));
+        assert!(area.y == TOP && area.bottom() < chat.y);
     }
 
     #[test]

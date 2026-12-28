@@ -157,3 +157,21 @@ fn completions_take_tab_and_enter_still_sends() {
         assert!(matches!(screen.escape(), OverlayAction::Close(_)));
     });
 }
+
+#[test]
+fn a_controllers_tab_opens_the_closed_completions() {
+    with_completer(|completer| {
+        let settings = ChatSettings::default();
+        let mut screen = loaded(&says("gamemode ", None), PLACED);
+        assert!(screen.completes() && !screen.takes_tab());
+        let tab = TextEvent::Tab { shift: false };
+        screen.on_text(&tab, &settings, completer);
+        assert_eq!(
+            (screen.takes_tab(), screen.line.value()),
+            (true, "gamemode ".to_owned())
+        );
+        screen.on_text(&TextEvent::Down, &settings, completer);
+        screen.on_text(&tab, &settings, completer);
+        assert_eq!(screen.line.value(), "gamemode survival");
+    });
+}

@@ -2,6 +2,7 @@
 
 use std::cell::Cell;
 
+use crate::widgets::Rect;
 use melon_settings::input::pad::PadAction;
 
 thread_local! {
@@ -10,7 +11,17 @@ thread_local! {
     static ALT: Cell<bool> = const { Cell::new(false) };
     static LEFT_HELD: Cell<bool> = const { Cell::new(false) };
     static PAD_LEADS: Cell<bool> = const { Cell::new(false) };
+    static KEYBOARD_AREA: Cell<Option<Rect>> = const { Cell::new(None) };
     static PAD_CAPTURE: Cell<Option<PadAction>> = const { Cell::new(None) };
+}
+
+/// Where a controller's keyboard covers the screen, while it shows.
+pub(crate) fn keyboard_area() -> Option<Rect> {
+    KEYBOARD_AREA.with(Cell::get)
+}
+
+pub fn set_keyboard_area(area: Option<Rect>) {
+    KEYBOARD_AREA.with(|s| s.set(area));
 }
 
 /// The action the controller's button assignments wait for a button for: the game

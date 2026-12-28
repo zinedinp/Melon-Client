@@ -130,8 +130,16 @@ pub(super) struct PadDraw<'a> {
 impl PadDraw<'_> {
     /// The hints to show: the top screen's (which `closes` on back or not), else the
     /// open inventory's; `None` while playing.
-    pub(super) fn into_hints(self, closes: Option<bool>, binds: &PadBinds) -> Option<Hints> {
+    pub(super) fn into_hints(
+        self,
+        closes: Option<bool>,
+        binds: &PadBinds,
+        size: (f32, f32),
+    ) -> Option<Hints> {
         if let Some(keyboard) = &self.pads.keyboard {
+            if !keyboard.keys.leaves_hints(size) {
+                return None;
+            }
             return Some(super::pad_keyboard::keyboard_hints(
                 self.pads.menu_buttons,
                 keyboard.keys.completes(),
@@ -156,6 +164,15 @@ impl PadDraw<'_> {
 }
 
 impl Pads {
+    /// The right stick as the wheel: the lines to scroll now, up positive.
+    pub(super) fn wheel_lines(&mut self, right: [f32; 2], now: Instant) -> Option<f32> {
+        match self.wheel.update(right, now)? {
+            Direction::Up => Some(1.0),
+            Direction::Down => Some(-1.0),
+            Direction::Left | Direction::Right => None,
+        }
+    }
+
     /// For the frame's draw, a controller leading or not, in the world's `scene` or
     /// the menus.
     pub(super) fn draw(
@@ -272,12 +289,9 @@ impl RunningState {
         if let Some(dir) = self.pads.stick.update(left, now) {
             self.menu_arrow(dir, event_loop);
         }
-        let lines = match self.pads.wheel.update(right, now) {
-            Some(Direction::Up) => 1.0,
-            Some(Direction::Down) => -1.0,
-            Some(Direction::Left | Direction::Right) | None => return,
-        };
-        self.menu_step(MenuStep::Scroll { lines }, event_loop);
+        if let Some(lines) = self.pads.wheel_lines(right, now) {
+            self.menu_step(MenuStep::Scroll { lines }, event_loop);
+        }
     }
 
     /// The confirm button: takes hold of a slider under the pointer or lets go of

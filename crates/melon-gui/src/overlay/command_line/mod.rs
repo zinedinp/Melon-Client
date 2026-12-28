@@ -84,6 +84,8 @@ pub(crate) struct CommandLine {
     pub(crate) input: TextInput,
     form: Form,
     suggestions: Option<SuggestionList>,
+    /// How many completions show at once, as last drawn.
+    lines: usize,
     /// The tree's completions while the server's are asked for.
     pending: Option<Pending>,
     transaction: i32,
@@ -109,6 +111,7 @@ impl CommandLine {
             input,
             form,
             suggestions: None,
+            lines: form.lines(),
             pending: None,
             transaction: 0,
             allow_suggestions: false,
@@ -179,7 +182,7 @@ impl CommandLine {
         let Some(list) = &mut self.suggestions else {
             return false;
         };
-        let max = list.matches.len().saturating_sub(self.form.lines());
+        let max = list.matches.len().saturating_sub(self.lines);
         let offset = (list.offset.nearest_as::<f32>() - step).saturating_as::<i64>();
         list.offset = offset
             .clamp(0, max.wrapping_as::<i64>())

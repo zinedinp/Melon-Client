@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use automatix::{
-    Automatix, Button, ButtonLayout, Claim, Delivery, Device, DeviceId, Event, Family, Kind, Mode,
-    Requirement, SeatId, Side, VirtualPolicy,
+    Automatix, Axis, Button, ButtonLayout, Claim, Controls, Delivery, Device, DeviceId, Event,
+    Family, Kind, Mode, Requirement, SeatId, Side, VirtualPolicy,
 };
 use melon_gui::nav::{Direction, MenuNav, StickArrows};
 use melon_gui::screen::ScreenAction;
@@ -130,6 +130,17 @@ impl Pads {
         if let (Some(hub), WindowEvent::Touch(_)) = (&mut self.hub, event) {
             hub.feed_window_event(event);
         }
+    }
+
+    /// Whether one of the player's pads has a left stick.
+    pub(super) fn has_stick(&self) -> bool {
+        let stick = Controls::axis(Axis::LeftX).with(Controls::axis(Axis::LeftY));
+        self.hub.as_ref().is_some_and(|hub| {
+            hub.seat_devices(SeatId::FIRST)
+                .into_iter()
+                .filter_map(|id| hub.device(id))
+                .any(|device| device.controls.contains(stick))
+        })
     }
 
     /// Keeps `device` the player's from now on.
@@ -340,7 +351,7 @@ impl RunningState {
     }
 
     /// The sticks: walking and looking while playing, arrows and the wheel in a
-    /// menu, arrows in an inventory.
+    /// menu and in what is open over the world (the chat scrolls by it).
     fn pad_frame(&mut self, event_loop: &ActiveEventLoop) {
         let now = Instant::now();
         let dt = now
@@ -360,20 +371,23 @@ impl RunningState {
             self.pad_takes_over();
         }
         if self.pads.keyboard.is_some() {
-            self.pads.wheel.reset();
             if let Some(dir) = self.pads.stick.update(state.stick(Side::Left), now) {
                 self.keyboard_arrow(dir);
+            }
+            if self.screens.top().is_none() {
+                self.overlay_wheel(state.stick(Side::Right), now);
+            } else {
+                self.pads.wheel.reset();
             }
         } else if self.screens.top().is_some() {
             let (left, right) = (state.stick(Side::Left), state.stick(Side::Right));
             self.menu_sticks(left, right, now, event_loop);
+        } else if self.overlay_open() {
+            self.overlay_stick(state.stick(Side::Left), now);
+            self.overlay_wheel(state.stick(Side::Right), now);
         } else {
+            self.pads.stick.reset();
             self.pads.wheel.reset();
-            if self.overlay_open() {
-                self.overlay_stick(state.stick(Side::Left), now);
-            } else {
-                self.pads.stick.reset();
-            }
         }
         let Some(hub) = &self.pads.hub else { return };
         let settings = &self.env.config.input.pad;
@@ -614,6 +628,18 @@ impl RunningState {
         let bind = InputBind::new(dir.key_name());
         // Moving only; nothing for the app to do.
         let _ = world.overlay_pad_key(&bind, true, (false, false), &ui);
+    }
+
+    /// The right stick over an open overlay: the wheel, repeating while held.
+    fn overlay_wheel(&mut self, stick: [f32; 2], now: Instant) {
+        let Some(lines) = self.pads.wheel_lines(stick, now) else {
+            return;
+        };
+        let ui = self.env.world_context(self.scale());
+        // Without one the wheel turns the hotbar.
+        if let Some(world) = self.world.as_mut().filter(|world| world.overlay_open()) {
+            world.scroll(lines, &ui);
+        }
     }
 
     /// A pad's menu button to the top screen.

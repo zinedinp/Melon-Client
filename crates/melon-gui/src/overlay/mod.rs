@@ -368,6 +368,12 @@ pub trait Overlay {
         false
     }
 
+    /// Its text field completes commands: Tab lists and takes completions, Up and
+    /// Down go through them.
+    fn completes(&self) -> bool {
+        false
+    }
+
     /// Where the overlay's text field is on screen, if it shows one: the confirm
     /// button on it brings up a controller's keyboard.
     fn text_field(&self) -> Option<crate::widgets::Rect> {

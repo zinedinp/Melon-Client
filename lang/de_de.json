@@ -277,6 +277,7 @@
   "melon.options.controller.hudHints": "Tastenhinweise im Spiel",
   "melon.options.controller.hudHints.tooltip": "Zeigt beim Spielen neben dem HUD, was die Tasten tun.",
   "melon.controller.hint.complete": "Vervollständigen",
+  "melon.controller.hint.browse": "Blättern",
   "melon.controller.hint.hotbar": "Schnellleiste",
   "melon.pad.action.jump": "Springen",
   "melon.pad.action.sneak": "Schleichen",

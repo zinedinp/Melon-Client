@@ -244,6 +244,10 @@ impl CommandBlockOverlay {
             return self.done();
         }
         match self.focus {
+            // From a controller only: the keyboard's Tab moves the focus then.
+            Field::Command if matches!(event, TextEvent::Tab { .. }) => {
+                return self.line.complete(settings, completer);
+            }
             Field::Command => {
                 if self.line.input.handle(event) == Edit::Changed {
                     return self.line.edited(settings, completer);
@@ -427,6 +431,10 @@ impl Overlay for CommandBlockOverlay {
 
     fn takes_tab(&self) -> bool {
         self.line.is_completing()
+    }
+
+    fn completes(&self) -> bool {
+        true
     }
 
     /// The command's, while it has the keys: a click on it brings them back.

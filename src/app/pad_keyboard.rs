@@ -7,11 +7,16 @@
 //! bumper held it clears the field), north is space, the bumpers move the field's
 //! cursor, the left trigger is shift and the right one the symbols, the sticks'
 //! buttons paste and copy, the back button changes the layout, start is done.
+//!
+//! A line for commands (the chat, a command block) has the d-pad for itself, as
+//! Bedrock has: up and down go through what was typed before or the completions,
+//! left and right through the line; the left stick alone goes over the keys.
 
 // TODO(mobile): a phone or tablet has its own keyboard: bring that up through the
 // window's input method there in place of this one.
 
 use automatix::Button;
+use melon_gui::nav::Direction;
 use melon_gui::screen::TextEvent;
 use melon_gui::widgets::Rect;
 use melon_gui::widgets::pad_hints::PadHint;
@@ -43,26 +48,45 @@ pub(super) struct Keyboard {
 }
 
 /// What the buttons do on the keyboard, `confirm` and `back` being the menus';
-/// one that `completes` (the chat's) says so in place of clearing.
+/// one that `completes` (a command's) says so in place of clearing, and what the
+/// d-pad does in place of deleting, which has its glyph on the keyboard.
 pub(super) fn keyboard_hints((confirm, back): (Button, Button), completes: bool) -> Hints {
-    let third = if completes {
-        PadHint::new(Button::RightStick.name(), "melon.controller.hint.complete")
+    let [second, third] = if completes {
+        [
+            PadHint::pair(
+                Button::DpadUp.name(),
+                Button::DpadDown.name(),
+                "melon.controller.hint.browse",
+            ),
+            PadHint::new(Button::RightStick.name(), "melon.controller.hint.complete"),
+        ]
     } else {
-        PadHint::pair(
-            Button::LeftShoulder.name(),
-            Button::West.name(),
-            "melon.controller.hint.clear",
-        )
+        [
+            PadHint::new(Button::West.name(), "melon.controller.hint.delete"),
+            PadHint::pair(
+                Button::LeftShoulder.name(),
+                Button::West.name(),
+                "melon.controller.hint.clear",
+            ),
+        ]
     };
     [
         Some(PadHint::new(confirm.name(), "melon.controller.hint.select")),
-        Some(PadHint::new(
-            Button::West.name(),
-            "melon.controller.hint.delete",
-        )),
+        Some(second),
         Some(third),
         Some(PadHint::new(back.name(), "melon.controller.hint.close")),
     ]
+}
+
+/// The d-pad as the arrow keys of a line for commands.
+const fn field_arrow(dir: Direction) -> TextEvent {
+    let (shift, word) = (false, false);
+    match dir {
+        Direction::Up => TextEvent::Up,
+        Direction::Down => TextEvent::Down,
+        Direction::Left => TextEvent::Left { shift, word },
+        Direction::Right => TextEvent::Right { shift, word },
+    }
 }
 
 impl RunningState {
@@ -99,6 +123,9 @@ impl RunningState {
                 left_bumper: false,
             });
         }
+        let size = self.scale().virtual_size();
+        let area = self.pads.keyboard.as_ref().map(|open| open.keys.area(size));
+        melon_gui::input_state::set_keyboard_area(area);
     }
 
     /// The keyboard for the text field at `field` of the top screen, away from it.
@@ -106,29 +133,30 @@ impl RunningState {
         let Some(id) = self.screens.top_id() else {
             return;
         };
-        self.keyboard_open(field, Owner::Screen(id));
+        self.keyboard_open(field, false, Owner::Screen(id));
     }
 
     /// The confirm button was pressed in an inventory: on its text field, the
     /// keyboard comes up.
     pub(super) fn keyboard_for_overlay(&mut self) {
-        if let Some(PadText::Field(field)) = self.pad_text() {
-            self.keyboard_open(field, Owner::Overlay);
+        if let Some(PadText::Field { rect, completes }) = self.pad_text() {
+            self.keyboard_open(rect, completes, Owner::Overlay);
         }
     }
 
-    fn keyboard_open(&mut self, field: Rect, owner: Owner) {
+    fn keyboard_open(&mut self, field: Rect, completes: bool, owner: Owner) {
         let height = self.scale().virtual_size().1;
         let layout = self.env.config.input.pad.keyboard;
+        let keys = PadKeyboard::beside(field, height, layout);
         self.pads.keyboard = Some(Keyboard {
-            keys: PadKeyboard::new(field.y + field.h / 2.0 > height / 2.0, layout),
+            keys: if completes { keys.completing() } else { keys },
             owner,
             left_bumper: false,
         });
     }
 
     /// The d-pad or the left stick on the open keyboard.
-    pub(super) fn keyboard_arrow(&mut self, dir: melon_gui::nav::Direction) {
+    pub(super) fn keyboard_arrow(&mut self, dir: Direction) {
         if let Some(keyboard) = &mut self.pads.keyboard {
             keyboard.keys.arrow(dir);
             self.env.audio.play_focus();
@@ -141,7 +169,18 @@ impl RunningState {
     pub(super) fn keyboard_button(&mut self, button: Button, event_loop: &ActiveEventLoop) {
         let (confirm, back) = self.pads.menu_buttons;
         if let Some(dir) = super::pads::dpad_arrow(button) {
-            self.keyboard_arrow(dir);
+            let completes = self
+                .pads
+                .keyboard
+                .as_ref()
+                .is_some_and(|open| open.keys.completes());
+            // Without a stick to go over the keys, the d-pad has to.
+            if completes && self.pads.has_stick() {
+                self.env.audio.play_focus();
+                self.typed(vec![field_arrow(dir)], event_loop);
+            } else {
+                self.keyboard_arrow(dir);
+            }
             return;
         }
         let Some(keyboard) = &mut self.pads.keyboard else {
@@ -179,7 +218,7 @@ impl RunningState {
         } else if button == Button::LeftStick {
             KeyPress::Paste
         } else if button == Button::RightStick && keyboard.keys.completes() {
-            // The chat's suggestions, one on with each press, as Tab.
+            // The line's completions, one on with each press, as Tab.
             self.env.audio.play_click();
             return self.typed(vec![TextEvent::Tab { shift: false }], event_loop);
         } else if button == Button::RightStick {
@@ -239,5 +278,44 @@ impl RunningState {
             }
             Owner::Screen(_) | Owner::Overlay => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_command_lines_d_pad_is_its_arrow_keys() {
+        assert!(matches!(field_arrow(Direction::Up), TextEvent::Up));
+        assert!(matches!(field_arrow(Direction::Down), TextEvent::Down));
+        let left = field_arrow(Direction::Left);
+        assert!(matches!(
+            left,
+            TextEvent::Left {
+                shift: false,
+                word: false
+            }
+        ));
+        let right = field_arrow(Direction::Right);
+        assert!(matches!(
+            right,
+            TextEvent::Right {
+                shift: false,
+                word: false
+            }
+        ));
+    }
+
+    #[test]
+    fn only_a_command_line_says_what_the_d_pad_browses() {
+        let texts = |completes| {
+            keyboard_hints((Button::South, Button::East), completes)
+                .map(|hint| hint.map(|hint| hint.text))
+        };
+        let browse = Some("melon.controller.hint.browse");
+        assert!(texts(true).contains(&browse));
+        assert!(!texts(false).contains(&browse));
+        assert!(texts(false).contains(&Some("melon.controller.hint.delete")));
     }
 }

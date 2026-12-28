@@ -191,3 +191,24 @@ fn errors_without_a_slash_count_from_the_start() {
         );
     });
 }
+
+#[test]
+fn few_lines_still_show_the_selected_completion() {
+    with_completer(|completer| {
+        // The command block's line, a keyboard close under it: room for one entry.
+        let field = Rect::new(10.0, 50.0, 300.0, 20.0);
+        let mut line = CommandLine::new(Form::CommandBlock, "");
+        line.edited(&ChatSettings::default(), completer);
+        line.cycle(1);
+        crate::input_state::set_keyboard_area(Some(Rect::new(20.0, 85.0, 270.0, 150.0)));
+        line.fit_list(field);
+        crate::input_state::set_keyboard_area(None);
+        let shown = |line: &CommandLine| {
+            let list = line.suggestions.as_ref().expect("a list");
+            (list.offset, list.offset + line.lines, list.selected)
+        };
+        assert_eq!(shown(&line), (1, 2, 1));
+        line.fit_list(field);
+        assert_eq!(shown(&line), (0, 7, 1), "all of it without the keyboard");
+    });
+}
