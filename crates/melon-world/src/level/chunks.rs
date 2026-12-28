@@ -8,6 +8,7 @@ use crate::chunk::{Chunk, SlotMask};
 use crate::culling::visgraph::VisibilitySet;
 use crate::dimension::DimensionType;
 use crate::head_profile::{HeadProfile, is_player_head};
+use crate::operator_block::OperatorBlock;
 use crate::particle::client::block_name;
 use crate::sign::Sign;
 use crate::ticker::Ticker;
@@ -24,6 +25,8 @@ pub(super) struct LoadedChunk {
     pub(super) heads: Vec<([i32; 3], HeadProfile)>,
     /// The signs the server told of, by world position.
     pub(super) signs: Vec<([i32; 3], Sign)>,
+    /// The structure and jigsaw blocks the server told of, by world position.
+    pub(super) operator_blocks: Vec<([i32; 3], OperatorBlock)>,
     /// The blocks with a client ticker but nothing drawn.
     pub(super) tickers: Vec<Ticker>,
 }
@@ -61,15 +64,18 @@ impl LoadedChunk {
             block_entities: scan.block_entities,
             heads: scan.heads,
             signs: scan.signs,
+            operator_blocks: scan.operator_blocks,
             tickers,
         }
     }
 
-    /// Whether it has block entities, heads or signs to draw, or blocks that tick.
+    /// Whether it has block entities, heads, signs or structure boxes to draw, or
+    /// blocks that tick.
     pub(super) fn furnished(&self) -> bool {
         !self.block_entities.is_empty()
             || !self.heads.is_empty()
             || !self.signs.is_empty()
+            || !self.operator_blocks.is_empty()
             || !self.tickers.is_empty()
     }
 
@@ -85,6 +91,10 @@ impl LoadedChunk {
         // A turned sign keeps its text, another block doesn't.
         if !self.signs.is_empty() && block_name(old) != block_name(new) {
             self.signs.retain(|&(p, _)| p != pos);
+        }
+        // Nor does a structure block whose mode changed lose what it holds.
+        if !self.operator_blocks.is_empty() && block_name(old) != block_name(new) {
+            self.operator_blocks.retain(|&(p, _)| p != pos);
         }
         if block_entity::kind_of(new).is_some() {
             self.block_entities.push(pos);
@@ -267,6 +277,35 @@ mod tests {
         assert!(level.sign(pos).is_some());
         level.set_block(pos, Block::BIRCH_SIGN.default_state.id.as_u16(), false);
         assert!(level.sign(pos).is_none());
+    }
+
+    /// A structure block keeps what it holds as its mode changes and loses it
+    /// with its block; before the server says more it is as placed.
+    #[test]
+    fn what_a_structure_block_holds_goes_with_it() {
+        use crate::operator_block::structure::StructureBlock;
+        use pumpkin_data::Block;
+        let mut level = Level::default();
+        let sections = (0..24).map(|_| Section::empty()).collect();
+        level.insert(Chunk::new(0, 0, sections));
+        let (pos, states) = ([1, 64, 2], Block::STRUCTURE_BLOCK.states);
+        let [save, load] = [0, 1].map(|i| states[i].id.as_u16());
+        let held = OperatorBlock::Structure(StructureBlock {
+            name: "melon:hut".into(),
+            ..StructureBlock::placed(save)
+        });
+        level.set_operator_block(pos, held.clone());
+        assert_eq!(level.operator_block(pos), None, "no such block there yet");
+        level.set_block(pos, save, false);
+        assert_eq!(level.operator_block(pos), OperatorBlock::placed(save));
+        level.set_operator_block(pos, held.clone());
+        level.set_block(pos, load, false);
+        assert_eq!(level.operator_block(pos), Some(held));
+        assert_eq!(level.operator_blocks().count(), 1);
+        let jigsaw = Block::JIGSAW.default_state.id.as_u16();
+        level.set_block(pos, jigsaw, false);
+        assert_eq!(level.operator_block(pos), OperatorBlock::placed(jigsaw));
+        assert_eq!(level.operator_blocks().count(), 0);
     }
 
     /// A section keeps its layer while a neighbouring column holds blocks

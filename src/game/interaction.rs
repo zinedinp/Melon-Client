@@ -699,6 +699,7 @@ impl InWorld {
             if without_item {
                 self.predict_block_use(hit.pos);
                 self.click_command_block(hit.pos);
+                self.click_operator_block(hit.pos);
             }
             return UseOutcome::Done { swing, used: false };
         }
@@ -735,7 +736,7 @@ impl InWorld {
     }
 
     /// `Player.canUseGameMasterBlocks`.
-    fn may_edit_commands(&self) -> bool {
+    pub(super) fn may_edit_commands(&self) -> bool {
         self.game_mode.current == GameMode::Creative
             && self.permission_level >= super::GAMEMASTER_LEVEL
     }

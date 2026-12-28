@@ -623,8 +623,9 @@ pub struct Chunk {
     pub light: Arc<ChunkLight>,
     /// The biome of each block.
     pub biomes: Arc<ChunkBiomes>,
-    /// What the blocks held when the chunk was built.
-    pub scan: ChunkScan,
+    /// What the blocks held when the chunk was built. Boxed: it is taken out as the
+    /// level takes the chunk, and would make every packet's event as large.
+    pub scan: Box<ChunkScan>,
     /// Blocks other than air in each section (`LevelChunkSection.nonEmptyBlockCount`,
     /// as the chunk packet gives it): a section with none `hasOnlyAir`.
     pub non_empty: Vec<u16>,
@@ -639,6 +640,8 @@ pub struct ChunkScan {
     pub heads: Vec<([i32; 3], crate::head_profile::HeadProfile)>,
     /// The signs, with their text.
     pub signs: Vec<([i32; 3], crate::sign::Sign)>,
+    /// The structure and jigsaw blocks, with what they hold.
+    pub operator_blocks: Vec<([i32; 3], crate::operator_block::OperatorBlock)>,
     /// World positions of the blocks with a client ticker but nothing drawn
     /// ([`crate::block_entity::TICKER_STATES`]).
     pub tickers: Vec<[i32; 3]>,
@@ -702,7 +705,7 @@ impl Chunk {
             x,
             z,
             height,
-            scan: ChunkScan::of(x, z, height.min_y, &sections),
+            scan: Box::new(ChunkScan::of(x, z, height.min_y, &sections)),
             biomes: Arc::new(ChunkBiomes::uniform(0, sections.len())),
             non_empty: sections.iter().map(Section::non_air_count).collect(),
             sections: sections.into_iter().map(Arc::new).collect(),
@@ -731,7 +734,7 @@ impl Chunk {
             non_empty,
             light: Arc::new(ChunkLight::new(height)),
             biomes: Arc::new(biomes),
-            scan,
+            scan: Box::new(scan),
         }
     }
 

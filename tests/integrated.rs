@@ -11,6 +11,8 @@ use miraculix::cast::Cast;
 
 #[path = "integrated/command_blocks.rs"]
 mod command_blocks;
+#[path = "integrated/operator_blocks.rs"]
+mod operator_blocks;
 
 /// A fresh world, its server, and a session joined to it. Dropping it
 struct TestWorld {

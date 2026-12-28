@@ -53,6 +53,8 @@ pub(super) struct Menus {
     pub(super) pending_container_close: bool,
     /// The command block just clicked, until its edit screen opens.
     pub(super) clicked_command: Option<super::command_blocks::Clicked>,
+    /// The structure or jigsaw block just clicked, until its edit screen opens.
+    pub(super) clicked_operator: Option<[i32; 3]>,
     /// The ghost items of the open menu: a recipe the server asked for, or a client mod's.
     pub(super) ghost_recipe: Option<(i32, melon_gui::overlay::recipe_book::Ghost)>,
     /// The creative inventory's last tab, to reopen on.

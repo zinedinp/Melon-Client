@@ -4,6 +4,7 @@ use super::{Level, LoadedChunk};
 use crate::chunk::Section;
 use crate::dimension::Height;
 use crate::head_profile::HeadProfile;
+use crate::operator_block::OperatorBlock;
 use crate::sign::Sign;
 use crate::ticker::Ticker;
 use melon_core::math::section_coord;
@@ -45,6 +46,16 @@ impl Level {
     pub fn signs(&self) -> impl Iterator<Item = ([i32; 3], &Sign)> + '_ {
         self.furnished_chunks()
             .flat_map(|loaded| loaded.signs.iter().map(|(pos, sign)| (*pos, sign)))
+    }
+
+    /// Every loaded structure and jigsaw block the server told of.
+    pub fn operator_blocks(&self) -> impl Iterator<Item = ([i32; 3], &OperatorBlock)> + '_ {
+        self.furnished_chunks().flat_map(|loaded| {
+            loaded
+                .operator_blocks
+                .iter()
+                .map(|(pos, held)| (*pos, held))
+        })
     }
 
     /// The block entity positions of every loaded chunk.

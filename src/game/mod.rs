@@ -48,6 +48,7 @@ mod mods;
 pub use mods::{ModHooks, PanelNode};
 mod look;
 mod nametags;
+mod operator_blocks;
 mod outline;
 mod overlay;
 pub use overlay::{PadScene, PadText};

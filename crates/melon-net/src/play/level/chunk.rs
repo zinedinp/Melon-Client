@@ -9,6 +9,7 @@ use melon_world::chunk::{
 };
 use melon_world::dimension::Height;
 use melon_world::head_profile::{HeadProfile, is_player_head};
+use melon_world::operator_block::{Kind, OperatorBlock};
 use melon_world::sign::{Sign, is_sign};
 use melon_world::spawner::{Spawner, SpawnerBlock, SpawnerTag};
 use melon_world::ticker::{is_vault, vault_shared};
@@ -188,7 +189,9 @@ fn read_block_entities(r: &mut Reader, chunk: &mut Chunk) -> Result<()> {
         let sign = state.is_some_and(is_sign);
         let vault = state.is_some_and(is_vault);
         let spawner = state.and_then(SpawnerBlock::of);
-        if !sign && !vault && spawner.is_none() && !state.is_some_and(is_player_head) {
+        let operator = state.and_then(Kind::of);
+        let head = state.is_some_and(is_player_head);
+        if !sign && !vault && !head && spawner.is_none() && operator.is_none() {
             skip_optional_nbt(r)?;
             continue;
         }
@@ -201,6 +204,14 @@ fn read_block_entities(r: &mut Reader, chunk: &mut Chunk) -> Result<()> {
                 let spawner = Spawner::loaded(block, &tag);
                 chunk.scan.spawners.push((pos, spawner));
             }
+        } else if let Some(kind) = operator {
+            let block = tag
+                .as_ref()
+                .and_then(|tag| OperatorBlock::from_nbt(kind, tag));
+            chunk
+                .scan
+                .operator_blocks
+                .extend(block.map(|block| (pos, block)));
         } else if vault {
             if let Some(shared) = tag.as_ref().and_then(vault_shared) {
                 chunk.scan.vaults.push((pos, shared));
@@ -525,6 +536,51 @@ mod tests {
             }
         }
         assert_eq!(chunk.biomes.at(3, 16 * 23, 3), 4);
+    }
+
+    /// What a structure block holds comes with its chunk; one without a tag is
+    /// left to be as placed.
+    #[test]
+    fn a_structure_blocks_tag_comes_with_its_chunk() {
+        use pumpkin_data::Block;
+        use pumpkin_nbt::{Nbt, compound::NbtCompound};
+        let mut sections: Vec<Section> =
+            (0..OVERWORLD_SECTIONS).map(|_| Section::empty()).collect();
+        let state = Block::STRUCTURE_BLOCK.default_state.id.as_u16();
+        for x in [1, 2] {
+            sections[8].set(index(x, 0, 3), state);
+        }
+        let mut chunk = Chunk::from_shared(
+            -1,
+            2,
+            Height::OVERWORLD,
+            sections.into_iter().map(std::sync::Arc::new).collect(),
+            vec![0; OVERWORLD_SECTIONS],
+            ChunkBiomes {
+                sections: Vec::new(),
+            },
+            ChunkScan::default(),
+        );
+        let mut tag = NbtCompound::new();
+        tag.put_string("name", "melon:hut".into());
+        let mut body = Vec::new();
+        write_var_int(&mut body, 2).unwrap();
+        for (x, tag) in [(1u8, Some(tag)), (2, None)] {
+            body.push((x << 4) | 3);
+            body.extend_from_slice(&64i16.to_be_bytes());
+            write_var_int(&mut body, 0).unwrap();
+            match tag {
+                Some(tag) => body.extend_from_slice(&Nbt::from(tag).write_unnamed()),
+                None => body.push(0),
+            }
+        }
+        let mut reader = Reader::new(&body);
+        read_block_entities(&mut reader, &mut chunk).unwrap();
+        assert_eq!(reader.remaining().len(), 0);
+        let [(pos, OperatorBlock::Structure(block))] = chunk.scan.operator_blocks.as_slice() else {
+            panic!("{:?}", chunk.scan.operator_blocks);
+        };
+        assert_eq!((*pos, block.name.as_str()), ([-15, 64, 35], "melon:hut"));
     }
 
     /// An overworld column's body, see [`body_of`].

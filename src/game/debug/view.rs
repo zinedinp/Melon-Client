@@ -98,7 +98,8 @@ fn still_in_view(camera: &Camera) -> impl Fn(DVec3) -> DVec3 {
 
 impl InWorld {
     /// The hitboxes, chunk borders and the other world renderers F3 + F6
-    /// switched on, in view this frame, into `out`.
+    /// switched on, and the structure blocks' boxes, in view this frame, into
+    /// `out`.
     pub(in crate::game) fn draw_debug_view(
         &mut self,
         renderer: &mut ActiveRenderer,
@@ -137,7 +138,8 @@ impl InWorld {
         } else {
             self.debug_view.crosshair.release(renderer);
         }
-        if !hitboxes && !chunk_borders && !others {
+        let structures = self.shows_structure_box(camera.position);
+        if !hitboxes && !chunk_borders && !others && !structures {
             self.debug_view.mesh.release(renderer);
             return;
         }
@@ -151,6 +153,9 @@ impl InWorld {
         }
         if others {
             self.visualizer_gizmos(&mut gizmos, camera.position, frustum);
+        }
+        if structures {
+            self.structure_box_gizmos(&mut gizmos, camera.position);
         }
         let up = camera.up();
         let text = TextView {

@@ -64,6 +64,9 @@ pub mod id {
     pub(crate) const SB_SIGN_UPDATE: i32 = sb::SIGN_UPDATE.0;
     pub(crate) const SB_SET_COMMAND_BLOCK: i32 = sb::SET_COMMAND_BLOCK.0;
     pub(crate) const SB_SET_COMMAND_MINECART: i32 = sb::SET_COMMAND_MINECART.0;
+    pub(crate) const SB_SET_STRUCTURE_BLOCK: i32 = sb::SET_STRUCTURE_BLOCK.0;
+    pub(crate) const SB_SET_JIGSAW_BLOCK: i32 = sb::SET_JIGSAW_BLOCK.0;
+    pub(crate) const SB_JIGSAW_GENERATE: i32 = sb::JIGSAW_GENERATE.0;
     pub(crate) const SB_SET_BEACON: i32 = sb::SET_BEACON.0;
     pub(crate) const SB_PLAYER_ACTION: i32 = sb::PLAYER_ACTION.0;
     pub(crate) const SB_PLAYER_COMMAND: i32 = sb::PLAYER_COMMAND.0;

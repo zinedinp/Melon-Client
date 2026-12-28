@@ -68,6 +68,11 @@ impl EditBox {
         self.input.value()
     }
 
+    /// `EditBox.getCursorPosition`, in characters.
+    pub(crate) fn cursor(&self) -> usize {
+        self.input.cursor()
+    }
+
     /// `EditBox.setMaxLength`, in characters.
     pub(crate) fn set_max_length(&mut self, max: usize) {
         self.input.set_max_len(max);

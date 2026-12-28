@@ -46,6 +46,12 @@ impl RunningState {
                     world.write_sign(lines);
                 }
             }
+            ScreenAction::EditOperatorBlock(edit) => {
+                if let Some(world) = &self.world {
+                    world.edit_operator_block(&edit);
+                }
+                self.close_top_screen();
+            }
             ScreenAction::OpenUrl(url) => self.then_back(|| open_url(&url)),
             ScreenAction::Copy(text) => self.then_back(|| copy_to_clipboard(&text)),
             ScreenAction::Clipboard(text) => copy_to_clipboard(&text),
@@ -144,6 +150,7 @@ impl RunningState {
     pub(super) fn open_world_screens(&mut self) {
         self.ask_to_sign_chat();
         self.sync_sign_editor();
+        self.open_operator_screen();
         if self.paused()
             && let Some(world) = &mut self.world
         {
@@ -180,6 +187,15 @@ impl RunningState {
                 self.screens.clear();
             }
             world.finish_sign();
+        }
+    }
+
+    /// The edit screen of the structure or jigsaw block just clicked.
+    fn open_operator_screen(&mut self) {
+        if self.screens.top().is_none()
+            && let Some(screen) = self.world.as_mut().and_then(InWorld::operator_screen)
+        {
+            self.push_screen(screen);
         }
     }
 

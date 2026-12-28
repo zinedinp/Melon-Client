@@ -180,7 +180,7 @@ impl InWorld {
 
     /// `ClientPacketListener.handleBlockEntityData`: a head's profile, a
     /// sign's text, a vault's shared data, a spawner's mob, a command block's
-    /// command.
+    /// command, what a structure or jigsaw block holds.
     fn on_block_entity_data(&mut self, event: GameEvent, lang: &Lang) {
         let GameEvent::BlockEntityData {
             pos,
@@ -189,6 +189,7 @@ impl InWorld {
             vault,
             spawner,
             command_block,
+            operator_block,
         } = event
         else {
             return;
@@ -203,6 +204,9 @@ impl InWorld {
         }
         if let Some(tag) = command_block {
             self.receive_command_block(pos, &tag, lang);
+        }
+        if let Some(block) = operator_block {
+            self.level.set_operator_block(pos, *block);
         }
     }
 

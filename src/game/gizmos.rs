@@ -98,6 +98,26 @@ impl Gizmos {
         }
     }
 
+    /// `Gizmos.cuboid` with `coloredCornerStroke`: the edges from the lowest corner
+    /// are red along x, green along y and blue along z.
+    pub(super) fn cornered_cuboid(&mut self, bounds: &Aabb, color: [f32; 4], width: f32) {
+        // `ARGB.multiply` by 0xFFFF7777, 0xFF77FF77 and 0xFF7777FF.
+        const DIM: f32 = 119.0 / 255.0;
+        let first = self.lines.len();
+        self.cuboid(bounds, color, width);
+        for line in &mut self.lines[first..] {
+            if line.a != bounds.min {
+                continue;
+            }
+            let along = line.b - line.a;
+            for (channel, length) in along.to_array().into_iter().enumerate() {
+                if length == 0.0 {
+                    line.color[channel] *= DIM;
+                }
+            }
+        }
+    }
+
     /// `Gizmos.point`: a square `size` pixels wide on screen.
     pub(super) fn point(&mut self, at: DVec3, color: [f32; 4], size: f32) {
         self.points.push(Point { at, color, size });
@@ -692,6 +712,26 @@ mod tests {
         let see_through = line_segments(&gizmos, false, IVec3::ZERO, camera);
         assert_eq!((opaque.len(), see_through.len()), (1, 1));
         assert_eq!((opaque[0].point, see_through[0].point), (1, 0));
+    }
+
+    #[test]
+    fn a_structure_box_shows_its_axes_at_the_lowest_corner() {
+        let mut gizmos = Gizmos::default();
+        gizmos.cornered_cuboid(&cube(), [1.0; 4], DEFAULT_WIDTH);
+        assert_eq!(gizmos.lines.len(), 12);
+        let dim = |line: &Line| line.color.map(|channel| channel < 0.9);
+        let coloured: Vec<_> = gizmos
+            .lines
+            .iter()
+            .filter(|line| dim(line).contains(&true))
+            .collect();
+        assert_eq!(coloured.len(), 3);
+        for line in coloured {
+            assert_eq!(line.a, cube().min);
+            let along = (line.b - line.a).to_array();
+            let across = along.map(|length| length <= 0.0);
+            assert_eq!(dim(line)[..3], across);
+        }
     }
 
     #[test]

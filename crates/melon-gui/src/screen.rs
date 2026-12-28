@@ -46,6 +46,8 @@ pub enum ScreenAction {
     SignChat,
     /// The sign edit screen's lines changed.
     WriteSign([String; melon_world::sign::LINES]),
+    /// A structure or jigsaw block was edited: tells the server, then back.
+    EditOperatorBlock(Box<crate::screens::ingame::operator::OperatorEdit>),
     /// An options screen changed a setting.
     ChangeConfig(ConfigChange),
     /// `Util.getPlatform().openUri`, then back.

@@ -6,6 +6,7 @@ use super::chunks::LoadedChunk;
 use super::{AROUND, Level};
 use crate::chunk::{LightUpdate, Section};
 use crate::head_profile::{HeadProfile, is_player_head};
+use crate::operator_block::{Kind, OperatorBlock};
 use crate::section::is_air;
 use crate::sign::{Sign, is_sign};
 use crate::spawner::{SpawnerBlock, SpawnerTag};
@@ -204,6 +205,39 @@ impl Level {
                 tick(chunk.block_state(ticker.pos).unwrap_or(0), ticker);
             }
         }
+    }
+
+    /// `ClientboundBlockEntityDataPacket` for a structure or jigsaw block.
+    pub fn set_operator_block(&mut self, [x, y, z]: [i32; 3], block: OperatorBlock) {
+        if self.block_state(x, y, z).and_then(Kind::of) != Some(block.kind()) {
+            return;
+        }
+        let key = (section_coord(x), section_coord(z));
+        let Some(loaded) = self.chunks.get_mut(&key) else {
+            return;
+        };
+        let held = &mut loaded.operator_blocks;
+        match held.iter_mut().find(|(p, _)| *p == [x, y, z]) {
+            Some((_, old)) => *old = block,
+            None => held.push(([x, y, z], block)),
+        }
+        if !self.furnished.contains(&key) {
+            self.furnished.push(key);
+        }
+    }
+
+    /// What the structure or jigsaw block at `pos` holds, as placed while the
+    /// server told nothing of it; `None` when none is there.
+    #[must_use]
+    pub fn operator_block(&self, [x, y, z]: [i32; 3]) -> Option<OperatorBlock> {
+        let placed = OperatorBlock::placed(self.block_state(x, y, z)?)?;
+        let loaded = self.chunks.get(&(section_coord(x), section_coord(z)))?;
+        let told = loaded
+            .operator_blocks
+            .iter()
+            .find(|(p, _)| *p == [x, y, z])
+            .map(|(_, block)| block.clone());
+        Some(told.unwrap_or(placed))
     }
 
     /// The sign at `pos`, if the server told of it.

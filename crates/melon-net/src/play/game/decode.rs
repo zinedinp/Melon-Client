@@ -13,6 +13,7 @@ use melon_world::clock::ClockUpdate;
 use melon_world::game_mode::GameMode;
 use melon_world::inventory::merchant::{Offer, Offers};
 use melon_world::level_settings::{LevelSetting, SpawnPoint};
+use melon_world::operator_block::{Kind, OperatorBlock};
 use melon_world::sign::{Sign, SignSide};
 use melon_world::waypoint::WaypointUpdate;
 use miraculix::cast::Cast;
@@ -197,6 +198,8 @@ pub enum GameEvent {
         spawner: Option<melon_world::spawner::SpawnerTag>,
         /// The tag of a command block, which only comes for its edit screen.
         command_block: Option<Box<melon_world::command_block::CommandBlockTag>>,
+        /// The tag of a structure or jigsaw block.
+        operator_block: Option<Box<OperatorBlock>>,
     },
     /// `ClientboundOpenSignEditorPacket`.
     OpenSignEditor {
@@ -783,6 +786,10 @@ fn block_entity_data(r: &mut Reader<'_>) -> Result<GameEvent> {
             .as_ref()
             .filter(|_| kind == i32::from(Block::COMMAND_BLOCK.block_entity_type))
             .and_then(melon_world::command_block::CommandBlockTag::from_nbt)
+            .map(Box::new),
+        operator_block: Kind::of_block_entity(kind)
+            .zip(tag.as_ref())
+            .and_then(|(kind, tag)| OperatorBlock::from_nbt(kind, tag))
             .map(Box::new),
     })
 }

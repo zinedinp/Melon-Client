@@ -247,8 +247,12 @@ Devices come from `automatix` (sibling repo, SDL3 built in), started in
 
 - **Opus proximity voice chat** (`audio`): each speaker a `Binaural` /
   `Placed` source at their position.
-- **No edit screens for the other operator blocks**: structure block, jigsaw,
-  test block and test instance block take the click and show nothing.
+- **No edit screens for the test block and the test instance block**: they take
+  the click and show nothing.
+- **Structure blocks: "Show Invisible Blocks" shows nothing in the world**
+  (`BlockEntityWithBoundingBoxRenderer.renderInvisibleBlocks`): a small box in
+  every air, barrier, light and structure void block of up to 48x48x48. Needs a
+  mesh kept until a block changes, not gizmos made anew each frame.
 - **Chat gaps against vanilla** (found 2026-12-05):
   - `ChatAbilities` restrictions (`overlay/chat/abilities.rs`): the red
     `chat_screen.commands_not_allowed` / `messages_not_allowed` lines and
