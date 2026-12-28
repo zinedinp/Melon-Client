@@ -68,6 +68,18 @@ impl ScreenStack {
         self.push(screen, ctx);
     }
 
+    /// Closes the server's dialogs over a screen and the screen itself, and opens `screen` in
+    /// its place: the join goes on to another server.
+    pub fn replace_with_dialogs(&mut self, screen: Box<dyn Screen>, ctx: &ScreenContext) {
+        while self
+            .top()
+            .is_some_and(|screen| screen.dialog_layer().is_some())
+        {
+            self.screens.pop();
+        }
+        self.replace_top(screen, ctx);
+    }
+
     /// `Screen::poll` for the top screen, and while server dialogs cover
     /// it, for the screen under them: a join goes on behind a dialog the
     /// server shows while configuring.

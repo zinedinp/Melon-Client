@@ -1989,16 +1989,21 @@ fn block_name(state: u16) -> &'static str {
         .map_or("", |id| pumpkin_data::Block::from_state_id(id).name)
 }
 
+/// A local port nothing listens on.
+fn free_port() -> u16 {
+    std::net::TcpListener::bind(("127.0.0.1", 0))
+        .and_then(|listener| listener.local_addr())
+        .expect("a free port")
+        .port()
+}
+
 /// World Options' LAN: published, a guest joins over TCP; unpublished, it is
 /// sent off, while the host plays on over its pipe.
 #[test]
 #[ignore = "starts an integrated server and listens on a local port"]
 fn a_published_world_takes_a_lan_guest_and_sends_it_off() {
     let mut world = TestWorld::open("integrated-lan", WorldSettings::default(), 2, "Host");
-    let port = std::net::TcpListener::bind(("127.0.0.1", 0))
-        .and_then(|listener| listener.local_addr())
-        .expect("a free port")
-        .port();
+    let port = free_port();
     let server = world.server.as_mut().expect("the server runs");
     server
         .publish(server::Publish {
@@ -2051,6 +2056,76 @@ fn a_published_world_takes_a_lan_guest_and_sends_it_off() {
     // The host is still in.
     let _ = world.session.poll();
     assert!(world.session.ended().is_none());
+}
+
+/// `/transfer` on a real server sends the guest off to the address it names. The other world
+/// turns them away: like vanilla's, an integrated server takes no transfers.
+#[test]
+#[ignore = "starts two integrated servers and listens on local ports"]
+fn a_guest_is_transferred_but_no_world_takes_one() {
+    use melon_net::join::{Left, Outcome, Remote, Target, join};
+    let settings = || WorldSettings {
+        allow_cheats: true,
+        ..WorldSettings::default()
+    };
+    let mut lobby = TestWorld::open("transfer-lobby", settings(), 2, "Lobby");
+    let mut game = TestWorld::open("transfer-game", settings(), 2, "Game");
+    let [lobby_port, game_port] = [&mut lobby, &mut game].map(|world| {
+        let port = free_port();
+        let server = world.server.as_mut().unwrap();
+        server
+            .publish(server::Publish {
+                port,
+                online_mode: false,
+                bedrock: None,
+            })
+            .expect("publishing should work");
+        port
+    });
+    let guest = Identity::Offline {
+        username: "Guest".to_owned(),
+    };
+    let join_as_guest = |target: Target| join(target, &guest, &melon_net::ClientInfo::default(), 2);
+    let address = format!("127.0.0.1:{lobby_port}");
+    let Ok(Outcome::Joined(mut joined)) =
+        join_as_guest(Target::Remote(Remote::Server(address.clone())))
+    else {
+        panic!("the guest should join the first world");
+    };
+
+    lobby
+        .session
+        .send_command(&format!("transfer 127.0.0.1 {game_port} Guest"));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let left = loop {
+        let _ = joined.session.poll();
+        let _ = lobby.session.poll();
+        if let Some(left) = joined.take_end() {
+            break left;
+        }
+        assert!(std::time::Instant::now() < deadline, "no transfer came");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    let Left::Transferred(transfer) = left else {
+        panic!("disconnected instead");
+    };
+    assert_eq!(transfer.from.address(), address);
+    drop(joined);
+
+    assert_eq!(transfer.request.host, "127.0.0.1");
+    assert_eq!(transfer.request.port, i32::from(game_port));
+    let plays_on = |world: &TestWorld| {
+        let server = world.server.as_ref().expect("the integrated server");
+        server
+            .world("minecraft:overworld")
+            .is_some_and(|w| w.get_player_by_name("Guest").is_some())
+    };
+    while plays_on(&lobby) {
+        assert!(std::time::Instant::now() < deadline, "still on the first");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(join_as_guest(Target::Transfer(transfer)).is_err());
+    assert!(!plays_on(&game));
 }
 
 /// The fork's mod host test module (`counter`, built by its

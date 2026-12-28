@@ -1,6 +1,8 @@
 //! Joining a server.
 
 use super::client_info::write_client_information;
+use super::intention::{self, Intent};
+use super::transfer::{Cookies, TransferRequest, Transferred};
 use super::world_registries::WorldRegistries;
 use super::{ClientInfo, Disconnected, Identity, Phase, failed_after_login};
 use crate::play::chat::commands::CommandTree;
@@ -28,6 +30,7 @@ use pumpkin_protocol::java::server::config::{MOD_LIST_CHANNEL, ModListPayload};
 use pumpkin_protocol::java::server::login::SEncryptionResponse;
 use pumpkin_protocol::{ClientPacket as _, ServerPacket as _};
 use pumpkin_util::identifier::Identifier;
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::net::{Shutdown, TcpStream};
 use std::sync::{Arc, Mutex};
@@ -113,15 +116,10 @@ pub fn connect_and_join(
     identity: &Identity,
     client: &ClientInfo,
 ) -> Result<(JoinInfo, Vec<WorldEvent>)> {
-    let (stream, host, port) = connect_tcp(addr)?;
-    let (_reader, _writer, _listener, info, events) = join_over(
-        Connection::new(stream),
-        &host,
-        port,
-        identity,
-        client,
-        Auth::Required,
-    )?;
+    let (stream, host, port) = connect_tcp(&Destination::parse(addr)?)?;
+    let opening = Opening::login(host, port, Auth::Required);
+    let (_reader, _writer, _listener, info, events) =
+        join_over(Connection::new(stream), opening, identity, client)?;
     Ok((info, events))
 }
 
@@ -131,7 +129,10 @@ pub fn connect_and_join(
 ///
 /// When the address doesn't resolve or connect, or the login fails.
 pub fn join_server(addr: &str, identity: &Identity, client: &ClientInfo) -> Result<Session> {
-    join_tcp(addr, identity, client, Auth::Required)
+    let to = Destination::parse(addr)?;
+    join_tcp(&to, identity, client, |host, port| {
+        Opening::login(host, port, Auth::Required)
+    })
 }
 
 /// Joins a world opened to LAN at `addr`. Like vanilla for `ServerData.isLan()`, a failed
@@ -141,20 +142,108 @@ pub fn join_server(addr: &str, identity: &Identity, client: &ClientInfo) -> Resu
 ///
 /// When the address doesn't resolve or connect, or the login fails.
 pub fn join_lan_server(addr: &str, identity: &Identity, client: &ClientInfo) -> Result<Session> {
-    join_tcp(addr, identity, client, Auth::Lan)
+    let to = Destination::parse(addr)?;
+    join_tcp(&to, identity, client, |host, port| {
+        Opening::login(host, port, Auth::Lan)
+    })
+}
+
+/// Joins the server another one sent the player to, with the cookies stored so far. `auth` is
+/// the first server's: vanilla keeps its `ServerData` over transfers.
+///
+/// # Errors
+///
+/// When the address doesn't resolve or connect, or the login fails, as on a server that takes
+/// no transfers.
+pub fn join_transfer(
+    request: TransferRequest,
+    auth: Auth,
+    identity: &Identity,
+    client: &ClientInfo,
+) -> Result<Session> {
+    let TransferRequest {
+        host,
+        port,
+        properties,
+        cookies,
+    } = request;
+    let (host, port) =
+        super::resolver::from_parts(&host, port).ok_or(crate::status::CannotResolve)?;
+    let to = Destination {
+        host,
+        port,
+        properties,
+    };
+    join_tcp(&to, identity, client, |host, port| Opening {
+        host,
+        port,
+        intent: Intent::Transfer,
+        auth,
+        cookies,
+    })
 }
 
 /// Whether a failed session check ends the login.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum Auth {
+pub enum Auth {
     /// Any server but a LAN world: a failed `joinServer` ends the login.
     Required,
     /// A LAN world: a failed `joinServer` is logged and the login goes on.
     Lan,
 }
 
-fn join_tcp(addr: &str, identity: &Identity, client: &ClientInfo, auth: Auth) -> Result<Session> {
-    let (stream, host, port) = connect_tcp(addr)?;
+/// Where a connection goes, before the name is resolved (`ServerAddress`).
+struct Destination<'a> {
+    host: &'a str,
+    port: u16,
+    /// What the server reads behind its host name.
+    properties: BTreeMap<String, String>,
+}
+
+impl<'a> Destination<'a> {
+    /// `host:port` ([`parse_address`](super::resolver::parse_address)).
+    fn parse(addr: &'a str) -> Result<Self> {
+        let (host, port) =
+            super::resolver::parse_address(addr).ok_or(crate::status::CannotResolve)?;
+        Ok(Self {
+            host,
+            port,
+            properties: BTreeMap::new(),
+        })
+    }
+}
+
+/// How the client introduces itself, and what it brings along.
+pub(super) struct Opening {
+    /// The server's host name with the properties behind it.
+    pub(super) host: String,
+    pub(super) port: u16,
+    pub(super) intent: Intent,
+    pub(super) auth: Auth,
+    pub(super) cookies: Cookies,
+}
+
+impl Opening {
+    /// A server the player chose: no cookies yet.
+    fn login(host: String, port: u16, auth: Auth) -> Self {
+        Self {
+            host,
+            port,
+            intent: Intent::Login,
+            auth,
+            cookies: Cookies::default(),
+        }
+    }
+}
+
+/// Connects to `to` and joins with the `opening` made of the host name and port to state.
+fn join_tcp(
+    to: &Destination<'_>,
+    identity: &Identity,
+    client: &ClientInfo,
+    opening: impl FnOnce(String, u16) -> Opening,
+) -> Result<Session> {
+    let (stream, host, port) = connect_tcp(to)?;
     let control = stream.try_clone().context("cloning the socket")?;
     let pack_close = stream.try_clone().context("cloning the socket")?;
     melon_assets::assets::packs::server::attach(
@@ -163,8 +252,20 @@ fn join_tcp(addr: &str, identity: &Identity, client: &ClientInfo, auth: Auth) ->
             let _ = pack_close.shutdown(Shutdown::Both);
         })),
     );
-    let (reader, writer, listener, info, events) =
-        join_over(Connection::new(stream), &host, port, identity, client, auth)?;
+    let joined = join_over(
+        Connection::new(stream),
+        opening(host, port),
+        identity,
+        client,
+    );
+    if joined.is_err()
+        && let Err(e) = control.shutdown(Shutdown::Both)
+        && e.kind() != std::io::ErrorKind::NotConnected
+    {
+        // Dropping the connection isn't enough: the packs and dialogs may still hold its end.
+        melon_base::warn!("Closing the connection to {}: {e}", to.host);
+    }
+    let (reader, writer, listener, info, events) = joined?;
     Session::start(
         reader,
         writer,
@@ -180,10 +281,9 @@ fn join_tcp(addr: &str, identity: &Identity, client: &ClientInfo, auth: Auth) ->
 /// How long a send may wait on a server that stopped reading before the session ends.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// `host:port` ([`parse_address`](super::resolver::parse_address)), resolved and connected.
-pub(super) fn connect_tcp(addr: &str) -> Result<(TcpStream, String, u16)> {
-    let (host, port) = super::resolver::parse_address(addr).ok_or(crate::status::CannotResolve)?;
-    let resolved = super::resolver::resolve(host, port)?;
+/// `to` resolved and connected, with the host name and port the handshake states.
+fn connect_tcp(to: &Destination<'_>) -> Result<(TcpStream, String, u16)> {
+    let resolved = super::resolver::resolve(to.host, to.port)?;
     let mut failure = None;
     let stream = resolved
         .addrs
@@ -197,11 +297,16 @@ pub(super) fn connect_tcp(addr: &str) -> Result<(TcpStream, String, u16)> {
             Some(e) => anyhow::Error::from(super::disconnect::ConnectFailed(e)),
             None => crate::status::CannotResolve.into(),
         })
-        .with_context(|| format!("connecting to {addr}"))?;
+        .with_context(|| format!("connecting to {}:{}", to.host, to.port))?;
     stream.set_nodelay(true).ok();
     stream.set_read_timeout(Some(Duration::from_secs(30)))?;
     stream.set_write_timeout(Some(WRITE_TIMEOUT))?;
-    Ok((stream, resolved.host, resolved.port))
+    let host = intention::host_with_properties(
+        (to.host, to.port),
+        (&resolved.host, resolved.port),
+        to.properties.clone(),
+    );
+    Ok((stream, host, resolved.port))
 }
 
 /// Joins over an already open `stream`, such as the pipe to the integrated server.
@@ -217,22 +322,18 @@ pub fn join_stream(
 ) -> Result<Session> {
     let (reader, writer, listener, info, events) = join_over(
         Connection::new(stream),
-        "localhost",
-        25565,
+        Opening::login("localhost".to_owned(), 25565, Auth::Required),
         identity,
         client,
-        Auth::Required,
     )?;
     Session::start(reader, writer, listener, info, events, close)
 }
 
 pub(super) fn join_over(
     mut conn: Connection,
-    host: &str,
-    port: u16,
+    opening: Opening,
     identity: &Identity,
     client: &ClientInfo,
-    auth: Auth,
 ) -> Result<(
     ReadHalf,
     SharedWriter,
@@ -240,18 +341,30 @@ pub(super) fn join_over(
     JoinInfo,
     Vec<WorldEvent>,
 )> {
-    handshake(&mut conn, host, port)?;
-    let mod_channels = crate::play::mod_channels::agreed(login(&mut conn, identity, auth)?);
+    let Opening {
+        host,
+        port,
+        intent,
+        auth,
+        mut cookies,
+    } = opening;
+    conn.write_packet(id::HANDSHAKE_INTENTION, |buf| {
+        intention::write(buf, &host, port, intent)
+    })?;
+    let channels = login(&mut conn, identity, auth, &cookies)?;
+    let mod_channels = crate::play::mod_channels::agreed(channels);
     let (mut reader, writer) = conn.into_split().context("splitting the connection")?;
     let writer: SharedWriter = Arc::new(Mutex::new(writer));
     melon_assets::assets::packs::server::set_responder(pack_responder(&writer));
     crate::dialog::connection::start(custom_action_sender(&writer));
-    let (chat_types, registries, world, commands) = configure(&mut reader, &writer, client)
-        .map_err(|e| failed_after_login(&e, Phase::Configuration))?;
+    let (chat_types, registries, world, commands) =
+        configure(&mut reader, &writer, client, &mut cookies)
+            .map_err(|e| failed_after_login(e, Phase::Configuration))?;
     let mut listener = PlayListener::new(world.dimension_types.clone());
     listener.set_mod_channels(mod_channels);
+    listener.set_cookies(cookies);
     let (mut info, events) = play(&mut reader, &writer, &mut listener)
-        .map_err(|e| failed_after_login(&e, Phase::Play))?;
+        .map_err(|e| failed_after_login(e, Phase::Play))?;
     info.chat_types = chat_types;
     info.registries = registries;
     info.dimension_types = world.dimension_types;
@@ -335,17 +448,13 @@ pub fn read_pack_pop(body: &[u8]) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn handshake(conn: &mut Connection, host: &str, port: u16) -> Result<()> {
-    conn.write_packet(id::HANDSHAKE_INTENTION, |buf| {
-        varint::write_var_int(buf, PROTOCOL_VERSION)?;
-        packet::write_string(buf, host)?;
-        buf.write_all(&port.to_be_bytes())?;
-        Ok(varint::write_var_int(buf, 2)?)
-    })
-}
-
 /// Logs in; the mod channels the `melon:mods` check agreed on.
-pub(super) fn login(conn: &mut Connection, identity: &Identity, auth: Auth) -> Result<Vec<Agreed>> {
+pub(super) fn login(
+    conn: &mut Connection,
+    identity: &Identity,
+    auth: Auth,
+    cookies: &Cookies,
+) -> Result<Vec<Agreed>> {
     let uuid = identity.uuid();
     let mut asked = false;
     let mut channels = Vec::new();
@@ -393,12 +502,10 @@ pub(super) fn login(conn: &mut Connection, identity: &Identity, auth: Auth) -> R
                 // Answered first, so the server can tell what is missing too.
                 channels.extend(checked?);
             }
-            // `handleRequestCookie`: Melon keeps no cookies.
             pid if pid == login_cb::COOKIE_REQUEST.0 => {
-                let key = r.string()?;
+                let response = cookies.response(&body)?;
                 conn.write_packet(login_sb::COOKIE_RESPONSE.0, |buf| {
-                    packet::write_string(buf, &key)?;
-                    buf.write_all(&[0])?;
+                    buf.extend_from_slice(&response);
                     Ok(())
                 })?;
             }
@@ -563,6 +670,7 @@ pub(super) fn configure(
     reader: &mut ReadHalf,
     writer: &SharedWriter,
     client: &ClientInfo,
+    cookies: &mut Cookies,
 ) -> Result<Configured> {
     lock(writer).write_packet(id::SB_CONFIG_CUSTOM_PAYLOAD, |buf| {
         packet::write_string(buf, "minecraft:brand")?;
@@ -578,7 +686,7 @@ pub(super) fn configure(
     lock(writer).write_packet(id::SB_CONFIG_CLIENT_INFORMATION, |buf| {
         write_client_information(buf, client)
     })?;
-    configure_loop(reader, writer)
+    configure_loop(reader, writer, cookies)
 }
 
 /// The `minecraft:mod_list` of a client running `hello`: itself as `melon:melon` and each mod
@@ -607,12 +715,18 @@ pub(crate) type Configured = (
     Option<CommandTree>,
 );
 
-/// The configuration phase's packets up to `FinishConfiguration`.
+/// The configuration phase's packets up to `FinishConfiguration`. `cookies` are the ones the
+/// connection has; a transfer takes them along.
 ///
 /// # Errors
 ///
-/// When the stream fails, a packet is malformed or the server asks for what Melon can't give.
-pub fn configure_loop(reader: &mut ReadHalf, writer: &SharedWriter) -> Result<Configured> {
+/// When the stream fails, a packet is malformed or the server asks for what Melon can't give;
+/// [`Transferred`] when it sends the player on to another server.
+pub fn configure_loop(
+    reader: &mut ReadHalf,
+    writer: &SharedWriter,
+    cookies: &mut Cookies,
+) -> Result<Configured> {
     let mut chat_types = chat::ChatTypes::default();
     let mut registries = command_suggestions::Registries::default();
     let mut world = WorldRegistries::default();
@@ -669,14 +783,20 @@ pub fn configure_loop(reader: &mut ReadHalf, writer: &SharedWriter) -> Result<Co
                 let reason = Reader::new(&body).component().unwrap_or_default();
                 return Err(Disconnected(reason).into());
             }
-            // `handleRequestCookie`: Melon keeps no cookies.
             pid if pid == config::COOKIE_REQUEST.0 => {
-                let key = Reader::new(&body).string()?;
+                let response = cookies.response(&body)?;
                 lock(writer).write_packet(config_sb::COOKIE_RESPONSE.0, |buf| {
-                    packet::write_string(buf, &key)?;
-                    buf.write_all(&[0])?;
+                    buf.extend_from_slice(&response);
                     Ok(())
                 })?;
+            }
+            pid if pid == config::STORE_COOKIE.0 => cookies.store(&body)?,
+            pid if pid == config::TRANSFER.0 => {
+                let request = TransferRequest::read(&body, std::mem::take(cookies))?;
+                // `ClientConfigurationPacketListenerImpl.onDisconnect`: unlike a transfer in
+                // play, one from here leaves the server's packs behind.
+                melon_assets::assets::packs::server::end();
+                return Err(Transferred(Box::new(request)).into());
             }
             id::CB_CONFIG_CODE_OF_CONDUCT => {
                 lock(writer).write_packet(id::SB_CONFIG_ACCEPT_CODE_OF_CONDUCT, |_| Ok(()))?;
@@ -838,350 +958,4 @@ pub fn read_spawn_info(r: &mut Reader) -> Result<SpawnInfo> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use pumpkin_mod::channel::Offer;
-
-    #[test]
-    fn spawn_info_has_no_seed_or_debug_flag() {
-        use melon_protocol::reader::{write_bool, write_string};
-        use melon_protocol::varint::write_var_int;
-        let mut body = Vec::new();
-        write_var_int(&mut body, 2).unwrap();
-        write_string(&mut body, "minecraft:the_nether").unwrap();
-        write_var_int(&mut body, 1).unwrap();
-        write_var_int(&mut body, 0).unwrap();
-        write_bool(&mut body, true).unwrap();
-        write_bool(&mut body, true).unwrap();
-        write_string(&mut body, "minecraft:overworld").unwrap();
-        body.extend_from_slice(&0x1234_i64.to_be_bytes());
-        write_var_int(&mut body, 7).unwrap();
-        write_var_int(&mut body, 32).unwrap();
-        let mut r = Reader::new(&body);
-        let spawn = read_spawn_info(&mut r).unwrap();
-        assert_eq!(r.remaining(), b"");
-        assert_eq!(spawn.dimension_id, 2);
-        assert_eq!(spawn.dimension_name, "minecraft:the_nether");
-        assert_eq!(spawn.game_mode, GameMode::from_id(1));
-        assert_eq!(spawn.previous_game_mode, None);
-        assert!(spawn.is_flat);
-    }
-
-    #[test]
-    fn a_server_mod_this_client_lacks_is_named() {
-        let server = Hello {
-            mods: vec![ModEntry {
-                id: "join_test_needed".into(),
-                version: "1.2.3".parse().expect("version"),
-                side: pumpkin_mod::Side::Both,
-                adds_ids: false,
-                client_optional: false,
-            }],
-            channels: Vec::new(),
-            fingerprint: 0,
-        };
-        let (answer, checked) = answer_mods_query(&server.encode());
-        assert_eq!(Hello::decode(&answer), Ok(Hello::local()));
-        let error = checked.expect_err("the mod is missing").to_string();
-        assert!(error.contains("join_test_needed ^1.2.3"), "{error}");
-        assert!(
-            answer_mods_query(&[1]).1.is_err(),
-            "a broken list is an error"
-        );
-    }
-
-    fn entry(id: &str, version: &str, client_optional: bool) -> ModEntry {
-        ModEntry {
-            id: id.into(),
-            version: version.parse().expect("version"),
-            side: pumpkin_mod::Side::Both,
-            adds_ids: false,
-            client_optional,
-        }
-    }
-
-    fn offer(name: &str, version: &str, required: bool, features: &[&str]) -> Offer {
-        Offer {
-            name: name.into(),
-            version: version.parse().expect("version"),
-            required,
-            features: features.iter().map(|f| (*f).to_owned()).collect(),
-            owner: name.split(':').next().unwrap_or_default().into(),
-        }
-    }
-
-    /// What the mod check knows goes out as vanilla's `minecraft:mod_list` too, and reads back
-    /// as the same mods.
-    #[test]
-    fn the_mod_list_reports_the_mods_of_the_check() {
-        let hello = Hello {
-            mods: vec![ModEntry {
-                id: "bei".into(),
-                version: "1.4.0".parse().expect("version"),
-                side: pumpkin_mod::manifest::Side::Client,
-                adds_ids: false,
-                client_optional: false,
-            }],
-            channels: Vec::new(),
-            fingerprint: 0,
-        };
-        let mut bytes = Vec::new();
-        mod_list(&hello).write(&mut bytes).expect("written");
-        let read = ModListPayload::read(&bytes).expect("a vanilla mod list");
-        let ids: Vec<_> = read.entries.keys().map(ToString::to_string).collect();
-        assert_eq!(ids, ["melon:bei", "melon:melon"]);
-        let list = read
-            .entries
-            .iter()
-            .map(|(id, properties)| {
-                let properties = properties
-                    .iter()
-                    .map(|(k, v)| (k.to_string(), v.clone()))
-                    .collect();
-                (id.to_string(), properties)
-            })
-            .collect();
-        assert_eq!(pumpkin_mod::proto::mod_list::entries(&list), hello.mods);
-        assert_eq!(
-            pumpkin_mod::proto::mod_list::melon_version(&list),
-            Some(env!("CARGO_PKG_VERSION"))
-        );
-    }
-
-    #[test]
-    fn the_mod_check_agrees_on_channels_and_lets_optional_misfits_in() {
-        let server = Hello {
-            mods: vec![
-                entry("machines", "1.2.0", false),
-                entry("extras", "2.0.0", true),
-            ],
-            channels: vec![
-                offer("machines:energy", "1.2.0", true, &["delta", "names"]),
-                offer("extras:fx", "2.0.0", false, &[]),
-            ],
-            fingerprint: 0,
-        };
-        let ours = Hello {
-            mods: vec![
-                entry("machines", "1.3.1", false),
-                // Optional, at a version that does not fit: joins, its channels off.
-                entry("extras", "1.0.0", true),
-            ],
-            channels: vec![
-                offer("machines:energy", "1.4.0", true, &["names"]),
-                offer("extras:fx", "1.0.0", false, &[]),
-            ],
-            fingerprint: 0,
-        };
-        let channels = check_mods(&server, &ours).expect("fits");
-        assert_eq!(channels.len(), 1, "{channels:?}");
-        let energy = &channels[0];
-        assert_eq!(energy.name, "machines:energy");
-        assert_eq!(energy.owner, "machines");
-        assert_eq!(energy.server_version.to_string(), "1.2.0");
-        assert_eq!(energy.client_version.to_string(), "1.4.0");
-        assert_eq!(energy.features, vec!["names".to_owned()]);
-        // Without the required channel, the client is refused.
-        let lacking = Hello {
-            channels: Vec::new(),
-            ..ours
-        };
-        let error = check_mods(&server, &lacking)
-            .expect_err("a required channel is missing")
-            .to_string();
-        assert!(error.contains("machines:energy"), "{error}");
-    }
-
-    fn send(conn: &mut Connection, pid: i32, packet: &impl pumpkin_protocol::ClientPacket) {
-        conn.write_packet(pid, |buf| {
-            Ok(packet.write_packet_data(buf, &CURRENT_MC_VERSION)?)
-        })
-        .unwrap();
-    }
-
-    /// The login against a scripted server: Pumpkin's `SessionKeyExchange` and packet encoders,
-    /// in the order of vanilla's `ServerLoginPacketListenerImpl`.
-    #[test]
-    fn logs_in_through_the_key_exchange_encryption_and_compression() {
-        use melon_base::util::crypto::cipher::StreamKey;
-        use pumpkin::server::session_key_exchange::{SERVER_NAME, SessionKeyExchange};
-        use pumpkin_protocol::codec::var_int::VarInt;
-        use pumpkin_protocol::java::client::login::{
-            CApplyOptions, CLoginSuccess, CSetCompression,
-        };
-
-        let threshold = 64;
-        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let addr = listener.local_addr().unwrap();
-        let server = std::thread::spawn(move || {
-            let mut conn = Connection::new(listener.accept().unwrap().0);
-            let (pid, body) = conn.read_packet().unwrap();
-            assert_eq!(pid, id::SB_LOGIN_HELLO);
-            let name = Reader::new(&body).string().unwrap();
-
-            let exchange = SessionKeyExchange::new_server_side(PROTOCOL_VERSION, false);
-            let salt = exchange.common_info.salt;
-            send(
-                &mut conn,
-                id::CB_LOGIN_ENCRYPTION_REQUEST,
-                &CEncryptionRequest::new(salt, SERVER_NAME, exchange.public_key(), &[], false),
-            );
-            let (pid, body) = conn.read_packet().unwrap();
-            assert_eq!(pid, id::SB_LOGIN_ENCRYPTION_RESPONSE);
-            let SEncryptionResponse::KeyExchange {
-                client_key,
-                signature,
-            } = SEncryptionResponse::read(&mut body.as_slice(), &CURRENT_MC_VERSION).unwrap()
-            else {
-                panic!("not a key exchange");
-            };
-            let keys = exchange.create_session_keys(&client_key, &name).unwrap();
-            keys.verify_integrity(&signature).expect("the signature");
-            let stream = keys.stream_keys(&signature);
-
-            send(
-                &mut conn,
-                id::CB_LOGIN_APPLY_OPTIONS,
-                &CApplyOptions::new(FLAG_ENCRYPTION),
-            );
-            // In the clear: the client encrypts only after it.
-            let applied = conn.read_packet().unwrap();
-            assert_eq!(applied, (id::SB_LOGIN_OPTIONS_APPLIED, Vec::new()));
-            conn.enable_inbound_encryption(&StreamKey {
-                key: stream.inbound_key,
-                iv: stream.inbound_iv,
-            });
-            conn.enable_outbound_encryption(&StreamKey {
-                key: stream.outbound_key,
-                iv: stream.outbound_iv,
-            });
-
-            send(
-                &mut conn,
-                id::CB_LOGIN_COMPRESSION,
-                &CSetCompression::new(VarInt(threshold)),
-            );
-            let uuid = uuid::Uuid::new_v4();
-            send(
-                &mut conn,
-                id::CB_LOGIN_SUCCESS,
-                &CLoginSuccess::new(&uuid, &name, &[], false, uuid, FLAG_COMPRESSION),
-            );
-            // Encrypted, but not yet compressed.
-            let acknowledged = conn.read_packet().unwrap();
-            assert_eq!(acknowledged, (id::SB_LOGIN_ACKNOWLEDGED, Vec::new()));
-            conn.enable_inbound_compression(threshold);
-            conn.enable_outbound_compression(threshold);
-            conn.write_packet(id::CB_CONFIG_KEEP_ALIVE, |buf| {
-                buf.extend_from_slice(&[5; 200]);
-                Ok(())
-            })
-            .unwrap();
-            conn.read_packet().unwrap()
-        });
-
-        let mut conn = Connection::new(TcpStream::connect(addr).unwrap());
-        let identity = Identity::Offline {
-            username: "Notch".to_owned(),
-        };
-        login(&mut conn, &identity, Auth::Required).expect("the login");
-        let (mut reader, mut writer) = conn.into_split().unwrap();
-        assert_eq!(
-            reader.read_packet().unwrap(),
-            (id::CB_CONFIG_KEEP_ALIVE, vec![5; 200])
-        );
-        writer
-            .write_packet(id::SB_CONFIG_KEEP_ALIVE, |buf| {
-                buf.extend_from_slice(&[6; 300]);
-                Ok(())
-            })
-            .unwrap();
-        assert_eq!(
-            server.join().unwrap(),
-            (id::SB_CONFIG_KEEP_ALIVE, vec![6; 300])
-        );
-    }
-
-    /// A server that checks accounts, met with an offline profile: only a LAN world lets the
-    /// login go on to the key response, like vanilla's `serverData.isLan()` branch.
-    #[test]
-    fn only_a_lan_world_survives_a_failed_account_check() {
-        use pumpkin::server::session_key_exchange::{SERVER_NAME, SessionKeyExchange};
-
-        let attempt = |auth: Auth| {
-            let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-            let addr = listener.local_addr().unwrap();
-            let server = std::thread::spawn(move || {
-                let mut conn = Connection::new(listener.accept().unwrap().0);
-                conn.read_packet().unwrap();
-                let exchange = SessionKeyExchange::new_server_side(PROTOCOL_VERSION, true);
-                send(
-                    &mut conn,
-                    id::CB_LOGIN_ENCRYPTION_REQUEST,
-                    &CEncryptionRequest::new(
-                        exchange.common_info.salt,
-                        SERVER_NAME,
-                        exchange.public_key(),
-                        &[],
-                        true,
-                    ),
-                );
-                let answer = conn.read_packet().ok().map(|(pid, _)| pid);
-                if answer.is_some() {
-                    send(
-                        &mut conn,
-                        id::CB_LOGIN_DISCONNECT,
-                        &pumpkin_protocol::java::client::login::CLoginDisconnect::new(
-                            "\"done\"".to_owned(),
-                        ),
-                    );
-                }
-                answer
-            });
-            let mut conn = Connection::new(TcpStream::connect(addr).unwrap());
-            let identity = Identity::Offline {
-                username: "Notch".to_owned(),
-            };
-            let login = login(&mut conn, &identity, auth).unwrap_err().to_string();
-            drop(conn);
-            (login, server.join().unwrap())
-        };
-
-        let (error, answer) = attempt(Auth::Required);
-        assert!(error.contains("signed-in account"), "{error}");
-        assert_eq!(answer, None);
-
-        let (error, answer) = attempt(Auth::Lan);
-        assert!(error.contains("done"), "{error}");
-        assert_eq!(answer, Some(id::SB_LOGIN_ENCRYPTION_RESPONSE));
-    }
-
-    /// `MELON_TEST_SERVER=host:port cargo test -- --ignored`.
-    #[test]
-    #[ignore = "needs a running server in MELON_TEST_SERVER"]
-    fn joins_a_real_server_and_streams_chunks() {
-        let addr = std::env::var("MELON_TEST_SERVER").expect("MELON_TEST_SERVER");
-        let identity = Identity::Offline {
-            username: "MelonTest".to_owned(),
-        };
-        let mut session = join_server(&addr, &identity, &ClientInfo::default()).expect("join");
-        let mut chunks = 0;
-        let mut spawn = None;
-        let until = std::time::Instant::now() + Duration::from_secs(60);
-        while chunks < 50 && std::time::Instant::now() < until {
-            for event in session.poll() {
-                match event {
-                    WorldEvent::ChunkLoaded(_) => chunks += 1,
-                    WorldEvent::Teleport(t) => spawn = Some(t),
-                    _ => {}
-                }
-            }
-            assert!(session.ended().is_none(), "kicked: {:?}", session.ended());
-            let t = spawn.expect("the join waits for a spawn position");
-            session.send_position(t.pos, t.yaw, t.pitch, true, false);
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        eprintln!("{chunks} chunks");
-        assert!(chunks >= 50, "only {chunks} chunks arrived");
-    }
-}
+mod tests;

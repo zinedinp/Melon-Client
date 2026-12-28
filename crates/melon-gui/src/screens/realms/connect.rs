@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use melon_assets::assets::packs::server as server_packs;
-use melon_net::join::Target;
+use melon_net::join::{Remote, Target};
 use melon_protocol::component::Component;
 use melon_services::realms::RealmsMessage;
 use melon_services::realms::dto::{
@@ -477,7 +477,7 @@ impl Screen for RealmsConnectScreen {
             if !self.packs_ready {
                 begin_server_packs(ctx);
             }
-            let target = Target::Realm {
+            let realm = Remote::Realm {
                 address,
                 realm_id: self.server.id,
                 slot_id: self.server.active_slot,
@@ -487,7 +487,7 @@ impl Screen for RealmsConnectScreen {
                     .clone()
                     .unwrap_or_else(|| "unknown".to_owned()),
             };
-            self.connecting = Some(ConnectingScreen::new(target, ctx));
+            self.connecting = Some(ConnectingScreen::new(Target::Remote(realm), ctx));
         }
     }
 

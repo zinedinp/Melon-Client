@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use crate::assets::GuiAssets;
+use crate::screens::social::feed::ListedPlayer;
 use crate::widgets::Ui;
 use melon_assets::i18n::Lang;
 use melon_assets::i18n::languages::Language;
@@ -24,7 +25,17 @@ pub enum ScreenAction {
     Replace(Box<dyn Screen>),
     SetLanguage(Language),
     /// Joined a world: leave the menus and start playing it.
-    EnterWorld(Box<melon_net::join::Joined>),
+    EnterWorld {
+        joined: Box<melon_net::join::Joined>,
+        /// The players seen on the servers before a transfer.
+        seen: Vec<ListedPlayer>,
+    },
+    /// The server sent the player on while they were joining: on to that one.
+    Transfer {
+        transfer: Box<melon_net::join::Transfer>,
+        /// The players seen so far.
+        seen: Vec<ListedPlayer>,
+    },
     /// The pause menu's Disconnect / Save and Quit to Title.
     LeaveWorld,
     /// The death screen's Respawn.

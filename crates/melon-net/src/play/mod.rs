@@ -9,5 +9,5 @@ mod session;
 pub mod snbt;
 pub mod stats;
 
+pub use session::{End, SWAP_CHANNEL, Session, Teleport, WorldEvent};
 pub use session::{Play, PlayListener};
-pub use session::{SWAP_CHANNEL, Session, Teleport, WorldEvent};

@@ -99,7 +99,7 @@ use melon_gui::overlay::chat::Chat;
 use melon_gui::screen::ScreenAction;
 use melon_gui::screens::menu::confirm_command::confirm_command_screen;
 use melon_gui::text::font::Font;
-use melon_net::join::Joined;
+use melon_net::join::{Joined, Left};
 use melon_render::EntityDraw;
 use melon_world::block_entity::BlockEntities;
 use melon_world::block_tint::TintSettings;
@@ -956,17 +956,19 @@ impl InWorld {
         self.fog.clear_color
     }
 
-    /// Why the world ended on its own, if it did.
-    pub fn ended(&mut self) -> Option<melon_net::login::DisconnectionDetails> {
-        if let Some(details) = self.joined.session.ended() {
-            return Some(details.clone());
+    /// Why the world ended on its own, if it did; handed out once.
+    pub fn take_end(&mut self) -> Option<Left> {
+        if let Some(left) = self.joined.take_end() {
+            return Some(left);
         }
         self.joined
             .server
             .as_ref()
             .is_some_and(melon_net::singleplayer::server::IntegratedServer::is_finished)
             .then(|| {
-                melon_protocol::component::Component::from("The integrated server stopped.").into()
+                let reason =
+                    melon_protocol::component::Component::from("The integrated server stopped.");
+                Left::Disconnected(reason.into())
             })
     }
 }

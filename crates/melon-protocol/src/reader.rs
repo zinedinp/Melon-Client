@@ -308,6 +308,25 @@ impl<'a> Reader<'a> {
         Ok(text)
     }
 
+    /// `FriendlyByteBuf.readIdentifier`: a namespaced id, `minecraft` without a namespace.
+    ///
+    /// # Errors
+    ///
+    /// When the string is unreadable or has characters vanilla's `Identifier` refuses.
+    pub fn identifier(&mut self) -> Result<String> {
+        let text = self.string()?;
+        let (namespace, path) = match text.split_once(':') {
+            Some(("", path)) => ("minecraft", path),
+            Some((namespace, path)) => (namespace, path),
+            None => ("minecraft", text.as_str()),
+        };
+        let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || "_-.".contains(c);
+        if !namespace.chars().all(plain) || !path.chars().all(|c| plain(c) || c == '/') {
+            bail!("not an identifier: {text}");
+        }
+        Ok(format!("{namespace}:{path}"))
+    }
+
     /// Skips `n` bytes.
     ///
     /// # Errors
@@ -456,6 +475,25 @@ mod tests {
         );
         assert_eq!(Reader::new(&[2, 1, 1]).var_int_array_count().unwrap(), 2);
         assert!(Reader::new(&[3, 1]).var_int_array_count().is_err());
+    }
+
+    #[test]
+    fn an_identifier_is_minecrafts_without_a_namespace() {
+        let read = |text: &str| {
+            let mut body = Vec::new();
+            write_string(&mut body, text).unwrap();
+            Reader::new(&body).identifier()
+        };
+        for (text, id) in [
+            ("token", "minecraft:token"),
+            (":token", "minecraft:token"),
+            ("lobby:a/b_c-d.e", "lobby:a/b_c-d.e"),
+        ] {
+            assert_eq!(read(text).unwrap(), id);
+        }
+        for text in ["Not Valid", "a/b:c", "a:b:c", "a:B"] {
+            assert!(read(text).is_err(), "{text:?}");
+        }
     }
 
     #[test]

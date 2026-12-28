@@ -9,7 +9,7 @@ use crate::widgets::button::Button;
 use crate::widgets::edit_box::EditBox;
 use crate::widgets::layout::{BUTTON_H, WIDE_BUTTON_W, quarter, wide_column_left};
 use crate::widgets::set::{KeyResult, WidgetSet};
-use melon_net::join::Target;
+use melon_net::join::{Remote, Target};
 
 /// Vanilla keeps the last address in `options.txt` (`lastMpIp`); Melon keeps it in its own
 /// file.
@@ -72,7 +72,10 @@ impl DirectConnectScreen {
         }
         let address = self.address();
         let _ = std::fs::write(last_server_path(ctx.game_dir), &address);
-        ScreenAction::open(ConnectingScreen::new(Target::Server(address), ctx))
+        ScreenAction::open(ConnectingScreen::new(
+            Target::Remote(Remote::Server(address)),
+            ctx,
+        ))
     }
 
     fn press(&self, id: Id, ctx: &ScreenContext) -> ScreenAction {

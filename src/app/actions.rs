@@ -25,7 +25,8 @@ impl RunningState {
             ScreenAction::SetLanguage(language) => self.set_language(language),
             ScreenAction::ChangeConfig(change) => self.change_config(change),
             ScreenAction::WorldOptions(change) => self.apply_world_options(&change),
-            ScreenAction::EnterWorld(joined) => self.enter_world(*joined),
+            ScreenAction::EnterWorld { joined, seen } => self.enter_world(*joined, seen),
+            ScreenAction::Transfer { transfer, seen } => self.transfer(transfer, seen),
             ScreenAction::LeaveWorld => self.leave_world(None),
             ScreenAction::Respawn => self.respawn(),
             ScreenAction::RunCommand(command) => {

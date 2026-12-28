@@ -26,7 +26,29 @@ pub struct Resolved {
 /// back to `server.invalid`. Bracketed ports take ASCII digits only, where Guava allows any.
 #[must_use]
 pub fn parse_address(input: &str) -> Option<(&str, u16)> {
-    let (host, port) = if let Some(bracketed) = input.strip_prefix('[') {
+    let (host, port) = split_address(input)?;
+    let port = match port {
+        "" => DEFAULT_PORT,
+        digits if digits.bytes().all(|b| b.is_ascii_digit()) => digits.parse().ok()?,
+        _ => return None,
+    };
+    (!host.is_empty()).then_some((host, port))
+}
+
+/// A transfer's address (`HostAndPort.fromParts`): the host may stand in brackets but names no
+/// port of its own.
+#[must_use]
+pub(super) fn from_parts(host: &str, port: i32) -> Option<(&str, u16)> {
+    let port = u16::try_from(port).ok()?;
+    match split_address(host)? {
+        (host, "") if !host.is_empty() => Some((host, port)),
+        _ => None,
+    }
+}
+
+/// `HostAndPort.fromString` before the port is read: the host and what stands for its port.
+fn split_address(input: &str) -> Option<(&str, &str)> {
+    if let Some(bracketed) = input.strip_prefix('[') {
         let close = bracketed.rfind(']')?;
         if !bracketed[..close].contains(':') {
             return None;
@@ -35,19 +57,12 @@ pub fn parse_address(input: &str) -> Option<(&str, u16)> {
             "" => "",
             rest => rest.strip_prefix(':')?,
         };
-        (&bracketed[..close], port)
-    } else {
-        match input.split_once(':') {
-            Some((host, port)) if !port.contains(':') => (host, port),
-            _ => (input, ""),
-        }
-    };
-    let port = match port {
-        "" => DEFAULT_PORT,
-        digits if digits.bytes().all(|b| b.is_ascii_digit()) => digits.parse().ok()?,
-        _ => return None,
-    };
-    (!host.is_empty()).then_some((host, port))
+        return Some((&bracketed[..close], port));
+    }
+    Some(match input.split_once(':') {
+        Some((host, port)) if !port.contains(':') => (host, port),
+        _ => (input, ""),
+    })
 }
 
 /// `resolveAddress`: the SRV redirect is looked up even when the host itself
@@ -368,6 +383,25 @@ mod tests {
             "host: 1",
         ] {
             assert_eq!(parse_address(invalid), None, "{invalid:?}");
+        }
+    }
+
+    #[test]
+    fn a_transfers_host_carries_no_port_of_its_own() {
+        assert_eq!(
+            from_parts("example.org", 25570),
+            Some(("example.org", 25570))
+        );
+        assert_eq!(from_parts("::1", 1), Some(("::1", 1)));
+        assert_eq!(from_parts("[::1]", 1), Some(("::1", 1)));
+        for (host, port) in [
+            ("example.org:25565", 25565),
+            ("[::1]:1", 1),
+            ("", 25565),
+            ("example.org", -1),
+            ("example.org", 65536),
+        ] {
+            assert_eq!(from_parts(host, port), None, "{host:?} {port}");
         }
     }
 

@@ -11,6 +11,7 @@ use crate::game::{DebugFrame, InWorld};
 use crate::render::ActiveRenderer;
 use melon_gui::hud::item_slot::ItemPainter;
 use melon_gui::widgets::Ui;
+use melon_net::join::Left;
 use melon_render::{Blur, Frame};
 use melon_settings::options::Toggle;
 use miraculix::cast::Cast;
@@ -63,8 +64,13 @@ impl RunningState {
         {
             self.apply(action, event_loop);
         }
-        if let Some(reason) = self.world.as_mut().and_then(InWorld::ended) {
-            self.leave_world(Some(reason));
+        match self.world.as_mut().and_then(InWorld::take_end) {
+            Some(Left::Disconnected(details)) => self.leave_world(Some(details)),
+            Some(Left::Transferred(transfer)) => {
+                let seen = self.world.as_mut().map(InWorld::take_seen_players);
+                self.transfer(transfer, seen.unwrap_or_default());
+            }
+            None => {}
         }
         self.poll_server_packs();
         self.poll_dialogs();

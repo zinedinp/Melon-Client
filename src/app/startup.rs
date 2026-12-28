@@ -25,7 +25,7 @@ use melon_gui::panorama::Panorama;
 use melon_gui::screens::menu::connecting::ConnectingScreen;
 use melon_gui::screens::menu::mods_preparing::{ModsPreparingScreen, prepare_mods};
 use melon_gui::screens::menu::title::TitleScreen;
-use melon_net::join::Target;
+use melon_net::join::{Remote, Target};
 use melon_settings::options::Toggle;
 
 /// The game's window, 854 × 480 and centred; a benchmark's fullscreen from
@@ -106,7 +106,7 @@ impl RunningState {
                 .push(Box::new(ModsPreparingScreen::new(&game_dir)), &ctx);
         }
         if let Some(address) = options.join {
-            let connecting = ConnectingScreen::new(Target::Server(address), &ctx);
+            let connecting = ConnectingScreen::new(Target::Remote(Remote::Server(address)), &ctx);
             self.screens.push(Box::new(connecting), &ctx);
         } else if let Some(bench_options) = options.bench {
             let target = bench::prepare_world(self.env.assets.game_dir(), bench_options.scene)?;

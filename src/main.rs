@@ -4,9 +4,11 @@ use melon::app::{self, cli};
 use melon_assets::assets::Assets;
 use melon_assets::i18n::languages::Language;
 use melon_assets::text::Format;
+use melon_net::join::{Joined, Left};
 use melon_settings::options::Config;
 use miraculix::cast::Cast;
 use std::fmt::Write as _;
+use std::sync::Arc;
 
 /// Counts the heap by side, the game's and its integrated server's, for F3.
 #[global_allocator]
@@ -89,7 +91,8 @@ fn run_game(command: cli::Command) -> anyhow::Result<()> {
 /// `--connect`: joins a server and logs what it sent, no GUI.
 fn connect(address: &str, assets: &Assets) {
     use melon_assets::assets::packs::server as packs;
-    let identity = melon_net::Identity::saved(assets.launcher_dir());
+    use melon_net::join::{self, Outcome, Remote, Target};
+    let identity = Arc::new(melon_net::Identity::saved(assets.launcher_dir()));
     let config = Config::load(assets.game_dir());
     let client = melon_net::ClientInfo::from_config(&config);
     packs::begin(
@@ -101,10 +104,6 @@ fn connect(address: &str, assets: &Assets) {
             uuid: identity.uuid(),
         },
     );
-    let joining = {
-        let address = address.to_owned();
-        std::thread::spawn(move || melon_net::join_server(&address, &identity, &client))
-    };
     let answer_packs = || {
         while let Some(action) = packs::poll() {
             match action {
@@ -125,48 +124,86 @@ fn connect(address: &str, assets: &Assets) {
             }
         }
     };
-    while !joining.is_finished() {
-        answer_packs();
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
-    let mut session = match joining.join().expect("join thread") {
-        Ok(session) => session,
-        Err(e) => {
-            eprintln!("Connection failed: {e:#}");
-            std::process::exit(1);
-        }
-    };
-    let identity = melon_net::Identity::saved(assets.launcher_dir());
-    println!(
-        "Connected to {address} as {}: {:#?}",
-        identity.username(),
-        session.info
-    );
     let lang = melon_assets::i18n::Lang::load(assets, config.lang);
+    let mut command = std::env::var("MELON_CONNECT_COMMAND").ok();
+    let mut target = Target::Remote(Remote::Server(address.to_owned()));
+    for _ in 0..MAX_CONNECTIONS {
+        let joining = {
+            let identity = Arc::clone(&identity);
+            let client = client.clone();
+            let distance = config.simulation_distance;
+            std::thread::spawn(move || join::join(target, &identity, &client, distance))
+        };
+        while !joining.is_finished() {
+            answer_packs();
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let left = match joining.join().expect("join thread") {
+            Ok(Outcome::Joined(mut joined)) => {
+                println!(
+                    "Connected as {}: {:#?}",
+                    identity.username(),
+                    joined.session.info
+                );
+                listen(&mut joined, &mut command, &answer_packs, &lang)
+            }
+            Ok(Outcome::Transferred(transfer)) => Some(Left::Transferred(transfer)),
+            Err(e) => {
+                eprintln!("Connection failed: {e:#}");
+                std::process::exit(1);
+            }
+        };
+        match left {
+            Some(Left::Transferred(transfer)) => {
+                let request = &transfer.request;
+                println!("Transferred to {}:{}", request.host, request.port);
+                packs::transfer();
+                target = Target::Transfer(transfer);
+            }
+            Some(Left::Disconnected(details)) => {
+                println!("Connection ended: {}", details.reason.plain_text());
+                return;
+            }
+            None => return,
+        }
+    }
+    println!("Stopped after {MAX_CONNECTIONS} connections");
+}
+
+/// How many servers `--connect` follows transfers to before it stops.
+const MAX_CONNECTIONS: usize = 8;
+
+/// `--connect` in the world: logs what comes for `MELON_CONNECT_SECS` seconds and sends
+/// `command` once; how the connection ended, if it did before.
+fn listen(
+    joined: &mut Joined,
+    command: &mut Option<String>,
+    answer_packs: &impl Fn(),
+    lang: &melon_assets::i18n::Lang,
+) -> Option<Left> {
     let seconds = std::env::var("MELON_CONNECT_SECS")
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(8);
     let until = std::time::Instant::now() + std::time::Duration::from_secs(seconds);
-    let mut command = std::env::var("MELON_CONNECT_COMMAND").ok();
     let command_at = std::time::Instant::now() + std::time::Duration::from_secs(3);
     while std::time::Instant::now() < until {
         answer_packs();
-        for event in session.poll() {
-            log_event(&event, &lang);
+        for event in joined.session.poll() {
+            log_event(&event, lang);
         }
         if std::time::Instant::now() >= command_at
             && let Some(command) = command.take()
         {
             println!("Sending /{command}");
-            session.send_command(&command);
+            joined.session.send_command(&command);
         }
-        if let Some(details) = session.ended() {
-            println!("Connection ended: {}", details.reason.plain_text());
-            break;
+        if let Some(left) = joined.take_end() {
+            return Some(left);
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
+    None
 }
 
 fn log_event(event: &melon_net::WorldEvent, lang: &melon_assets::i18n::Lang) {

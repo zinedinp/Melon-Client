@@ -26,7 +26,7 @@ use crate::widgets::scroll_list::{ListClick, ScrollList};
 use crate::widgets::set::{KeyResult, WidgetSet};
 use crate::widgets::{Rect, Ui};
 use melon_base::gfx::TextureId;
-use melon_net::join::Target;
+use melon_net::join::{Remote, Target};
 use melon_net::lan::{LanDetector, LanServer};
 use melon_net::status::{self, CannotResolve, ServerStatus};
 use melon_settings::server_list::{self, ServerEntry};
@@ -187,18 +187,18 @@ impl MultiplayerScreen {
     }
 
     fn join_server(&self, index: usize, ctx: &ScreenContext) -> ScreenAction {
-        let target = match self.entry(index) {
-            Entry::Saved(i) => self.servers.get(i).map(|s| Target::Server(s.ip.clone())),
+        let remote = match self.entry(index) {
+            Entry::Saved(i) => self.servers.get(i).map(|s| Remote::Server(s.ip.clone())),
             Entry::Lan(i) => self
                 .lan_servers
                 .get(i)
-                .map(|s| Target::Lan(s.address.clone())),
+                .map(|s| Remote::Lan(s.address.clone())),
             Entry::LanHeader => None,
         };
-        let Some(target) = target else {
+        let Some(remote) = remote else {
             return ScreenAction::None;
         };
-        ScreenAction::open(ConnectingScreen::new(target, ctx))
+        ScreenAction::open(ConnectingScreen::new(Target::Remote(remote), ctx))
     }
 
     fn join_selected(&self, ctx: &ScreenContext) -> ScreenAction {

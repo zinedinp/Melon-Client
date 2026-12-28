@@ -103,6 +103,26 @@ impl InWorld {
         });
     }
 
+    /// The players seen here, for the world the player goes on to (`TransferState.seenPlayers`,
+    /// `CommonListenerCookie.seenPlayers`): who left the player list and who is still on it.
+    pub fn take_seen_players(&mut self) -> Vec<ListedPlayer> {
+        let online: Vec<_> = self
+            .players
+            .keys()
+            .copied()
+            .filter(|id| *id != self.uuid)
+            .collect();
+        for id in online {
+            self.player_left(id);
+        }
+        std::mem::take(&mut self.social.departed)
+    }
+
+    /// The players seen before this world, of [`Self::take_seen_players`].
+    pub fn remember_players(&mut self, seen: Vec<ListedPlayer>) {
+        self.social.departed = seen;
+    }
+
     /// Every frame: the chat's new lines into the reporting context, and the feed
     /// refreshed while a screen holds it.
     pub fn refresh_social(

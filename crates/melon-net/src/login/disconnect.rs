@@ -6,6 +6,7 @@ use melon_protocol::component::{Component, decode};
 use melon_protocol::packet::Reader;
 
 use super::report::{self, Phase};
+use super::transfer::Transferred;
 use crate::dialog::links::KnownLink;
 use crate::status::CannotResolve;
 
@@ -97,9 +98,13 @@ pub(crate) fn after_login(error: &anyhow::Error, phase: Phase) -> DisconnectionD
     })
 }
 
-/// [`after_login`] as an error, for a phase the login's caller sees fail.
-pub(crate) fn failed_after_login(error: &anyhow::Error, phase: Phase) -> anyhow::Error {
-    Failed(after_login(error, phase)).into()
+/// [`after_login`] as an error, for a phase the login's caller sees fail. A transfer is no
+/// failure and stays what it is.
+pub(crate) fn failed_after_login(error: anyhow::Error, phase: Phase) -> anyhow::Error {
+    if error.is::<Transferred>() {
+        return error;
+    }
+    Failed(after_login(&error, phase)).into()
 }
 
 /// Every end but an exception: the server's reason, a closed or silent stream, a failed connect.

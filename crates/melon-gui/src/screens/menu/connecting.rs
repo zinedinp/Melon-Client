@@ -8,11 +8,13 @@ use anyhow::Result;
 
 use crate::screen::{CursorKind, Screen, ScreenAction, ScreenContext, TextEvent};
 use crate::screens::menu::confirm_link::confirm_link_screen;
+use crate::screens::social::feed::ListedPlayer;
 use crate::widgets::button::Button;
 use crate::widgets::dialog::DialogScreen;
 use crate::widgets::layout::{BUTTON_H, WIDE_BUTTON_W, quarter, wide_column_left};
 use crate::widgets::{Ui, Widget};
-use melon_net::join::{self, Joined, Target};
+use melon_assets::assets::packs::server as server_packs;
+use melon_net::join::{self, Outcome, Remote, Target};
 use melon_net::login::{DisconnectionDetails, disconnection_details};
 use melon_net::{ClientInfo, Identity};
 use melon_protocol::component::Component;
@@ -54,18 +56,22 @@ pub fn disconnected_screen(
 pub struct ConnectingScreen {
     status_key: &'static str,
     /// `DisconnectedScreen`'s title on failure: `mco.connect.failed` for a Realm
-    /// (`RealmsConnect`), else `connect.failed`.
+    /// (`RealmsConnect`), `connect.failed.transfer` after a transfer, else `connect.failed`.
     failed_key: &'static str,
-    result: Receiver<Result<Joined>>,
+    result: Receiver<Result<Outcome>>,
+    /// The players seen on the servers before a transfer (`TransferState.seenPlayers`).
+    seen: Vec<ListedPlayer>,
     cancel: Button,
 }
 
 impl ConnectingScreen {
     /// Joins `target` on a thread of its own.
     ///
-    /// A [`Target::Realm`] is neither saved as the last server nor looked up in the server
+    /// A [`Remote::Realm`] is neither saved as the last server nor looked up in the server
     /// list, and its server packs are left as the Realms screens set them up
-    /// (`configureForServerControl(…, ALLOWED)`, the Realm's own pack pushed before).
+    /// (`configureForServerControl(…, ALLOWED)`, the Realm's own pack pushed before). A
+    /// [`Target::Transfer`] goes on under the server the player chose: its name, its packs and
+    /// the answer about them stay.
     ///
     /// # Panics
     ///
@@ -75,22 +81,27 @@ impl ConnectingScreen {
         // Refreshed on the join's thread; the name and UUID stay the same.
         let identity = Identity::stored(ctx.account_dir);
         let account_dir = ctx.account_dir.to_path_buf();
-        if let Target::Server(address) = &target {
+        if let Target::Remote(Remote::Server(address)) = &target {
             melon_core::instances::save_last_server(ctx.game_dir, address);
         }
-        let saved = match &target {
-            Target::Server(address) => melon_settings::server_list::find(ctx.game_dir, address),
-            Target::Lan(_) | Target::World { .. } | Target::Realm { .. } => None,
+        let saved = match target.remote() {
+            Some(Remote::Server(address)) => {
+                melon_settings::server_list::find(ctx.game_dir, address)
+            }
+            Some(Remote::Lan(_) | Remote::Realm { .. }) | None => None,
         };
         // `updateReportEnvironment`, and the name the social screen shows.
         let default_name = || ctx.lang.get("selectServer.defaultName").to_owned();
-        match &target {
-            Target::Realm {
-                realm_id,
-                slot_id,
-                name,
-                ..
-            } => crate::screens::reporting::context::connecting_to(
+        match (&target, target.remote()) {
+            (
+                Target::Remote(Remote::Realm {
+                    realm_id,
+                    slot_id,
+                    name,
+                    ..
+                }),
+                _,
+            ) => crate::screens::reporting::context::connecting_to(
                 Some(melon_services::ReportServer::Realm {
                     realm_id: *realm_id,
                     slot_id: *slot_id,
@@ -98,39 +109,48 @@ impl ConnectingScreen {
                 name.clone(),
                 ctx.config.lang.code(),
             ),
-            Target::Server(address) | Target::Lan(address) => {
+            (_, Some(remote)) => {
+                let name = match (remote, &saved) {
+                    (Remote::Realm { name, .. }, _) => name.clone(),
+                    (_, Some(server)) => server.name.clone(),
+                    (_, None) => default_name(),
+                };
                 crate::screens::reporting::context::connecting(
-                    Some(address.as_str()),
-                    saved
-                        .as_ref()
-                        .map_or_else(default_name, |server| server.name.clone()),
+                    Some(remote.address()),
+                    name,
                     ctx.config.lang.code(),
                 );
             }
-            Target::World { .. } => crate::screens::reporting::context::connecting(
+            (_, None) => crate::screens::reporting::context::connecting(
                 None,
                 default_name(),
                 ctx.config.lang.code(),
             ),
         }
-        if !matches!(target, Target::Realm { .. }) {
-            melon_assets::assets::packs::server::begin(
-                ctx.game_dir,
-                saved.as_ref().map(|s| s.ip.clone()),
-                melon_assets::assets::packs::server::Policy::from_accept(
-                    saved.as_ref().and_then(|s| s.accept_textures),
-                ),
-                melon_assets::assets::packs::server::User {
-                    name: identity.username().to_owned(),
-                    uuid: identity.uuid(),
-                },
-            );
-        }
-        let failed_key = if matches!(target, Target::Realm { .. }) {
-            "mco.connect.failed"
-        } else {
-            "connect.failed"
+        let failed_key = match &target {
+            Target::Remote(Remote::Realm { .. }) => "mco.connect.failed",
+            Target::Transfer(_) => "connect.failed.transfer",
+            Target::Remote(Remote::Server(_) | Remote::Lan(_)) | Target::World { .. } => {
+                "connect.failed"
+            }
         };
+        match &target {
+            Target::Remote(Remote::Realm { .. }) => {}
+            Target::Transfer(_) => server_packs::transfer(),
+            Target::Remote(Remote::Server(_) | Remote::Lan(_)) | Target::World { .. } => {
+                server_packs::begin(
+                    ctx.game_dir,
+                    saved.as_ref().map(|s| s.ip.clone()),
+                    server_packs::Policy::from_accept(
+                        saved.as_ref().and_then(|s| s.accept_textures),
+                    ),
+                    server_packs::User {
+                        name: identity.username().to_owned(),
+                        uuid: identity.uuid(),
+                    },
+                );
+            }
+        }
         let client = ClientInfo::from_config(ctx.config);
         let simulation_distance = ctx.config.simulation_distance;
         let status_key = target.status_key();
@@ -146,8 +166,16 @@ impl ConnectingScreen {
             status_key,
             failed_key,
             result,
+            seen: Vec::new(),
             cancel: Button::sized("gui.cancel", WIDE_BUTTON_W, BUTTON_H),
         }
+    }
+
+    /// With the players seen on the servers before a transfer.
+    #[must_use]
+    pub fn with_seen(mut self, seen: Vec<ListedPlayer>) -> Self {
+        self.seen = seen;
+        self
     }
 
     fn failed(&self, details: DisconnectionDetails) -> ScreenAction {
@@ -160,16 +188,24 @@ impl ConnectingScreen {
     }
 
     /// The join's outcome once it is in (the part of [`Screen::poll`] the Realms connect screen
-    /// shares): playing, or the failure screen; [`ScreenAction::None`] while it runs.
+    /// shares): playing, on to another server, or the failure screen; [`ScreenAction::None`]
+    /// while it runs.
     pub fn poll_join(&mut self) -> ScreenAction {
         match self.result.try_recv() {
-            Ok(Ok(joined)) => ScreenAction::EnterWorld(Box::new(joined)),
+            Ok(Ok(Outcome::Joined(joined))) => ScreenAction::EnterWorld {
+                joined,
+                seen: std::mem::take(&mut self.seen),
+            },
+            Ok(Ok(Outcome::Transferred(transfer))) => ScreenAction::Transfer {
+                transfer,
+                seen: std::mem::take(&mut self.seen),
+            },
             Ok(Err(error)) => {
-                melon_assets::assets::packs::server::end();
+                server_packs::end();
                 self.failed(disconnection_details(&error))
             }
             Err(TryRecvError::Disconnected) => {
-                melon_assets::assets::packs::server::end();
+                server_packs::end();
                 self.failed(Component::from("the join thread stopped").into())
             }
             Err(TryRecvError::Empty) => ScreenAction::None,
@@ -199,7 +235,7 @@ impl Screen for ConnectingScreen {
     fn on_click(&mut self, x: f32, y: f32, ctx: &ScreenContext) -> ScreenAction {
         if self.cancel.clicked(x, y) {
             ctx.click();
-            melon_assets::assets::packs::server::end();
+            server_packs::end();
             ScreenAction::Back
         } else {
             ScreenAction::None
@@ -208,7 +244,7 @@ impl Screen for ConnectingScreen {
 
     /// Escape cancels like the button: the server's packs are dropped.
     fn on_escape(&mut self, _ctx: &ScreenContext) -> Option<ScreenAction> {
-        melon_assets::assets::packs::server::end();
+        server_packs::end();
         None
     }
 
@@ -221,6 +257,7 @@ impl Screen for ConnectingScreen {
             }
             TextEvent::Enter if self.cancel.focused => {
                 ctx.click();
+                server_packs::end();
                 ScreenAction::Back
             }
             _ => ScreenAction::None,

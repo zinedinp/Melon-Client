@@ -5,7 +5,10 @@ use super::level::chunk_batch::ChunkBatchSizeCalculator;
 use super::mod_channels::ModChannel;
 use super::stats::NetStats;
 use super::{chat, game};
-use crate::login::{self, ClientInfo, DisconnectionDetails, JoinInfo, write_client_information};
+use crate::login::{
+    self, ClientInfo, Cookies, DisconnectionDetails, JoinInfo, TransferRequest, Transferred,
+    write_client_information,
+};
 use anyhow::{Context, Result};
 use melon_protocol::component::Component;
 use melon_protocol::connection::{ReadHalf, WriteHalf};
@@ -65,25 +68,9 @@ pub(crate) fn read_post_effects(body: &[u8]) -> Result<Vec<String>> {
     let count = r.list_count()?;
     let mut ids = Vec::with_capacity(count.min(64));
     for _ in 0..count {
-        ids.push(identifier(&r.string()?)?);
+        ids.push(r.identifier()?);
     }
     Ok(ids)
-}
-
-/// `Identifier.parse`: `minecraft` without a namespace, vanilla's characters only.
-fn identifier(text: &str) -> Result<String> {
-    let (namespace, path) = text.split_once(':').unwrap_or(("minecraft", text));
-    let namespace = if namespace.is_empty() {
-        "minecraft"
-    } else {
-        namespace
-    };
-    let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || "_-.".contains(c);
-    anyhow::ensure!(
-        namespace.chars().all(plain) && path.chars().all(|c| plain(c) || c == '/'),
-        "not an identifier: {text}"
-    );
-    Ok(format!("{namespace}:{path}"))
 }
 
 /// `ClientboundPlayerPositionPacket`'s position, velocity and rotation.
@@ -130,8 +117,36 @@ pub(super) enum Incoming {
     Bundle(Vec<WorldEvent>),
 }
 
+/// How a connection ended.
+#[derive(Debug)]
+pub enum End {
+    /// `ClientCommonPacketListenerImpl.onDisconnect`.
+    Disconnected(DisconnectionDetails),
+    /// `handleTransfer`: the server sent the player on to another one.
+    Transferred(Box<TransferRequest>),
+}
+
+impl std::fmt::Display for End {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Disconnected(details) => f.write_str(&details.reason.plain_text()),
+            Self::Transferred(to) => write!(f, "transferred to {}:{}", to.host, to.port),
+        }
+    }
+}
+
+impl End {
+    /// The end `error` makes of a connection in play.
+    fn from_error(error: anyhow::Error) -> Self {
+        match error.downcast() {
+            Ok(Transferred(request)) => Self::Transferred(request),
+            Err(error) => Self::Disconnected(login::after_login(&error, login::Phase::Play)),
+        }
+    }
+}
+
 /// The connection thread's end of the game loop's queue.
-pub(super) type Outbox = mpsc::Sender<Result<Incoming, DisconnectionDetails>>;
+pub(super) type Outbox = mpsc::Sender<Result<Incoming, End>>;
 
 /// `BundlerInfo.BUNDLE_SIZE_LIMIT`.
 const BUNDLE_SIZE_LIMIT: usize = 4096;
@@ -141,9 +156,9 @@ pub struct Session {
     pub info: JoinInfo,
     /// What arrived while joining, handed out by the first [`Session::poll`].
     joining: Vec<WorldEvent>,
-    events: Receiver<Result<Incoming, DisconnectionDetails>>,
+    events: Receiver<Result<Incoming, End>>,
     pub writer: Arc<Mutex<WriteHalf>>,
-    pub end_reason: Option<DisconnectionDetails>,
+    end: Option<End>,
     pub close: Option<Box<dyn FnOnce() + Send>>,
     /// Why a [`send`](Self::send) cut the stream off, for [`poll`](Self::poll) to end on.
     send_failed: std::sync::OnceLock<anyhow::Error>,
@@ -183,12 +198,12 @@ impl Session {
                 let codec_registries = info.registries.codec_registries();
                 move || {
                     pumpkin_protocol::codec::registry_ids::install(Some(codec_registries));
-                    let details =
+                    let end =
                         match read_loop(&mut reader, &mut listener, &writer, &tx, &stats, uuid) {
-                            Ok(reason) => reason.into(),
-                            Err(e) => login::after_login(&e, login::Phase::Play),
+                            Ok(reason) => End::Disconnected(reason.into()),
+                            Err(e) => End::from_error(e),
                         };
-                    let _ = tx.send(Err(details));
+                    let _ = tx.send(Err(end));
                 }
             })
             .context("spawning the connection thread")?;
@@ -197,7 +212,7 @@ impl Session {
             joining,
             events,
             writer,
-            end_reason: None,
+            end: None,
             close: Some(close),
             send_failed: std::sync::OnceLock::new(),
             stats,
@@ -241,30 +256,36 @@ impl Session {
     pub fn poll(&mut self) -> Vec<WorldEvent> {
         let mut out = std::mem::take(&mut self.joining);
         let joining = out.len();
-        while self.end_reason.is_none() {
+        while self.end.is_none() {
             match self.events.try_recv() {
                 Ok(Ok(Incoming::One(event))) => out.push(event),
                 Ok(Ok(Incoming::Bundle(events))) => out.extend(events),
-                Ok(Err(reason)) => self.end_reason = Some(reason),
+                Ok(Err(end)) => self.end = Some(end),
                 Err(TryRecvError::Disconnected) => {
-                    self.end_reason = Some(Component::from("connection thread stopped").into());
+                    let reason = Component::from("connection thread stopped");
+                    self.end = Some(End::Disconnected(reason.into()));
                 }
                 Err(TryRecvError::Empty) => break,
             }
         }
-        if self.end_reason.is_none() {
-            self.end_reason = self
+        if self.end.is_none() {
+            self.end = self
                 .send_failed
                 .get()
-                .map(|failure| login::after_login(failure, login::Phase::Play));
+                .map(|failure| End::Disconnected(login::after_login(failure, login::Phase::Play)));
         }
         self.stats.taken(out.len() - joining);
         out
     }
 
-    /// Why the connection ended, once [`poll`](Self::poll) has seen it end.
-    pub fn ended(&self) -> Option<&DisconnectionDetails> {
-        self.end_reason.as_ref()
+    /// How the connection ended, once [`poll`](Self::poll) has seen it end.
+    pub fn ended(&self) -> Option<&End> {
+        self.end.as_ref()
+    }
+
+    /// [`ended`](Self::ended), handed out once: the session is over then.
+    pub fn take_end(&mut self) -> Option<End> {
+        self.end.take()
     }
 
     /// `ServerboundMovePlayerPacket.PosRot`.
@@ -879,6 +900,8 @@ pub struct PlayListener {
     debug: super::debug::PacketDebug,
     /// The mod channels agreed on at login, whose payloads are read here.
     mod_channels: Arc<[ModChannel]>,
+    /// What servers stored with the client, for this one and the one it transfers to.
+    cookies: Cookies,
 }
 
 impl Default for PlayListener {
@@ -897,12 +920,18 @@ impl PlayListener {
             ack_teleports: true,
             debug: super::debug::PacketDebug::from_env(),
             mod_channels: Arc::from([]),
+            cookies: Cookies::default(),
         }
     }
 
     /// The mod channels agreed on at login.
     pub fn set_mod_channels(&mut self, channels: Arc<[ModChannel]>) {
         self.mod_channels = channels;
+    }
+
+    /// The cookies the connection starts with: an earlier server's, after a transfer.
+    pub(crate) fn set_cookies(&mut self, cookies: Cookies) {
+        self.cookies = cookies;
     }
 
     /// The level the login put the player in: dimension type `id`.
@@ -934,7 +963,7 @@ fn handle_play_packet(pid: i32, body: &[u8], listener: &mut PlayListener) -> Res
     if let Some(handled) = level_packet(pid, body, &mut r, listener)? {
         return Ok(handled);
     }
-    if let Some(handled) = connection_packet(pid, body, &mut r, &listener.mod_channels)? {
+    if let Some(handled) = connection_packet(pid, body, &mut r, listener)? {
         return Ok(handled);
     }
     Ok(match pid {
@@ -1046,12 +1075,13 @@ fn level_packet(
     }))
 }
 
-/// Packs, dialogs, links, tags, payloads and cookies: `None` when `pid` isn't one of them.
+/// Packs, dialogs, links, tags, payloads, cookies and transfers: `None` when `pid` isn't one
+/// of them. A transfer is an error, [`Transferred`]: nothing after it counts.
 fn connection_packet(
     pid: i32,
     body: &[u8],
     r: &mut Reader<'_>,
-    mod_channels: &[ModChannel],
+    listener: &mut PlayListener,
 ) -> Result<Option<Handled>> {
     Ok(Some(match pid {
         id::CB_PLAY_RESOURCE_PACK_PUSH => {
@@ -1082,8 +1112,25 @@ fn connection_packet(
             crate::dialog::connection::read_tags(body)?;
             (None, Play::Nothing)
         }
-        pid if pid == cb::CUSTOM_PAYLOAD.0 => (None, read_custom_payload(r, mod_channels)?),
-        pid if pid == cb::COOKIE_REQUEST.0 => (Some(cookie_response(r)?), Play::Nothing),
+        pid if pid == cb::CUSTOM_PAYLOAD.0 => {
+            (None, read_custom_payload(r, &listener.mod_channels)?)
+        }
+        pid if pid == cb::COOKIE_REQUEST.0 => {
+            let reply = Reply {
+                id: pumpkin_data::packet::serverbound::play::COOKIE_RESPONSE.0,
+                body: listener.cookies.response(body)?,
+            };
+            (Some(reply), Play::Nothing)
+        }
+        pid if pid == cb::STORE_COOKIE.0 => {
+            listener.cookies.store(body)?;
+            (None, Play::Nothing)
+        }
+        pid if pid == cb::TRANSFER.0 => {
+            let cookies = std::mem::take(&mut listener.cookies);
+            let request = TransferRequest::read(body, cookies)?;
+            return Err(Transferred(Box::new(request)).into());
+        }
         _ => return Ok(None),
     }))
 }
@@ -1237,13 +1284,16 @@ fn reconfigure(
         writer.play = false;
     }
     let _ = events.send(Ok(Incoming::One(WorldEvent::Reconfiguring)));
-    let (chat_types, registries, world, commands) = login::configure_loop(reader, writer)
-        .map_err(|e| login::failed_after_login(&timed_out(e), login::Phase::Configuration))?;
+    let (chat_types, registries, world, commands) =
+        login::configure_loop(reader, writer, &mut listener.cookies)
+            .map_err(|e| login::failed_after_login(timed_out(e), login::Phase::Configuration))?;
     let debug = std::mem::take(&mut listener.debug);
+    let cookies = std::mem::take(&mut listener.cookies);
     let mod_channels = Arc::clone(&listener.mod_channels);
     *listener = PlayListener::new(world.dimension_types.clone());
     listener.debug = debug;
     listener.mod_channels = mod_channels;
+    listener.cookies = cookies;
     let (mut info, joined) = login::play(reader, writer, listener).map_err(timed_out)?;
     listener.ack_teleports = false;
     info.chat_types = chat_types;
@@ -1356,18 +1406,6 @@ fn read_custom_payload(r: &mut Reader, mod_channels: &[ModChannel]) -> Result<Pl
     })
 }
 
-/// `ClientCommonPacketListenerImpl.handleRequestCookie`, with no payload: Melon stores no cookies.
-fn cookie_response(r: &mut Reader) -> Result<Reply> {
-    let key = r.string()?;
-    let mut body = Vec::new();
-    packet::write_string(&mut body, &key)?;
-    packet::write_bool(&mut body, false)?;
-    Ok(Reply {
-        id: pumpkin_data::packet::serverbound::play::COOKIE_RESPONSE.0,
-        body,
-    })
-}
-
 /// The server's `melon:swap` ([`pumpkin_mod::proto::swap`]).
 pub const SWAP_CHANNEL: &str = pumpkin_mod::proto::swap::CHANNEL;
 
@@ -1396,173 +1434,4 @@ fn write_use_item_on(
 const IGNORED: [i32; 3] = [cb::BUNDLE_DELIMITER.0, cb::STOP_SOUND.0, cb::SERVER_DATA.0];
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn post_effects_are_identifiers_with_minecraft_as_default() {
-        let mut body = Vec::new();
-        varint::write_var_int(&mut body, 2).unwrap();
-        packet::write_string(&mut body, "creeper").unwrap();
-        packet::write_string(&mut body, "lumiere:fx/portal").unwrap();
-        assert_eq!(
-            read_post_effects(&body).unwrap(),
-            ["minecraft:creeper", "lumiere:fx/portal"]
-        );
-        let mut bad = Vec::new();
-        varint::write_var_int(&mut bad, 1).unwrap();
-        packet::write_string(&mut bad, "Not Valid").unwrap();
-        assert!(read_post_effects(&bad).is_err());
-    }
-
-    #[test]
-    fn a_read_that_waited_too_long_is_a_timeout() {
-        let wait = std::io::Error::from(std::io::ErrorKind::WouldBlock);
-        let e = timed_out(anyhow::Error::new(wait).context("packet length"));
-        assert_eq!(e.to_string(), TIMEOUT_REASON);
-        let other = timed_out(anyhow::anyhow!("implausible packet length 9"));
-        assert_ne!(other.to_string(), TIMEOUT_REASON);
-    }
-
-    #[test]
-    fn a_ping_is_answered_with_the_same_number() {
-        let mut listener = PlayListener::default();
-        let (reply, play) = listener
-            .handle(id::CB_PLAY_PING, &7_i32.to_be_bytes())
-            .unwrap();
-        let reply = reply.expect("a pong");
-        assert_eq!(reply.id, id::SB_PLAY_PONG);
-        assert_eq!(reply.body, 7_i32.to_be_bytes());
-        assert!(matches!(play, Play::Nothing));
-    }
-
-    #[test]
-    fn a_play_cookie_request_is_answered_without_a_cookie() {
-        let mut listener = PlayListener {
-            ack_teleports: false,
-            ..PlayListener::default()
-        };
-        let mut body = Vec::new();
-        packet::write_string(&mut body, "minecraft:token").unwrap();
-        let (reply, play) = listener.handle(cb::COOKIE_REQUEST.0, &body).unwrap();
-        let reply = reply.expect("a cookie response");
-        assert_eq!(
-            reply.id,
-            pumpkin_data::packet::serverbound::play::COOKIE_RESPONSE.0
-        );
-        body.push(0);
-        assert_eq!(reply.body, body);
-        assert!(matches!(play, Play::Nothing));
-    }
-
-    #[test]
-    fn a_payload_on_an_agreed_mod_channel_is_a_mod_packet() {
-        use crate::play::mod_channels::tests::{echo, pong};
-        let echo = echo();
-        let data = pumpkin_mod::channel::encode(
-            &echo.spec,
-            &pong("hello"),
-            echo.features,
-            pumpkin_mod::channel::Sender::Server,
-        )
-        .unwrap();
-        let mut listener = PlayListener::default();
-        let payload = |channel: &str| {
-            let mut body = Vec::new();
-            packet::write_string(&mut body, channel).unwrap();
-            body.extend_from_slice(&data);
-            body
-        };
-        // Not agreed on: nothing.
-        let (_, play) = listener
-            .handle(cb::CUSTOM_PAYLOAD.0, &payload("net_test:echo"))
-            .unwrap();
-        assert!(matches!(play, Play::Nothing));
-        listener.set_mod_channels(Arc::from([echo]));
-        let (reply, play) = listener
-            .handle(cb::CUSTOM_PAYLOAD.0, &payload("net_test:echo"))
-            .unwrap();
-        assert!(reply.is_none());
-        let Play::Event(WorldEvent::ModPacket { channel, packet }) = play else {
-            panic!("not a mod packet");
-        };
-        assert_eq!(channel, "net_test:echo");
-        assert_eq!(packet, pong("hello"));
-        // A payload that does not read is dropped, the connection stays.
-        let mut broken = Vec::new();
-        packet::write_string(&mut broken, "net_test:echo").unwrap();
-        broken.push(0xFF);
-        let (_, play) = listener.handle(cb::CUSTOM_PAYLOAD.0, &broken).unwrap();
-        assert!(matches!(play, Play::Nothing));
-    }
-
-    #[test]
-    fn a_play_ping_waits_for_the_game_loop() {
-        let mut listener = PlayListener {
-            ack_teleports: false,
-            ..PlayListener::default()
-        };
-        let (reply, play) = listener
-            .handle(id::CB_PLAY_PING, &7_i32.to_be_bytes())
-            .unwrap();
-        assert!(reply.is_none());
-        assert!(matches!(play, Play::Event(WorldEvent::Ping(7))));
-    }
-
-    #[test]
-    fn a_play_teleport_is_confirmed_after_it_is_applied() {
-        let mut listener = PlayListener {
-            ack_teleports: false,
-            ..PlayListener::default()
-        };
-        let mut body = Vec::new();
-        varint::write_var_int(&mut body, 3).unwrap();
-        for v in [8.5_f64, 64.0, -12.25] {
-            body.extend_from_slice(&v.to_be_bytes());
-        }
-        for v in [0.0_f64, 0.0, 0.0] {
-            body.extend_from_slice(&v.to_be_bytes());
-        }
-        body.extend_from_slice(&0.0_f32.to_be_bytes());
-        body.extend_from_slice(&0.0_f32.to_be_bytes());
-        body.extend_from_slice(&0_i32.to_be_bytes());
-        let (reply, play) = listener.handle(id::CB_PLAY_PLAYER_POSITION, &body).unwrap();
-        assert!(reply.is_none());
-        let Play::Event(WorldEvent::Teleport(teleport)) = play else {
-            panic!("queued teleport");
-        };
-        assert_eq!(teleport.id, 3);
-        assert!(!teleport.acked);
-    }
-
-    #[test]
-    fn accept_teleportation_echoes_the_id_and_resolved_feet() {
-        let reply = confirm_teleport(3, (10.0, 64.0, -3.5), 90.0, 15.0).unwrap();
-        assert_eq!(reply.id, id::SB_PLAY_CONFIRM_TELEPORT);
-        let mut r = Reader::new(&reply.body);
-        assert_eq!(r.var_int().unwrap(), 3);
-        assert_eq!(r.vec3_f64().unwrap(), [10.0, 64.0, -3.5]);
-        assert_eq!(r.f32_be().unwrap(), 90.0);
-        assert_eq!(r.f32_be().unwrap(), 15.0);
-        assert_eq!(*r.remaining(), [] as [u8; 0]);
-    }
-
-    #[test]
-    fn player_position_starts_with_the_teleport_id() {
-        let mut body = Vec::new();
-        varint::write_var_int(&mut body, 3).unwrap();
-        for v in [8.5_f64, 64.0, -12.25] {
-            body.extend_from_slice(&v.to_be_bytes());
-        }
-        for v in [0.0_f64, 0.0, 0.0] {
-            body.extend_from_slice(&v.to_be_bytes());
-        }
-        body.extend_from_slice(&0.0_f32.to_be_bytes());
-        body.extend_from_slice(&0.0_f32.to_be_bytes());
-        body.extend_from_slice(&0_i32.to_be_bytes());
-        let teleport = read_player_position(&mut Reader::new(&body)).unwrap();
-        assert_eq!(teleport.id, 3);
-        assert_eq!(teleport.pos, (8.5, 64.0, -12.25));
-        assert!(!teleport.acked);
-    }
-}
+mod tests;

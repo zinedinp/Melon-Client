@@ -24,6 +24,15 @@ pub enum Policy {
 }
 
 impl Policy {
+    /// What a server may do from the start (`convertPackStatus`).
+    fn permission(self) -> Permission {
+        match self {
+            Self::Enabled => Permission::Allowed,
+            Self::Disabled => Permission::Declined,
+            Self::Prompt => Permission::Pending,
+        }
+    }
+
     /// `acceptTextures` in the server list: missing means prompt.
     #[must_use]
     pub fn from_accept(accept: Option<bool>) -> Self {
@@ -172,14 +181,24 @@ pub fn begin(game_dir: &Path, server_address: Option<String>, policy: Policy, us
         server_address,
         user,
         policy,
-        permission: Some(match policy {
-            Policy::Enabled => Permission::Allowed,
-            Policy::Disabled => Permission::Declined,
-            Policy::Prompt => Permission::Pending,
-        }),
+        permission: Some(policy.permission()),
         dirty,
         ..Manager::default()
     });
+}
+
+/// Before joining the server another one sent the player to (`configureForServerControl` with
+/// the `ServerData` kept): the packs stay on, and the player's answer about them still counts.
+pub fn transfer() {
+    if let Some(m) = manager().as_mut() {
+        m.responder = None;
+        m.close = None;
+        m.permission = Some(m.policy.permission());
+        m.prompted.clear();
+        m.prompt = None;
+        m.prompt_shown = false;
+        m.disconnect = None;
+    }
 }
 
 /// The connection is up.

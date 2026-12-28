@@ -48,8 +48,9 @@ use melon_gui::screen::{GuiScale, ScreenContext};
 use melon_gui::screens::ingame::death::DeathScreen;
 use melon_gui::screens::ingame::loading::LevelLoadingScreen;
 use melon_gui::screens::ingame::pause::PauseScreen;
-use melon_gui::screens::menu::connecting::disconnected_screen;
-use melon_net::join::Joined;
+use melon_gui::screens::menu::connecting::{ConnectingScreen, disconnected_screen};
+use melon_gui::screens::social::feed::ListedPlayer;
+use melon_net::join::{Joined, Target, Transfer};
 use melon_net::login::DisconnectionDetails;
 use melon_protocol::component::Component;
 use melon_settings::options::Config;
@@ -296,11 +297,12 @@ impl RunningState {
     /// Handles what this frame's packets changed: a rejoin, the player dying or respawning.
     fn after_receive(&mut self, mut received: crate::game::Received) {
         if let Some((info, events)) = received.rejoined.take()
-            && let Some(world) = self.world.take()
+            && let Some(mut world) = self.world.take()
         {
             self.lasting = world.lasting();
+            let seen = world.take_seen_players();
             let joined = world.rejoin(&mut self.renderer, *info, events);
-            self.enter_world(joined);
+            self.enter_world(joined, seen);
         }
         let scale = self.scale();
         let ui = self.env.world_context(scale);
@@ -336,7 +338,8 @@ impl RunningState {
         }
     }
 
-    fn enter_world(&mut self, joined: Joined) {
+    /// Plays the world `joined`; `seen` are the players met on the way there.
+    fn enter_world(&mut self, joined: Joined, seen: Vec<ListedPlayer>) {
         if self.world_resources.is_none() {
             let baked = self.pending_bake.take().and_then(PendingBake::finish);
             match WorldResources::load(&mut self.renderer, &self.env.assets, baked) {
@@ -348,6 +351,7 @@ impl RunningState {
             }
         }
         let mut world = InWorld::enter(joined, self.env.assets.game_dir(), self.lasting);
+        world.remember_players(seen);
         melon_gui::item_index::rebuild(&self.env.lang);
         world.set_chat_settings(&self.env.config.chat, &self.env.gui_assets.font);
         world.set_server_distances(&self.env.config);
@@ -374,10 +378,44 @@ impl RunningState {
 
     /// Leaves the world for the menus it was joined from, dropping the connection.
     fn leave_world(&mut self, reason: Option<DisconnectionDetails>) {
-        let Some(mut world) = self.world.take() else {
+        let Some(world) = self.world.take() else {
             return;
         };
         melon_assets::assets::packs::server::end();
+        self.drop_world(world);
+        if let Some(reason) = reason {
+            self.show_failure(reason);
+        } else {
+            let scale = self.scale();
+            let ctx = self.env.ctx(scale);
+            if let Some(top) = self.screens.top_mut() {
+                top.on_resume(&ctx);
+            }
+        }
+    }
+
+    /// Goes on to the server the last one named (`handleTransfer`), out of the world or while
+    /// still joining. Unlike [`Self::leave_world`] it leaves the server's packs on.
+    fn transfer(&mut self, transfer: Box<Transfer>, seen: Vec<ListedPlayer>) {
+        let request = &transfer.request;
+        melon_base::info!("Transferring to {}:{}", request.host, request.port);
+        let world = self.world.take();
+        let in_world = world.is_some();
+        match world {
+            Some(world) => self.drop_world(world),
+            None => melon_net::dialog::connection::end(),
+        }
+        let ctx = self.env.ctx(self.scale());
+        let screen = ConnectingScreen::new(Target::Transfer(transfer), &ctx).with_seen(seen);
+        if in_world {
+            self.screens.push(Box::new(screen), &ctx);
+        } else {
+            self.screens.replace_with_dialogs(Box::new(screen), &ctx);
+        }
+    }
+
+    /// Ends `world` and its connection, back to the menus it was joined from.
+    fn drop_world(&mut self, mut world: InWorld) {
         melon_net::dialog::connection::end();
         self.lasting = world.lasting();
         // `Hud.onDisconnected`.
@@ -392,15 +430,6 @@ impl RunningState {
         self.screens.leave_world(integrated);
         self.resize_gui();
         self.input.release_cursor(&self.window);
-        if let Some(reason) = reason {
-            self.show_failure(reason);
-        } else {
-            let scale = self.scale();
-            let ctx = self.env.ctx(scale);
-            if let Some(top) = self.screens.top_mut() {
-                top.on_resume(&ctx);
-            }
-        }
     }
 
     fn show_failure(&mut self, details: DisconnectionDetails) {

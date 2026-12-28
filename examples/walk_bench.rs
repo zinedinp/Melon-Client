@@ -154,8 +154,8 @@ fn gather(dir: &str) -> anyhow::Result<Sets> {
                 last_new = Instant::now();
             }
         }
-        if let Some(e) = session.ended().map(|details| &details.reason) {
-            anyhow::bail!("ended: {}", e.plain_text());
+        if let Some(e) = session.ended() {
+            anyhow::bail!("ended: {e}");
         }
         std::thread::sleep(Duration::from_millis(5));
         if sets.len().is_multiple_of(500) && last_new.elapsed() < Duration::from_millis(6) {

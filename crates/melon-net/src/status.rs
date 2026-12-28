@@ -7,9 +7,9 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 use serde_json::Value;
 
+use crate::login::intention::{self, Intent};
 use melon_assets::text::{SPRITE_COUNT, sprite_char};
-use melon_protocol::packet::{self, Reader, read_packet, write_packet};
-use melon_protocol::varint;
+use melon_protocol::packet::{Reader, read_packet, write_packet};
 use miraculix::cast::Cast;
 
 const TIMEOUT: Duration = Duration::from_secs(5);
@@ -69,10 +69,7 @@ pub fn ping(addr: &str) -> Result<ServerStatus> {
 
 fn modern_ping(mut stream: TcpStream, host: &str, port: u16) -> Result<ServerStatus> {
     write_packet(&mut stream, None, 0, |buf| {
-        varint::write_var_int(buf, super::PROTOCOL_VERSION)?;
-        packet::write_string(buf, host)?;
-        buf.write_all(&port.to_be_bytes())?;
-        Ok(varint::write_var_int(buf, 1)?)
+        intention::write(buf, host, port, Intent::Status)
     })?;
     write_packet(&mut stream, None, 0, |_| Ok(()))?;
     let (pid, body) = read_packet(&mut stream, None)?;
