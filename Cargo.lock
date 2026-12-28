@@ -178,7 +178,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
  "wl-clipboard-rs",
  "x11rb",
 ]
@@ -329,7 +329,7 @@ checksum = "82f6aeea286b8eb4dd3431a1be1b59d290ace00f5bfd8e2a159bc2a05e2c1667"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.10",
+ "syn 3.0.12",
 ]
 
 [[package]]
@@ -559,7 +559,7 @@ checksum = "46d07918caa9eeaaf06b7873925c53a61daac173539b4f7715090745e44e4e69"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.10",
+ "syn 3.0.12",
 ]
 
 [[package]]
@@ -780,7 +780,7 @@ version = "3.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "faf9468729b8cbcea668e36183cb69d317348c2e08e994829fb56ebfdfbaac34"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -1430,7 +1430,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.101.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -1457,7 +1457,7 @@ checksum = "c6232dd377dcc64799954cbd3a9bb882e9cdc1308ccd87b1c098f1fb2eaf82a8"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.10",
+ "syn 3.0.12",
 ]
 
 [[package]]
@@ -1597,7 +1597,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -1745,7 +1745,7 @@ checksum = "ea5190182e6915eb873ddbc16e23b711b6eb1f9c00a0d0a3a91b5f6228475225"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.10",
+ "syn 3.0.12",
 ]
 
 [[package]]
@@ -1819,7 +1819,7 @@ checksum = "9fb9654ba8355388abeb8dcb4fc62f511300867002afc858860463bdd9fe0c44"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.10",
+ "syn 3.0.12",
 ]
 
 [[package]]
@@ -2526,7 +2526,7 @@ dependencies = [
  "quote",
  "rustc_version",
  "simd_cesu8",
- "syn 3.0.10",
+ "syn 3.0.12",
 ]
 
 [[package]]
@@ -3465,7 +3465,7 @@ checksum = "be6f903c25613991a625bfa9baff2fd41c523677cc1ae22b9516abefb678d771"
 dependencies = [
  "libc",
  "raw-cpuid",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3644,7 +3644,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4182,7 +4182,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "54a351c59c9045dfd196da7bc84279dbe6d891c2fc0bb19b988de169dd60f1c9"
 dependencies = [
  "libc",
- "windows-sys 0.101.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4343,7 +4343,7 @@ checksum = "358938fd6df944c1e44bb328b60fb275f13c804aac47ba26a1165d45a3f87756"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.10",
+ "syn 3.0.12",
 ]
 
 [[package]]
@@ -4448,6 +4448,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "prettyplease"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "34578cb2432d558ff01ef44f21674a72cdce9992b1ee50048d0f27c8f7ffdf40"
+dependencies = [
+ "proc-macro2",
+ "syn 3.0.12",
+]
+
+[[package]]
 name = "primefield"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4506,9 +4516,9 @@ dependencies = [
 
 [[package]]
 name = "proc-macro2"
-version = "1.0.107"
+version = "1.0.113"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
+checksum = "00f528c9ee4b908f08eb962dc889d0131b4f10de6eecd9e83c18fbaee1bef229"
 dependencies = [
  "unicode-ident",
 ]
@@ -4530,7 +4540,7 @@ checksum = "1c8d9ca532f185d5d4db7a7c9d51420b452168ea1c2b913953281bd6fe1fcbd0"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.10",
+ "syn 3.0.12",
 ]
 
 [[package]]
@@ -4553,13 +4563,35 @@ checksum = "7daf07875138903e599374224a5114653b908dbd5f1fc5471511f4876ef73218"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.10",
+ "syn 3.0.12",
+]
+
+[[package]]
+name = "pumpkin-api-compiler"
+version = "0.3.1+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#fd2310565320b5866b8a2ae460fab22054ba38a7"
+dependencies = [
+ "heck",
+ "hex",
+ "prettyplease",
+ "proc-macro2",
+ "quote",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "syn 3.0.12",
+ "tempfile",
+ "toml",
+ "wit-bindgen-core",
+ "wit-component 0.264.0",
+ "wit-encoder",
+ "wit-parser 0.264.0",
 ]
 
 [[package]]
 name = "pumpkin-auth"
-version = "0.3.0+26.4.1-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#a202a2e0df96306b2202a0dc90cff6b9b167e1dc"
+version = "0.3.1+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#fd2310565320b5866b8a2ae460fab22054ba38a7"
 dependencies = [
  "base64 0.23.1",
  "crypto-bigint",
@@ -4579,8 +4611,8 @@ dependencies = [
 
 [[package]]
 name = "pumpkin-codecs"
-version = "0.3.0+26.4.1-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#a202a2e0df96306b2202a0dc90cff6b9b167e1dc"
+version = "0.3.1+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#fd2310565320b5866b8a2ae460fab22054ba38a7"
 dependencies = [
  "serde_json",
  "tracing",
@@ -4588,8 +4620,8 @@ dependencies = [
 
 [[package]]
 name = "pumpkin-command"
-version = "0.3.0+26.4.1-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#a202a2e0df96306b2202a0dc90cff6b9b167e1dc"
+version = "0.3.1+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#fd2310565320b5866b8a2ae460fab22054ba38a7"
 dependencies = [
  "pumpkin-codecs",
  "pumpkin-data",
@@ -4604,8 +4636,8 @@ dependencies = [
 
 [[package]]
 name = "pumpkin-config"
-version = "0.3.0+26.4.1-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#a202a2e0df96306b2202a0dc90cff6b9b167e1dc"
+version = "0.3.1+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#fd2310565320b5866b8a2ae460fab22054ba38a7"
 dependencies = [
  "pumpkin-util",
  "rand 0.10.5",
@@ -4618,8 +4650,8 @@ dependencies = [
 
 [[package]]
 name = "pumpkin-core"
-version = "0.3.0+26.4.1-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#a202a2e0df96306b2202a0dc90cff6b9b167e1dc"
+version = "0.3.1+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#fd2310565320b5866b8a2ae460fab22054ba38a7"
 dependencies = [
  "aes 0.9.4",
  "arc-swap",
@@ -4684,8 +4716,8 @@ dependencies = [
 
 [[package]]
 name = "pumpkin-data"
-version = "0.3.0+26.4.1-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#a202a2e0df96306b2202a0dc90cff6b9b167e1dc"
+version = "0.3.1+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#fd2310565320b5866b8a2ae460fab22054ba38a7"
 dependencies = [
  "arc-swap",
  "crc32c",
@@ -4704,8 +4736,8 @@ dependencies = [
 
 [[package]]
 name = "pumpkin-datafix"
-version = "0.3.0+26.4.1-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#a202a2e0df96306b2202a0dc90cff6b9b167e1dc"
+version = "0.3.1+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#fd2310565320b5866b8a2ae460fab22054ba38a7"
 dependencies = [
  "pumpkin-data",
  "pumpkin-nbt",
@@ -4713,8 +4745,8 @@ dependencies = [
 
 [[package]]
 name = "pumpkin-gametest"
-version = "0.3.0+26.4.1-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#a202a2e0df96306b2202a0dc90cff6b9b167e1dc"
+version = "0.3.1+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#fd2310565320b5866b8a2ae460fab22054ba38a7"
 dependencies = [
  "async-trait",
  "pumpkin-data",
@@ -4729,8 +4761,8 @@ dependencies = [
 
 [[package]]
 name = "pumpkin-inventory"
-version = "0.3.0+26.4.1-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#a202a2e0df96306b2202a0dc90cff6b9b167e1dc"
+version = "0.3.1+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#fd2310565320b5866b8a2ae460fab22054ba38a7"
 dependencies = [
  "pumpkin-data",
  "pumpkin-nbt",
@@ -4744,14 +4776,14 @@ dependencies = [
 
 [[package]]
 name = "pumpkin-macros"
-version = "0.3.0+26.4.1-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#a202a2e0df96306b2202a0dc90cff6b9b167e1dc"
+version = "0.3.1+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#fd2310565320b5866b8a2ae460fab22054ba38a7"
 dependencies = [
  "heck",
  "proc-macro-error2",
  "proc-macro2",
  "quote",
- "syn 3.0.10",
+ "syn 3.0.12",
 ]
 
 [[package]]
@@ -4792,7 +4824,7 @@ dependencies = [
  "heck",
  "indexmap",
  "proc-macro2",
- "syn 3.0.10",
+ "syn 3.0.12",
  "wit-bindgen-core",
  "wit-component 0.264.0",
  "wit-parser 0.264.0",
@@ -4800,8 +4832,8 @@ dependencies = [
 
 [[package]]
 name = "pumpkin-native-wit"
-version = "0.3.0+26.4.1-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#a202a2e0df96306b2202a0dc90cff6b9b167e1dc"
+version = "0.3.1+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#fd2310565320b5866b8a2ae460fab22054ba38a7"
 dependencies = [
  "libloading 0.9.1",
  "object 0.41.1",
@@ -4815,14 +4847,14 @@ dependencies = [
 
 [[package]]
 name = "pumpkin-native-wit-macro"
-version = "0.3.0+26.4.1-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#a202a2e0df96306b2202a0dc90cff6b9b167e1dc"
+version = "0.3.1+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#fd2310565320b5866b8a2ae460fab22054ba38a7"
 dependencies = [
  "anyhow",
  "heck",
  "indexmap",
  "proc-macro2",
- "syn 3.0.10",
+ "syn 3.0.12",
  "wit-bindgen-core",
  "wit-component 0.264.0",
  "wit-parser 0.264.0",
@@ -4830,8 +4862,8 @@ dependencies = [
 
 [[package]]
 name = "pumpkin-nbt"
-version = "0.3.0+26.4.1-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#a202a2e0df96306b2202a0dc90cff6b9b167e1dc"
+version = "0.3.1+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#fd2310565320b5866b8a2ae460fab22054ba38a7"
 dependencies = [
  "bytes",
  "flate2",
@@ -4842,9 +4874,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "pumpkin-plugin-host"
+version = "0.3.1+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#fd2310565320b5866b8a2ae460fab22054ba38a7"
+dependencies = [
+ "bytes",
+ "postcard",
+ "pumpkin-config",
+ "pumpkin-core",
+ "pumpkin-data",
+ "pumpkin-inventory",
+ "pumpkin-macros",
+ "pumpkin-nbt",
+ "pumpkin-protocol",
+ "pumpkin-util",
+ "pumpkin-world",
+ "rand 0.10.5",
+ "ref-cast",
+ "serde",
+ "serde_json",
+ "sysinfo",
+ "time",
+ "tokio",
+ "tracing",
+ "tracing-serde-structured",
+ "uuid",
+]
+
+[[package]]
 name = "pumpkin-plugin-runtime"
-version = "0.3.0+26.4.1-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#a202a2e0df96306b2202a0dc90cff6b9b167e1dc"
+version = "0.3.1+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#fd2310565320b5866b8a2ae460fab22054ba38a7"
 dependencies = [
  "futures",
  "thiserror 2.0.21",
@@ -4855,8 +4915,8 @@ dependencies = [
 
 [[package]]
 name = "pumpkin-protocol"
-version = "0.3.0+26.4.1-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#a202a2e0df96306b2202a0dc90cff6b9b167e1dc"
+version = "0.3.1+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#fd2310565320b5866b8a2ae460fab22054ba38a7"
 dependencies = [
  "aes 0.9.4",
  "base64 0.23.1",
@@ -4877,8 +4937,8 @@ dependencies = [
 
 [[package]]
 name = "pumpkin-util"
-version = "0.3.0+26.4.1-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#a202a2e0df96306b2202a0dc90cff6b9b167e1dc"
+version = "0.3.1+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#fd2310565320b5866b8a2ae460fab22054ba38a7"
 dependencies = [
  "bytes",
  "colored",
@@ -4895,8 +4955,8 @@ dependencies = [
 
 [[package]]
 name = "pumpkin-wasm-host"
-version = "0.3.0+26.4.1-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#a202a2e0df96306b2202a0dc90cff6b9b167e1dc"
+version = "0.3.1+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#fd2310565320b5866b8a2ae460fab22054ba38a7"
 dependencies = [
  "bytes",
  "crossbeam",
@@ -4904,9 +4964,8 @@ dependencies = [
  "flate2",
  "hex",
  "hyper",
- "postcard",
+ "pumpkin-api-compiler",
  "pumpkin-auth",
- "pumpkin-config",
  "pumpkin-core",
  "pumpkin-data",
  "pumpkin-inventory",
@@ -4915,20 +4974,19 @@ dependencies = [
  "pumpkin-mod-native",
  "pumpkin-native-wit",
  "pumpkin-nbt",
+ "pumpkin-plugin-host",
  "pumpkin-plugin-runtime",
  "pumpkin-protocol",
  "pumpkin-util",
  "pumpkin-world",
  "rand 0.10.5",
+ "ref-cast",
  "rustc-hash",
  "serde",
  "serde_json",
- "sysinfo",
  "thiserror 2.0.21",
- "time",
  "tokio",
  "tracing",
- "tracing-serde-structured",
  "uuid",
  "wasm-encoder 0.264.0",
  "wasmparser 0.264.0",
@@ -4939,8 +4997,8 @@ dependencies = [
 
 [[package]]
 name = "pumpkin-world"
-version = "0.3.0+26.4.1-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#a202a2e0df96306b2202a0dc90cff6b9b167e1dc"
+version = "0.3.1+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#fd2310565320b5866b8a2ae460fab22054ba38a7"
 dependencies = [
  "arc-swap",
  "bitflags 2.13.2",
@@ -5004,7 +5062,7 @@ dependencies = [
  "libc",
  "log",
  "socket2",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -5191,6 +5249,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "ref-cast"
+version = "1.0.27"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7e440fb4e4b4147295338efb76001ab9e4efc0e5839df2c47fc5ac2381d365c3"
+dependencies = [
+ "ref-cast-impl",
+]
+
+[[package]]
+name = "ref-cast-impl"
+version = "1.0.27"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "92ecd8964f8453721699a1ed72037b0db49ce2f5a5138486ee89bed6f67cdf3a"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.12",
+]
+
+[[package]]
 name = "regalloc2"
 version = "0.15.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5342,7 +5420,7 @@ checksum = "1c25ef604ac7dd839d44d64648952ea23c97866f124ff671b0ed2cf3ad9bb06e"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.10",
+ "syn 3.0.12",
 ]
 
 [[package]]
@@ -5705,7 +5783,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -5773,7 +5851,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -5956,7 +6034,7 @@ checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.10",
+ "syn 3.0.12",
 ]
 
 [[package]]
@@ -5982,7 +6060,7 @@ checksum = "8d3b1629de253c70a0508c3899572da79ca359fdab27c7920ff00406df418906"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.10",
+ "syn 3.0.12",
 ]
 
 [[package]]
@@ -6343,9 +6421,9 @@ dependencies = [
 
 [[package]]
 name = "syn"
-version = "3.0.10"
+version = "3.0.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4ae9ccbea3a7b0b09443036490c8f34a8b1b760fd345e5c0dae0aac718faea79"
+checksum = "b72eeaa69e2cd64084ba427a92c2838858189ee7942021345e2e5cedf20f3ae5"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -6380,7 +6458,7 @@ checksum = "901704edd0dfe137f1987838ee4f259e4e063c31371bdb423f7ae38ec6f77f02"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.10",
+ "syn 3.0.12",
 ]
 
 [[package]]
@@ -6408,6 +6486,18 @@ name = "target-lexicon"
 version = "0.13.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8c447be3a2abfa84b2d91680c56600bd6b2873866de27b36ec911be705e291da"
+
+[[package]]
+name = "tempfile"
+version = "3.27.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
+dependencies = [
+ "fastrand",
+ "once_cell",
+ "rustix 1.1.6",
+ "windows-sys 0.59.0",
+]
 
 [[package]]
 name = "termcolor"
@@ -6455,7 +6545,7 @@ checksum = "fe5197923287db20a58125f0bc85c062f7f2c892de97b18c356f9efb14b28524"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.10",
+ "syn 3.0.12",
 ]
 
 [[package]]
@@ -6577,7 +6667,7 @@ checksum = "78773a2a397f451582ce068015985c33193cf6dea8b74d2a639fe457b2f07b0e"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.10",
+ "syn 3.0.12",
 ]
 
 [[package]]
@@ -6749,7 +6839,7 @@ checksum = "a1bf18edb3c3149ac77584ae2b04ad490ff938f9acf35a61296cf105509fef64"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.10",
+ "syn 3.0.12",
 ]
 
 [[package]]
@@ -7060,7 +7150,7 @@ dependencies = [
  "bumpalo",
  "proc-macro2",
  "quote",
- "syn 3.0.10",
+ "syn 3.0.12",
  "wasm-bindgen-shared",
 ]
 
@@ -7256,7 +7346,7 @@ dependencies = [
  "anyhow",
  "proc-macro2",
  "quote",
- "syn 3.0.10",
+ "syn 3.0.12",
  "wasmtime-internal-component-util",
  "wasmtime-internal-wit-bindgen",
  "wit-parser 0.263.0",
@@ -7360,7 +7450,7 @@ checksum = "a55a46c66f6d1f4b5c2374d9ea7aef137b8131ab30b934ec1fd0ce3be67a4abe"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.10",
+ "syn 3.0.12",
 ]
 
 [[package]]
@@ -7633,7 +7723,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -8081,6 +8171,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "wit-encoder"
+version = "0.264.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "816bd22d93435c9d21ea9f174d5b40733f5ab1e59909e0932f946000f8083a3c"
+dependencies = [
+ "id-arena",
+ "semver",
+ "serde",
+ "wit-parser 0.264.0",
+]
+
+[[package]]
 name = "wit-parser"
 version = "0.263.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8297,7 +8399,7 @@ checksum = "ec8ebde2db3681e8c9980cc27822030e68752690ddfa9473e739aeb4dbde6d71"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.10",
+ "syn 3.0.12",
  "synstructure 0.14.0",
 ]
 
@@ -8338,7 +8440,7 @@ checksum = "f75b4683f6c7f45248d4d64056a24298c6281e0993356d7d1b4a1a962ef10d4a"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.10",
+ "syn 3.0.12",
  "synstructure 0.14.0",
 ]
 
@@ -8392,7 +8494,7 @@ checksum = "c3743ddbf47738d929cd1ae2e199d40d0162979dfe31aef8ae646d2bf00bf97a"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.10",
+ "syn 3.0.12",
 ]
 
 [[package]]

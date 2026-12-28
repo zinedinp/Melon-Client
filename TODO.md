@@ -247,11 +247,6 @@ Devices come from `automatix` (sibling repo, SDL3 built in), started in
 
 - **Opus proximity voice chat** (`audio`): each speaker a `Binaural` /
   `Placed` source at their position.
-- **Command blocks: no server completions without a `/`** (found 2026-12-28):
-  the Pumpkin commit in `Cargo.lock` (`a202a2e`) cuts the first character of
-  every request, so the arguments it completes find nothing. The fork's
-  `mod-zip` reads both forms; updating Pumpkin fixes it. What the client
-  completes itself works either way.
 - **No edit screens for the other operator blocks**: structure block, jigsaw,
   test block and test instance block take the click and show nothing.
 - **Chat gaps against vanilla** (found 2026-12-05):

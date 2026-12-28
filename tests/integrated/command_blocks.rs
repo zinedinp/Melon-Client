@@ -138,3 +138,34 @@ fn a_command_minecart_is_edited() {
     session.send_set_command_minecart(id, "say b", true);
     command(session, "say b");
 }
+
+/// The server's completions replace only what they complete: an option inside a
+/// selector's brackets, with or without the command's slash.
+#[test]
+#[ignore = "starts an integrated server"]
+fn completions_start_where_the_server_parsed_to() {
+    let mut w = MenuWorld::open("completions", "Editor");
+    let session = &mut w.world.session;
+    let mut events = Vec::new();
+    for (id, text, start, wanted) in [
+        (1, "/kill @n[ty", 9, "type="),
+        (2, "kill @n[ty", 8, "type="),
+        (3, "kill @n[", 8, "type="),
+        (4, "kill @e[sort=ne", 13, "nearest"),
+        (5, "give Edi", 5, "Editor"),
+    ] {
+        session.send_command_suggestion(id, text);
+        let answer = wait_for(
+            session,
+            &mut events,
+            text,
+            &|event| matches!(event, GameEvent::Chat(ChatEvent::Suggestions(found)) if found.transaction == id),
+        );
+        let GameEvent::Chat(ChatEvent::Suggestions(found)) = answer else {
+            unreachable!("the event waited for");
+        };
+        assert_eq!(found.start, start, "{text:?}: {found:?}");
+        let texts: Vec<&str> = found.matches.iter().map(|(text, _)| &**text).collect();
+        assert!(texts.contains(&wanted), "{text:?}: {texts:?}");
+    }
+}
