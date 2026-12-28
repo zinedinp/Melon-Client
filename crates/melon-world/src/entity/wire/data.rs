@@ -17,6 +17,8 @@ pub enum DataValue {
     Float(f32),
     Bool(bool),
     Item(Box<ItemStack>),
+    /// A command block minecart's command.
+    String(Box<str>),
     /// `VillagerData`: type, profession and level, as registry ids.
     Villager(i32, i32, i32),
     /// An optional text component (`DATA_CUSTOM_NAME`).
@@ -49,6 +51,7 @@ impl std::fmt::Debug for DataValue {
             Self::Float(v) => write!(f, "Float({v})"),
             Self::Bool(b) => write!(f, "Bool({b})"),
             Self::Item(stack) => write!(f, "Item({})", stack.item.registry_key),
+            Self::String(s) => write!(f, "String({s:?})"),
             Self::Villager(kind, job, level) => write!(f, "Villager({kind}, {job}, {level})"),
             Self::Name(name) => write!(f, "Name({name:?})"),
             Self::Particles(list) => write!(f, "Particles({list:?})"),
@@ -72,6 +75,7 @@ impl PartialEq for DataValue {
             (Self::Long(a), Self::Long(b)) => a == b,
             (Self::Float(a), Self::Float(b)) => a == b,
             (Self::Bool(a), Self::Bool(b)) => a == b,
+            (Self::String(a), Self::String(b)) => a == b,
             (Self::Villager(a0, a1, a2), Self::Villager(b0, b1, b2)) => {
                 (a0, a1, a2) == (b0, b1, b2)
             }
@@ -104,6 +108,14 @@ impl DataValue {
     pub fn quat(&self) -> Option<[f32; 4]> {
         match *self {
             Self::Quat(q) => Some(q),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub fn string(&self) -> Option<&str> {
+        match self {
+            Self::String(s) => Some(s),
             _ => None,
         }
     }
@@ -252,10 +264,7 @@ fn read_value(r: &mut Reader<'_>, ty: i32) -> Result<Option<DataValue>> {
         FLOAT => DataValue::Float(r.f32_be()?),
         ITEM => DataValue::Item(Box::new(r.item_stack()?)),
         LONG => DataValue::Long(r.var_long()?),
-        STRING => {
-            r.string()?;
-            return Ok(None);
-        }
+        STRING => DataValue::String(r.string()?.into_boxed_str()),
         COMPONENT => DataValue::Text(Box::new(r.component()?)),
         OPT_COMPONENT => {
             let name = if r.bool()? {

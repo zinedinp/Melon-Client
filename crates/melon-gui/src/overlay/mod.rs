@@ -1,6 +1,8 @@
 //! What opens over a world and keeps it running.
 
 pub mod chat;
+pub mod command_block;
+mod command_line;
 pub mod container;
 pub mod container_input;
 pub mod creative;
@@ -10,6 +12,7 @@ pub mod menu_layout;
 pub mod menus;
 pub mod recipe_book;
 pub mod spectator_menu;
+pub mod widgets;
 
 use pumpkin_data::item_stack::ItemStack;
 
@@ -29,6 +32,7 @@ use melon_net::play::chat::Suggestions;
 use melon_net::play::chat::commands::CommandTree;
 use melon_settings::input::InputBind;
 use melon_settings::options::{ChatSettings, Config};
+use melon_world::command_block::{CommandBlock, Options};
 use melon_world::game_mode::GameMode;
 use melon_world::hotbars::Hotbars;
 use melon_world::inventory::{Inventory, OpenContainer};
@@ -42,6 +46,8 @@ pub enum OverlayKind {
     Switcher,
     /// A server-opened menu (`OPEN_SCREEN`).
     Container,
+    /// A command block's edit screen.
+    CommandBlock,
 }
 
 /// `ChatScreen.ExitReason`.
@@ -122,6 +128,8 @@ pub enum OverlayAction {
         primary: Option<i32>,
         secondary: Option<i32>,
     },
+    /// A command block edit screen's Done.
+    SetCommand(command_block::CommandEdit),
     /// Creative inventory slots the client set (`ServerboundSetCreativeModeSlotPacket`).
     CreativeSlots(Vec<(i16, ItemStack)>),
     /// Send this chat message or `/command`, and close unless the chat stays open.
@@ -207,6 +215,7 @@ pub struct OverlayTextures<'a> {
     pub switcher: &'a SwitcherTextures,
     pub container: &'a ContainerTextures,
     pub chat: &'a chat::sprites::ChatTextures,
+    pub widgets: &'a widgets::WidgetTextures,
 }
 
 /// What an overlay draws with and shows.
@@ -237,6 +246,16 @@ pub struct OverlayDraw<'a> {
 /// A screen over the running world (vanilla's in-game `Screen`s that don't pause it).
 pub trait Overlay {
     fn kind(&self) -> OverlayKind;
+
+    /// What carries the command it edits, for a command block's edit screen.
+    fn command_holder(&self) -> Option<command_block::CommandHolder> {
+        None
+    }
+
+    /// `Screen.isPauseScreen`: a singleplayer world stands still behind it.
+    fn pauses(&self) -> bool {
+        false
+    }
 
     /// It just opened (`Screen.init`).
     fn opened(&mut self, _ctx: &mut OverlayContext) {}
@@ -313,6 +332,9 @@ pub trait Overlay {
     /// Command completions the server sent.
     fn receive_suggestions(&mut self, _suggestions: Suggestions, _lang: &Lang) {}
 
+    /// What the command block it edits holds and how it runs `now`, from the server.
+    fn receive_command_block(&mut self, _block: &CommandBlock, _now: Options, _lang: &Lang) {}
+
     fn draw(&mut self, ui: &mut OverlayDraw);
 
     /// Where to show the player turned toward the mouse, if anywhere.
@@ -337,6 +359,12 @@ pub trait Overlay {
 
     /// A text field of the overlay has the keys.
     fn typing(&self) -> bool {
+        false
+    }
+
+    /// Tab is its own now, for completing a command, and moves no focus (the
+    /// chat keeps all its keys as it is).
+    fn takes_tab(&self) -> bool {
         false
     }
 

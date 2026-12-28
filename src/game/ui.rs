@@ -185,6 +185,7 @@ impl InWorld {
                     switcher: &assets.switcher,
                     container: &assets.container,
                     chat: &assets.chat,
+                    widgets: &assets.widgets,
                 },
                 painter: overlay_painter,
                 inventory: &self.inventory,

@@ -3,6 +3,7 @@
 pub mod bundle;
 pub mod button;
 pub mod checkbox;
+pub(crate) mod cycle;
 pub mod dialog;
 pub mod edit_box;
 pub mod layout;

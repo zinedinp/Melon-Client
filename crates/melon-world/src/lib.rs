@@ -22,6 +22,7 @@ pub mod clock;
 pub mod clouds;
 pub mod color_lerper;
 pub mod colormap;
+pub mod command_block;
 pub mod creative_tabs;
 pub mod culling;
 pub mod data_api;

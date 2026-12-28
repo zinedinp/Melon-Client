@@ -177,7 +177,7 @@ impl InWorld {
                     menu.slots.len(),
                 )
             }
-            OverlayKind::Chat | OverlayKind::Switcher => return None,
+            OverlayKind::Chat | OverlayKind::Switcher | OverlayKind::CommandBlock => return None,
         };
         let effects = (!self.status_effects.is_empty())
             .then(|| effects_right(overlay, ui.size.0))

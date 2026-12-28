@@ -1,51 +1,26 @@
 //! Vanilla `ChatScreen` (T, or / for a command).
 
-use melon_protocol::component::ClickEvent;
+mod draw;
+mod overlay;
+#[cfg(test)]
+mod tests;
 
-use super::abilities::ChatAbilities;
 use crate::hud::item_slot::ItemPainter;
 use crate::overlay::chat::Chat;
+use crate::overlay::command_line::{CommandLine, Completer, Form};
 use crate::overlay::{OverlayAction, OverlayContext};
 use crate::screen::{CursorKind, TextEvent};
 use crate::text::font::Font;
 use crate::text::{self, Hover, StyledText, TextStyle, colors};
-use crate::widgets::text_input::{Edit, TextInput};
+use crate::widgets::text_input::Edit;
 use melon_assets::i18n::Lang;
 use melon_base::gfx::quad::DrawList;
-use melon_core::math::argb;
-use melon_net::play::chat::Suggestions;
-use melon_net::play::chat::command_suggestions::{self, Known, SELECTOR_LEVEL, Source};
-use melon_net::play::chat::commands::{CommandTree, ParseError, SpanKind};
-use melon_settings::options::{ChatSettings, ChatVisibility};
+use melon_protocol::component::ClickEvent;
+use melon_settings::options::{ChatSettings, ChatToggle};
+use miraculix::cast::Cast;
 
 /// `ChatScreen.input.setMaxLength(256)`.
-const MAX_LENGTH: usize = 256;
-/// `CommandSuggestions`' `lineCount`.
-const SUGGESTION_LINES: usize = 10;
-/// `EditBox.DEFAULT_TEXT_COLOR`.
-const TEXT_COLOR: [f32; 3] = [224.0 / 255.0; 3];
-const SUGGESTION_COLOR: [f32; 3] = [170.0 / 255.0; 3];
-const SUGGESTION_SELECTED: [f32; 3] = [1.0, 1.0, 0.0];
-/// `CommandSuggestions.ARGUMENT_STYLES`, one argument after the other.
-const ARGUMENT_COLORS: [[f32; 3]; 5] = [
-    colors::AQUA,
-    colors::YELLOW,
-    colors::GREEN,
-    colors::LIGHT_PURPLE,
-    colors::GOLD,
-];
-/// `CommandSuggestions.USAGE_OFFSET_FROM_BOTTOM`.
-const USAGE_OFFSET: f32 = 27.0;
-
-mod draw;
-mod overlay;
-mod suggest;
-#[cfg(test)]
-mod tests;
-
-use melon_settings::options::ChatToggle;
-use miraculix::cast::Cast;
-use suggest::{Completer, Pending, SuggestionList};
+pub(crate) const MAX_LENGTH: usize = 256;
 
 /// Which of vanilla's screens it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,39 +31,14 @@ enum Place {
     Bed,
 }
 
-/// What sending the input does.
-#[derive(Clone, Copy, Default)]
-struct Typed {
-    /// `currentParseIsCommand`.
-    command: bool,
-    /// `currentParseIsMessage`: it sends a chat message, a command's argument too.
-    message: bool,
-}
-
 pub struct ChatInput {
-    input: TextInput,
+    line: CommandLine,
     history_pos: usize,
     history_buffer: String,
     /// Restored from a draft: grey and italic until edited.
     is_draft: bool,
-    suggestions: Option<SuggestionList>,
-    /// The tree's completions while the server's are asked for.
-    pending: Option<Pending>,
-    transaction: i32,
-    /// Whether the server's answer may open the list (`allowSuggestions`).
-    allow_suggestions: bool,
-    mouse: (f32, f32),
     /// The left button went down on the input line and is still held.
     selecting: bool,
-    /// `formatChat`.
-    colors: Option<(String, Vec<[f32; 3]>)>,
-    /// `commandUsage`.
-    usage: Vec<StyledText>,
-    /// The character the usage lines start over; at the screen's edge without one.
-    usage_start: Option<usize>,
-    /// `setRestrictions`.
-    abilities: ChatAbilities,
-    typed: Typed,
     cursor: CursorKind,
     place: Place,
 }
@@ -97,24 +47,12 @@ impl ChatInput {
     /// `ChatScreen(initial, isDraft)`.
     #[must_use]
     pub fn new(initial: &str, is_draft: bool, history_len: usize) -> Self {
-        let mut input = TextInput::new(MAX_LENGTH);
-        input.set_value(initial);
         Self {
-            input,
+            line: CommandLine::new(Form::Chat, initial),
             history_pos: history_len,
             history_buffer: String::new(),
             is_draft,
-            suggestions: None,
-            pending: None,
-            transaction: 0,
-            allow_suggestions: false,
-            mouse: (0.0, 0.0),
             selecting: false,
-            colors: None,
-            usage: Vec::new(),
-            usage_start: None,
-            abilities: ChatAbilities::new(ChatVisibility::Full, false),
-            typed: Typed::default(),
             cursor: CursorKind::Default,
             place: Place::World,
         }
@@ -130,15 +68,15 @@ impl ChatInput {
     }
 
     pub fn value(&self) -> String {
-        self.input.value()
+        self.line.value()
     }
 
     fn set_value(&mut self, value: &str) {
-        self.input.set_value(value);
+        self.line.input.set_value(value);
     }
 
     fn on_mouse_move(&mut self, x: f32, y: f32) {
-        self.mouse = (x, y);
+        self.line.mouse = (x, y);
     }
 
     /// A key or typed text.
@@ -149,33 +87,16 @@ impl ChatInput {
         settings: &ChatSettings,
         completer: &Completer,
     ) -> OverlayAction {
-        // `SuggestionsList.keyPressed`.
-        if let Some(list) = &mut self.suggestions {
-            match event {
-                TextEvent::Up | TextEvent::Down => {
-                    list.cycled = false;
-                    self.cycle(if matches!(event, TextEvent::Up) {
-                        -1
-                    } else {
-                        1
-                    });
-                    return OverlayAction::None;
-                }
-                TextEvent::Tab { shift } => {
-                    if list.cycled {
-                        self.cycle(if *shift { -1 } else { 1 });
-                    }
-                    self.use_suggestion(completer);
-                    return OverlayAction::None;
-                }
-                _ => {}
-            }
+        if self.line.list_key(event, completer) {
+            // Taking a suggestion (`setValue`) ends a draft, as any edit does.
+            self.is_draft &= !matches!(event, TextEvent::Tab { .. });
+            return OverlayAction::None;
         }
         if self.is_draft && matches!(event, TextEvent::Backspace { .. }) {
             self.set_value("");
             return self.edited(settings, completer);
         }
-        match self.input.handle(event) {
+        match self.line.input.handle(event) {
             Edit::Changed => return self.edited(settings, completer),
             Edit::Moved => return OverlayAction::None,
             Edit::Ignored => {}
@@ -190,15 +111,9 @@ impl ChatInput {
                 chat.scroll_by(-(chat.lines_per_page(true).wrapping_as::<i32>()) + 1);
             }
             // `CommandSuggestions.keyPressed`: Tab opens the list (`showSuggestions`).
-            TextEvent::Tab { .. } => {
-                self.allow_suggestions = true;
-                if self.value().starts_with('/') {
-                    return self.request(settings, true, completer);
-                }
-                self.suggest_names(completer.source.known);
-            }
+            TextEvent::Tab { .. } => return self.line.complete(settings, completer),
             TextEvent::Enter => {
-                if !self.has_allowed_input() {
+                if !self.line.has_allowed_input() {
                     return OverlayAction::None;
                 }
                 let message = normalize(&self.value());
@@ -246,10 +161,7 @@ impl ChatInput {
         let entry = chat.history.get(pos).unwrap_or_default().to_owned();
         self.set_value(&entry);
         let action = self.edited(settings, completer);
-        // `setAllowSuggestions(false)`.
-        self.allow_suggestions = false;
-        self.suggestions = None;
-        self.input.set_suggestion(None);
+        self.line.forbid_suggestions();
         self.history_pos = pos;
         action
     }
@@ -264,14 +176,7 @@ impl ChatInput {
         size: (f32, f32),
     ) {
         let step = lines.clamp(-1.0, 1.0);
-        if self.over_suggestions(font, size)
-            && let Some(list) = &mut self.suggestions
-        {
-            let max = list.matches.len().saturating_sub(SUGGESTION_LINES);
-            let offset = (list.offset.nearest_as::<f32>() - step).saturating_as::<i64>();
-            list.offset = offset
-                .clamp(0, max.wrapping_as::<i64>())
-                .wrapping_as::<usize>();
+        if self.line.scroll_list(step, font, Self::field(size)) {
             return;
         }
         let amount = if shift { step } else { step * 7.0 };
@@ -288,17 +193,14 @@ impl ChatInput {
         settings: &ChatSettings,
         completer: &Completer,
     ) -> OverlayAction {
-        let (mx, my) = self.mouse;
-        // `SuggestionsList.mouseClicked`: the list takes the click even past its entries.
-        if self.over_suggestions(font, size) {
-            if let Some(index) = self.suggestion_at(font, size) {
-                self.select(index);
-                self.use_suggestion(completer);
-            }
+        let (mx, my) = self.line.mouse;
+        let field = Self::field(size);
+        if self.line.click_list(font, field, completer) {
+            self.is_draft = false;
             return OverlayAction::None;
         }
-        if mx >= 4.0 && my >= size.1 - 12.0 && my < size.1 {
-            self.input.click(mx - Self::text_x(), shift);
+        if field.contains(mx, my) {
+            self.line.input.click(mx - self.line.text_x(field), shift);
             self.selecting = true;
             return OverlayAction::None;
         }
@@ -353,13 +255,19 @@ impl ChatInput {
         OverlayAction::None
     }
 
+    /// `ChatScreen.onEdited`.
+    fn edited(&mut self, settings: &ChatSettings, completer: &Completer) -> OverlayAction {
+        self.is_draft = false;
+        self.line.edited(settings, completer)
+    }
+
     fn insert(
         &mut self,
         text: &str,
         settings: &ChatSettings,
         completer: &Completer,
     ) -> OverlayAction {
-        self.input.insert(text);
+        self.line.input.insert(text);
         self.edited(settings, completer)
     }
 

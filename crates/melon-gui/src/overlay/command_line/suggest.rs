@@ -1,33 +1,32 @@
 //! `CommandSuggestions`.
 
 use super::{
-    ARGUMENT_COLORS, ChatInput, ChatSettings, CommandTree, Known, Lang, OverlayAction,
-    OverlayContext, ParseError, SELECTOR_LEVEL, SUGGESTION_LINES, Source, SpanKind, StyledText,
-    Suggestions, TextStyle, colors, command_suggestions,
+    ARGUMENT_COLORS, Cast, ChatSettings, CommandLine, CommandTree, Known, Lang, OverlayAction,
+    OverlayContext, ParseError, SELECTOR_LEVEL, Source, SpanKind, StyledText, Suggestions,
+    TextStyle, colors, command_suggestions,
 };
 use melon_settings::options::ChatToggle;
-use miraculix::cast::Cast;
 
 /// One completion and its tooltip.
 type Match = (String, Option<StyledText>);
 
 /// What completing a command draws on.
-pub(super) struct Completer<'a> {
-    pub(super) tree: &'a CommandTree,
-    pub(super) source: Source<'a>,
-    pub(super) lang: &'a Lang,
+pub(crate) struct Completer<'a> {
+    pub(crate) tree: &'a CommandTree,
+    pub(crate) source: Source<'a>,
+    pub(crate) lang: &'a Lang,
 }
 
 impl<'a> Completer<'a> {
     /// What the world knows for completing, with the chat's custom words.
-    pub(super) fn known(ctx: &OverlayContext) -> Known {
+    pub(crate) fn known(ctx: &OverlayContext) -> Known {
         let mut known = (ctx.known)();
         known.custom = ctx.chat.custom_completions().cloned().collect();
         known
     }
 
     /// Copies the shared parts out of `ctx`, leaving it free to change.
-    pub(super) fn new(ctx: &OverlayContext<'a>, known: &'a Known) -> Self {
+    pub(crate) fn new(ctx: &OverlayContext<'a>, known: &'a Known) -> Self {
         Self {
             tree: ctx.commands,
             source: Source {
@@ -40,7 +39,7 @@ impl<'a> Completer<'a> {
     }
 }
 
-/// The completion list above the input (`CommandSuggestions.SuggestionsList`).
+/// The completion list beside the line (`CommandSuggestions.SuggestionsList`).
 pub(super) struct SuggestionList {
     /// The input as it was when the list came, which each pick rewrites.
     pub(super) original: String,
@@ -149,10 +148,10 @@ fn last_word_index(text: &str) -> usize {
         .map_or(0, |(i, c)| i + c.len_utf8())
 }
 
-impl ChatInput {
+impl CommandLine {
     /// `updateCommandInfo` without the completions and the usage that waits for them;
     /// with `keep` (`keepSuggestions`, while a suggestion is applied) the list stays.
-    pub(super) fn update_command_info(&mut self, completer: &Completer, keep: bool) {
+    pub(crate) fn update_command_info(&mut self, completer: &Completer, keep: bool) {
         if !keep {
             self.input.set_suggestion(None);
             self.suggestions = None;
@@ -160,7 +159,7 @@ impl ChatInput {
         self.usage.clear();
         self.usage_start = None;
         let value = self.value();
-        let Some(command) = value.strip_prefix('/') else {
+        let Some(start) = self.form.command_start(&value) else {
             self.colors = None;
             // A blank line forgets a command, but not a message.
             self.typed.message &= !self.typed.command;
@@ -176,12 +175,13 @@ impl ChatInput {
             }
             return;
         };
+        let command = &value[start..];
         let tree = completer.tree;
         self.typed.command = true;
         // `hasMessageArguments`.
         self.typed.message = !tree.signable_arguments(command).is_empty();
         let parse = tree.complete(command);
-        let char_at = |byte: usize| value[..=byte].chars().count();
+        let char_at = |byte: usize| value[..start + byte].chars().count();
         let mut colors = vec![colors::GRAY; value.chars().count()];
         let mut next = 0;
         for span in &parse.spans {
@@ -202,7 +202,7 @@ impl ChatInput {
     }
 
     /// `CommandSuggestions.hasAllowedInput`.
-    pub(super) const fn has_allowed_input(&self) -> bool {
+    pub(crate) const fn has_allowed_input(&self) -> bool {
         (!self.typed.message || self.abilities.can_send_messages())
             && (!self.typed.command || self.abilities.can_send_commands())
     }
@@ -213,8 +213,10 @@ impl ChatInput {
     fn usage_lines(&self, completer: &Completer, nothing_to_suggest: bool) -> Vec<StyledText> {
         let (tree, lang) = (completer.tree, completer.lang);
         let (value, before) = (self.value(), self.input.before_cursor());
-        let (Some(command), Some(before)) = (value.strip_prefix('/'), before.strip_prefix('/'))
-        else {
+        let Some(start) = self.form.command_start(&value) else {
+            return Vec::new();
+        };
+        let (Some(command), Some(before)) = (value.get(start..), before.get(start..)) else {
             return Vec::new();
         };
         let parse = tree.complete(command);
@@ -225,7 +227,7 @@ impl ChatInput {
             // `getExceptionMessage`: without a context, only the message.
             error.cursor.map_or_else(
                 || StyledText::plain(&message),
-                |cursor| parse_error(lang, &value, &message, 1 + cursor),
+                |cursor| parse_error(lang, &value, &message, start + cursor),
             )
         };
         let mut lines: Vec<StyledText> = if at_end && nothing_to_suggest {
@@ -253,7 +255,7 @@ impl ChatInput {
                     } else {
                         "command.unknown.argument"
                     };
-                    parse_error(lang, &value, lang.get(key), 1 + unread)
+                    parse_error(lang, &value, lang.get(key), start + unread)
                 });
             }
         }
@@ -266,13 +268,12 @@ impl ChatInput {
         lines
     }
 
-    /// `ChatScreen.onEdited`: completions are asked for again.
-    pub(super) fn edited(
+    /// `onEdited`: completions are asked for again.
+    pub(crate) fn edited(
         &mut self,
         settings: &ChatSettings,
         completer: &Completer,
     ) -> OverlayAction {
-        self.is_draft = false;
         self.allow_suggestions = true;
         self.update_command_info(completer, false);
         self.request(settings, false, completer)
@@ -290,13 +291,17 @@ impl ChatInput {
         self.transaction += 1;
         self.pending = None;
         let text = self.input.before_cursor();
-        // A cursor before the `/` asks for nothing, as vanilla's `cursor >= 1` check.
-        if !text.starts_with('/') {
+        // A cursor before the `/` asks for nothing, as vanilla's `parseStart` check.
+        let Some((command_start, command)) = self
+            .form
+            .command_start(&self.value())
+            .and_then(|start| Some((start, text.get(start..)?)))
+        else {
             return OverlayAction::None;
-        }
+        };
         let show = settings.toggles.on(ChatToggle::AutoSuggestions) || forced;
-        let completion = completer.tree.complete(&text[1..]);
-        let word_start = 1 + completion.start;
+        let completion = completer.tree.complete(command);
+        let word_start = command_start + completion.start;
         let word = &text[word_start..];
         let start = text[..word_start].chars().count();
         self.usage_start = Some(start);
@@ -351,7 +356,7 @@ impl ChatInput {
 
     /// The usage of a command just opened with. The server isn't asked yet: what it
     /// completes counts as completable.
-    pub(super) fn open_usage(&mut self, settings: &ChatSettings, completer: &Completer) {
+    pub(crate) fn open_usage(&mut self, settings: &ChatSettings, completer: &Completer) {
         self.request(settings, false, completer);
         if let Some(pending) = self.pending.take() {
             self.usage = pending.into_usage(false);
@@ -359,7 +364,7 @@ impl ChatInput {
     }
 
     /// `ClientboundCommandSuggestionsPacket` for the latest request.
-    pub(super) fn receive_suggestions(&mut self, suggestions: Suggestions, lang: &Lang) {
+    pub(crate) fn receive_suggestions(&mut self, suggestions: Suggestions, lang: &Lang) {
         if suggestions.transaction != self.transaction {
             return;
         }
@@ -469,7 +474,6 @@ impl ChatInput {
         self.input.set_value(&applied);
         self.input.set_cursor(cursor);
         // `setValue` → `onEdited` under `keepSuggestions`.
-        self.is_draft = false;
         self.allow_suggestions = true;
         self.update_command_info(completer, true);
         if let Some(list) = &mut self.suggestions {
@@ -481,6 +485,7 @@ impl ChatInput {
 
     /// `SuggestionsList.cycle`.
     pub(super) fn cycle(&mut self, step: isize) {
+        let lines = self.form.lines();
         let Some(list) = &self.suggestions else {
             return;
         };
@@ -488,17 +493,17 @@ impl ChatInput {
         let index = (list.selected.wrapping_as::<isize>() + step).rem_euclid(count);
         self.select(index.wrapping_as::<usize>());
         if let Some(list) = &mut self.suggestions {
-            let max_offset = list.matches.len().saturating_sub(SUGGESTION_LINES);
+            let max_offset = list.matches.len().saturating_sub(lines);
             if list.selected < list.offset {
                 list.offset = list.selected.min(max_offset);
-            } else if list.selected >= list.offset + SUGGESTION_LINES {
-                list.offset = (list.selected + 1 - SUGGESTION_LINES).min(max_offset);
+            } else if list.selected >= list.offset + lines {
+                list.offset = (list.selected + 1 - lines).min(max_offset);
             }
         }
     }
 
     /// Escape: closes the completion list first. `true` when it did.
-    pub(super) fn close_suggestions(&mut self) -> bool {
+    pub(crate) fn close_suggestions(&mut self) -> bool {
         self.input.set_suggestion(None);
         self.suggestions.take().is_some()
     }

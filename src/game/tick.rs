@@ -93,12 +93,18 @@ impl InWorld {
         ticks.min(10)
     }
 
-    /// `Minecraft.tick` while paused: the open screen and the chat only.
-    fn tick_paused(&mut self, ui: &controls::WorldContext) {
+    /// `Screen.tick` of what is open over the world, and the modules' panels.
+    fn tick_overlay(&mut self, ui: &controls::WorldContext) {
+        self.tick_command_screen(ui);
         self.tick_mods(ui);
         if let Some(actions) = self.with_overlay(ui, |overlay, ctx| overlay.tick(ctx)) {
             self.apply_overlay_actions(actions, ui);
         }
+    }
+
+    /// `Minecraft.tick` while paused: the open screen and the chat only.
+    fn tick_paused(&mut self, ui: &controls::WorldContext) {
+        self.tick_overlay(ui);
         self.interaction.miss_time = super::interaction::SCREEN_MISS_TIME;
         self.chat.tick(ui.font, true);
     }
@@ -237,10 +243,7 @@ impl InWorld {
         // `MultiPlayerGameMode.tick`.
         self.ensure_has_sent_carried_item();
         self.apply_pending_container_overlay(ui);
-        self.tick_mods(ui);
-        if let Some(actions) = self.with_overlay(ui, |overlay, ctx| overlay.tick(ctx)) {
-            self.apply_overlay_actions(actions, ui);
-        }
+        self.tick_overlay(ui);
         self.nav_follow(ui);
         self.tick_keybinds(interact, ui);
         // `level.tickEntities` after the keys: an attack's slowdown or an
@@ -336,6 +339,7 @@ impl InWorld {
         if interact && self.overlay.is_none() {
             // `Minecraft.tick`: the keys first, then the rest of the miss.
             self.handle_keybinds(ui);
+            self.open_clicked_command(ui);
             if self.interaction.miss_time > 0 {
                 self.interaction.miss_time -= 1;
             }

@@ -9,6 +9,9 @@ use melon_world::entity::appearance::AppearanceFlag;
 use melon_world::game_mode::GameMode;
 use miraculix::cast::Cast;
 
+#[path = "integrated/command_blocks.rs"]
+mod command_blocks;
+
 /// A fresh world, its server, and a session joined to it. Dropping it
 struct TestWorld {
     session: Session,

@@ -44,6 +44,10 @@ melon_core::bits! {
         Container,
         /// An `Interaction`'s `DATA_RESPONSE_ID`.
         Response,
+        /// A minecart with a command block.
+        Commands,
+        /// The clicking player may edit command blocks (`canUseGameMasterBlocks`).
+        GameMaster,
     }
 }
 
@@ -82,6 +86,14 @@ pub fn predict(target: Target, held: &ItemStack, sneaking: bool) -> EntityUse {
             EntityUse::Swing
         } else {
             EntityUse::Quiet
+        };
+    }
+    // `MinecartCommandBlock.interact` replaces all of `Entity.interact`.
+    if target.flags.on(TargetFlag::Commands) {
+        return if target.flags.on(TargetFlag::GameMaster) {
+            EntityUse::Swing
+        } else {
+            EntityUse::Pass
         };
     }
     let result = interact(target, held, sneaking);
@@ -429,6 +441,22 @@ mod tests {
             click(EntityKind::LeashKnot, &any, &Item::STICK),
             EntityUse::Swing
         );
+    }
+
+    #[test]
+    fn only_a_game_master_opens_a_command_minecart_even_sneaking() {
+        let cart = Appearance::default();
+        let with = |flags: &[TargetFlag]| Target {
+            flags: Bits::of(flags),
+            ..target(EntityKind::Minecart, &cart)
+        };
+        let hand = ItemStack::EMPTY;
+        let commands = with(&[TargetFlag::Commands]);
+        assert_eq!(predict(commands, hand, false), EntityUse::Pass);
+        let allowed = with(&[TargetFlag::Commands, TargetFlag::GameMaster]);
+        assert_eq!(predict(allowed, hand, true), EntityUse::Swing);
+        let plain = with(&[TargetFlag::GameMaster]);
+        assert_eq!(predict(plain, hand, false), EntityUse::Quiet);
     }
 
     #[test]

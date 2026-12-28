@@ -3,6 +3,7 @@
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::{Block, BlockStateId};
 
+use super::command_blocks::Clicked;
 use super::{InWorld, sounds};
 use crate::game::controls::WorldContext;
 use crate::game::keys::KeyFlag;
@@ -632,6 +633,7 @@ impl InWorld {
                 Holder::Other
             })
         });
+        let commands = entity.command_block.is_some();
         let target = entity_interact::Target {
             kind: entity.kind,
             appearance: &entity.appearance,
@@ -647,7 +649,9 @@ impl InWorld {
                 .with(
                     TargetFlag::Response,
                     entity.interaction.is_some_and(|b| b.response),
-                ),
+                )
+                .with(TargetFlag::Commands, commands)
+                .with(TargetFlag::GameMaster, self.may_edit_commands()),
             leashed_to,
         };
         let sneaking = self.keys.flags.on(KeyFlag::Sneak);
@@ -659,7 +663,11 @@ impl InWorld {
         {
             return EntityUse::Pass;
         }
-        entity_interact::predict(target, self.hand_stack(hand), sneaking)
+        let used = entity_interact::predict(target, self.hand_stack(hand), sneaking);
+        if commands && used == EntityUse::Swing {
+            self.menus.clicked_command = Some(Clicked::Minecart(hit.id));
+        }
+        used
     }
 
     /// `MultiPlayerGameMode.performUseItemOn`: the block's steps (see
@@ -690,6 +698,7 @@ impl InWorld {
         {
             if without_item {
                 self.predict_block_use(hit.pos);
+                self.click_command_block(hit.pos);
             }
             return UseOutcome::Done { swing, used: false };
         }
@@ -725,6 +734,12 @@ impl InWorld {
         }
     }
 
+    /// `Player.canUseGameMasterBlocks`.
+    fn may_edit_commands(&self) -> bool {
+        self.game_mode.current == GameMode::Creative
+            && self.permission_level >= super::GAMEMASTER_LEVEL
+    }
+
     /// What the player may do, as the blocks it clicks ask.
     fn clicker(&self) -> use_on::Player {
         let mode = self.game_mode.current;
@@ -737,10 +752,7 @@ impl InWorld {
                 use_on::Ability::CanEat,
                 self.status.food < 20 || mode.has_infinite_materials() || mode.is_spectator(),
             )
-            .with(
-                use_on::Ability::GameMaster,
-                mode == GameMode::Creative && self.permission_level >= super::GAMEMASTER_LEVEL,
-            )
+            .with(use_on::Ability::GameMaster, self.may_edit_commands())
             .with(use_on::Ability::FallFlying, self.player.gliding())
     }
 

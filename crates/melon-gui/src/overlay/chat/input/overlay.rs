@@ -21,7 +21,8 @@ impl Overlay for ChatInput {
         self.on_mouse_move(x, y);
         self.selecting &= dragging;
         if self.selecting {
-            self.input.drag(x - Self::text_x());
+            let text_x = self.line.text_x(Self::field(ctx.size));
+            self.line.input.drag(x - text_x);
         }
         self.cursor = self.cursor_at(ctx);
     }
@@ -44,7 +45,9 @@ impl Overlay for ChatInput {
         if !pressed || button != MouseButtonKind::Left {
             return OverlayAction::None;
         }
-        if self.over_leave_bed(ctx.size) && !self.over_suggestions(ctx.font, ctx.size) {
+        if self.over_leave_bed(ctx.size)
+            && !self.line.over_suggestions(ctx.font, Self::field(ctx.size))
+        {
             return OverlayAction::LeaveBed.with_sound(CLICK);
         }
         let known = Completer::known(ctx);
@@ -68,11 +71,11 @@ impl Overlay for ChatInput {
     fn opened(&mut self, ctx: &mut OverlayContext) {
         let abilities = ChatAbilities::current(ctx.chat_settings.visibility);
         ctx.chat.set_prompt(abilities.prompt(), ctx.font, ctx.lang);
-        self.abilities = abilities;
+        self.line.abilities = abilities;
         let known = Completer::known(ctx);
         let completer = Completer::new(ctx, &known);
-        self.update_command_info(&completer, false);
-        self.open_usage(ctx.chat_settings, &completer);
+        self.line.update_command_info(&completer, false);
+        self.line.open_usage(ctx.chat_settings, &completer);
     }
 
     fn key(
@@ -98,7 +101,7 @@ impl Overlay for ChatInput {
     }
 
     fn escape(&mut self) -> OverlayAction {
-        if self.close_suggestions() {
+        if self.line.close_suggestions() {
             return OverlayAction::None;
         }
         match self.place {
@@ -133,13 +136,13 @@ impl Overlay for ChatInput {
     }
 
     fn receive_suggestions(&mut self, suggestions: Suggestions, lang: &Lang) {
-        ChatInput::receive_suggestions(self, suggestions, lang);
+        self.line.receive_suggestions(suggestions, lang);
     }
 
     fn draw(&mut self, ui: &mut OverlayDraw) {
         self.draw_screen(
             ui.draw_list,
-            (ui.painter, ui.textures.chat),
+            (ui.painter, ui.textures),
             ui.chat,
             ui.chat_settings,
             ui.lang,

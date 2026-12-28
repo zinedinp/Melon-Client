@@ -179,14 +179,16 @@ impl InWorld {
     }
 
     /// `ClientPacketListener.handleBlockEntityData`: a head's profile, a
-    /// sign's text, a vault's shared data, a spawner's mob.
-    fn on_block_entity_data(&mut self, event: GameEvent) {
+    /// sign's text, a vault's shared data, a spawner's mob, a command block's
+    /// command.
+    fn on_block_entity_data(&mut self, event: GameEvent, lang: &Lang) {
         let GameEvent::BlockEntityData {
             pos,
             head,
             sign,
             vault,
             spawner,
+            command_block,
         } = event
         else {
             return;
@@ -198,6 +200,9 @@ impl InWorld {
         }
         if let Some(tag) = spawner {
             self.level.set_spawner(pos, &tag);
+        }
+        if let Some(tag) = command_block {
+            self.receive_command_block(pos, &tag, lang);
         }
     }
 
@@ -253,7 +258,7 @@ impl InWorld {
                 }
             }
             GameEvent::BlockChangedAck(sequence) => self.end_predictions_up_to(sequence),
-            event @ GameEvent::BlockEntityData { .. } => self.on_block_entity_data(event),
+            event @ GameEvent::BlockEntityData { .. } => self.on_block_entity_data(event, lang),
             GameEvent::OpenSignEditor { pos, side } => self.open_sign_editor(pos, side, lang),
             GameEvent::BlockEvent { pos, action, param } => {
                 self.block_entities.event(&self.level, pos, action, param);

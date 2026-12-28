@@ -9,6 +9,7 @@ use crate::screens::packs::PackSelectionScreen;
 use crate::text::font::LINE_HEIGHT;
 use crate::widgets::Ui;
 use crate::widgets::button::Button;
+use crate::widgets::cycle::step;
 use crate::widgets::edit_box::EditBox;
 use crate::widgets::layout::{BUTTON_H, BUTTON_W, HeaderFooter, SPACING};
 use crate::widgets::set::{KeyResult, WidgetSet};
@@ -20,7 +21,6 @@ use melon_net::singleplayer::rules::{self, Changes};
 use melon_net::singleplayer::{
     self, Difficulty, WorldCreationMode, WorldEntry, WorldSettings, WorldType, data_packs,
 };
-use miraculix::cast::Cast;
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -74,16 +74,6 @@ fn align_in(pos: f32, length: f32, widget: f32, align: f32) -> f32 {
 /// `CycleButton.onOffBuilder` without its caption: just "ON"/"OFF".
 fn on_off_value(lang: &Lang, value: bool) -> &str {
     lang.get(if value { "options.on" } else { "options.off" })
-}
-
-/// `CycleButton.cycleValue`: the value `delta` places on in `list`, wrapping.
-fn step<T: Copy + PartialEq>(list: &[T], current: T, delta: isize) -> T {
-    let at = list
-        .iter()
-        .position(|&v| v == current)
-        .unwrap_or(0)
-        .wrapping_as::<isize>();
-    list[(at + delta).rem_euclid(list.len().wrapping_as::<isize>()) as usize]
 }
 
 /// `GridLayoutTab.doLayout`.

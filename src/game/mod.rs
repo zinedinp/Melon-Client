@@ -11,6 +11,7 @@ mod block_entity_sounds;
 mod block_meshes;
 mod border_mesh;
 pub mod camera;
+mod command_blocks;
 pub mod controls;
 mod debug;
 mod effects;

@@ -1,6 +1,7 @@
 //! The session once in the world.
 
 pub mod chat;
+mod command_blocks;
 pub mod debug;
 pub mod game;
 pub mod level;

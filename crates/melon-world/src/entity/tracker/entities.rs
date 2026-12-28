@@ -825,6 +825,22 @@ impl Entities {
         self.by_id.get(&id)
     }
 
+    /// `BaseCommandBlock.setTrackOutput` of the command minecart `id`: no packet
+    /// says it, so the client keeps what was set here. The output no longer
+    /// tracked is gone.
+    pub fn set_track_output(&mut self, id: i32, track: bool) {
+        if let Some(block) = self
+            .by_id
+            .get_mut(&id)
+            .and_then(|entity| entity.command_block.as_deref_mut())
+        {
+            block.track_output = track;
+            if !track {
+                block.last_output = None;
+            }
+        }
+    }
+
     /// `Entity.random` of entity `id`, for what it rolls on the client.
     pub fn random_of(&mut self, id: i32) -> Option<&mut JavaRandom> {
         self.by_id.get_mut(&id).map(|entity| &mut entity.random)

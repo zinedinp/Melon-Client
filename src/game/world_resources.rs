@@ -52,6 +52,7 @@ pub struct WorldResources {
     pub creative: CreativeTextures,
     pub switcher: SwitcherTextures,
     pub chat: melon_gui::overlay::chat::sprites::ChatTextures,
+    pub widgets: melon_gui::overlay::widgets::WidgetTextures,
     pub container: ContainerTextures,
     /// What the recipe categories draw.
     /// The sprites and textures client mods' panels name, loaded on first use.
@@ -410,6 +411,7 @@ impl WorldResources {
             creative: CreativeTextures::load(renderer, assets)?,
             switcher: SwitcherTextures::load(renderer, assets)?,
             chat: melon_gui::overlay::chat::sprites::ChatTextures::load(renderer, assets)?,
+            widgets: melon_gui::overlay::widgets::WidgetTextures::load(renderer, assets)?,
             container: ContainerTextures::load(renderer, assets)?,
             #[cfg(feature = "mods")]
             mod_textures: melon_mods::PanelTextures::default(),

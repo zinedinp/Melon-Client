@@ -28,6 +28,7 @@ use super::movement::{camel as camel_ride, nautilus as nautilus_ride};
 use super::ride;
 use super::walk::WalkAnimation;
 use crate::block_placement::Dir;
+use crate::command_block::CommandBlock;
 use crate::entity::appearance::ThingFlag;
 use crate::entity::wire::{
     AddEntity, EVENT_DEATH, EntityPacket, EquipmentSlot, MoveEntity, PositionPath, SetPosition,
@@ -317,6 +318,8 @@ pub struct ClientEntity {
     pub fuse_ticks: i32,
     /// A mannequin's profile and description; `None` for anything else.
     pub mannequin: Option<Box<Mannequin>>,
+    /// `MinecartCommandBlock.getCommandBlock`; `None` for anything else.
+    pub command_block: Option<Box<CommandBlock>>,
     /// `EnderDragon.nearestCrystal`: the end crystal healing it, by id.
     pub nearest_crystal: Option<i32>,
     /// What vanilla keeps on a rideable entity between rides; made when
@@ -465,6 +468,7 @@ impl ClientEntity {
             fangs_life: None,
             arrow_shake: 0,
             fuse_ticks: -1,
+            command_block: (ty.id == EntityType::COMMAND_BLOCK_MINECART.id).then(Box::default),
             mannequin: (kind == EntityKind::Mannequin).then(Default::default),
             nearest_crystal: None,
             mount: None,
@@ -531,6 +535,19 @@ impl ClientEntity {
         };
         if holds_item && let crate::entity::wire::DataValue::Item(stack) = value {
             self.item.set((**stack).clone());
+        }
+        if let Some(block) = &mut self.command_block {
+            use crate::entity::wire::DataValue;
+            use pumpkin_data::tracked_data::command_block_minecart as m;
+            match value {
+                DataValue::String(command) if index == m::DATA_ID_COMMAND_NAME.id.0 => {
+                    command.as_ref().clone_into(&mut block.command);
+                }
+                DataValue::Text(output) if index == m::DATA_ID_LAST_OUTPUT.id.0 => {
+                    block.last_output = Some((**output).clone());
+                }
+                _ => {}
+            }
         }
         if let Some(mannequin) = &mut self.mannequin {
             use pumpkin_data::tracked_data::mannequin as m;

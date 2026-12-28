@@ -1,6 +1,7 @@
 //! The player-state packets the server sends, decoded into [`GameEvent`]s.
 
 use anyhow::Result;
+use pumpkin_data::Block;
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
 
@@ -194,6 +195,8 @@ pub enum GameEvent {
         vault: Option<melon_world::ticker::VaultShared>,
         /// The tag read as a spawner's or trial spawner's.
         spawner: Option<melon_world::spawner::SpawnerTag>,
+        /// The tag of a command block, which only comes for its edit screen.
+        command_block: Option<Box<melon_world::command_block::CommandBlockTag>>,
     },
     /// `ClientboundOpenSignEditorPacket`.
     OpenSignEditor {
@@ -761,7 +764,7 @@ fn section_blocks(r: &mut Reader<'_>) -> Result<GameEvent> {
 fn block_entity_data(r: &mut Reader<'_>) -> Result<GameEvent> {
     use pumpkin_protocol::ser::NetworkReadSliceExt;
     let pos = r.block_pos()?;
-    r.var_int()?;
+    let kind = r.var_int()?;
     let tag = r
         .remaining()
         .get_nbt(&pumpkin_data::packet::CURRENT_MC_VERSION)
@@ -776,6 +779,11 @@ fn block_entity_data(r: &mut Reader<'_>) -> Result<GameEvent> {
         spawner: tag
             .as_ref()
             .and_then(melon_world::spawner::SpawnerTag::from_nbt),
+        command_block: tag
+            .as_ref()
+            .filter(|_| kind == i32::from(Block::COMMAND_BLOCK.block_entity_type))
+            .and_then(melon_world::command_block::CommandBlockTag::from_nbt)
+            .map(Box::new),
     })
 }
 

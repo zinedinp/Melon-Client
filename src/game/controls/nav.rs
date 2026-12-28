@@ -62,14 +62,20 @@ impl InWorld {
         if overlay.kind() == OverlayKind::Chat && !self.mods_modal() {
             return None;
         }
+        // So does a line while it lists completions.
+        let tab = bind.name() == "key.keyboard.tab";
+        if tab && !pad && overlay.takes_tab() && !self.mods_modal() {
+            return None;
+        }
         let typing = overlay.typing() || self.mods_typing();
         // A text field keeps its arrows, Space and Enter; Tab leaves it, and Enter
         // clicks once the keys have moved off it.
-        if typing
-            && !pad
-            && bind.name() != "key.keyboard.tab"
-            && !(self.nav.leads() && nav::is_press(bind))
-        {
+        let (x, y) = self.keys.mouse;
+        let on_field = overlay
+            .text_field()
+            .is_some_and(|field| field.contains(x, y));
+        let clicks = self.nav.leads() && nav::is_press(bind) && !on_field;
+        if typing && !pad && !tab && !clicks {
             return None;
         }
         self.nav.rebuild(self.nav_nodes());

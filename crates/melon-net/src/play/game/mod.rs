@@ -62,6 +62,8 @@ pub mod id {
     pub(crate) const SB_RECIPE_BOOK_SEEN_RECIPE: i32 = sb::RECIPE_BOOK_SEEN_RECIPE.0;
     pub(crate) const SB_SELECT_TRADE: i32 = sb::SELECT_TRADE.0;
     pub(crate) const SB_SIGN_UPDATE: i32 = sb::SIGN_UPDATE.0;
+    pub(crate) const SB_SET_COMMAND_BLOCK: i32 = sb::SET_COMMAND_BLOCK.0;
+    pub(crate) const SB_SET_COMMAND_MINECART: i32 = sb::SET_COMMAND_MINECART.0;
     pub(crate) const SB_SET_BEACON: i32 = sb::SET_BEACON.0;
     pub(crate) const SB_PLAYER_ACTION: i32 = sb::PLAYER_ACTION.0;
     pub(crate) const SB_PLAYER_COMMAND: i32 = sb::PLAYER_COMMAND.0;

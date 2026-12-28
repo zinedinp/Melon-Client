@@ -47,6 +47,8 @@ pub(super) struct Menus {
     /// Close the container/inventory overlay on the next tick without telling
     /// the server.
     pub(super) pending_container_close: bool,
+    /// The command block just clicked, until its edit screen opens.
+    pub(super) clicked_command: Option<super::command_blocks::Clicked>,
     /// The ghost items of the open menu: a recipe the server asked for, or a client mod's.
     pub(super) ghost_recipe: Option<(i32, melon_gui::overlay::recipe_book::Ghost)>,
     /// The creative inventory's last tab, to reopen on.
@@ -60,6 +62,13 @@ impl InWorld {
         self.overlay.is_some()
     }
 
+    /// Whether the open overlay stops a singleplayer world (`isPauseScreen`).
+    pub fn overlay_pauses(&self) -> bool {
+        self.overlay
+            .as_ref()
+            .is_some_and(|overlay| overlay.pauses())
+    }
+
     /// The OS cursor the open overlay asks for.
     pub fn overlay_cursor(&self) -> Option<melon_gui::screen::CursorKind> {
         self.overlay.as_ref().map(|overlay| overlay.cursor())
@@ -70,7 +79,7 @@ impl InWorld {
     pub fn pad_inventory(&self) -> Option<bool> {
         let slots = match self.overlay_kind()? {
             OverlayKind::Inventory | OverlayKind::Creative | OverlayKind::Container => true,
-            OverlayKind::Chat | OverlayKind::Switcher => false,
+            OverlayKind::Chat | OverlayKind::Switcher | OverlayKind::CommandBlock => false,
         };
         (slots && !self.mods_modal()).then(|| !self.inventory.carried().is_empty())
     }
@@ -255,7 +264,7 @@ impl InWorld {
                     OverlayKind::Container => {
                         self.menus.open_container.as_ref().map(|menu| menu.id)
                     }
-                    OverlayKind::Chat | OverlayKind::Switcher => None,
+                    OverlayKind::Chat | OverlayKind::Switcher | OverlayKind::CommandBlock => None,
                 };
                 if let Some(id) = id {
                     self.joined.session.send_container_close(id);
@@ -374,40 +383,14 @@ impl InWorld {
             OverlayAction::MenuButton { container, button } => {
                 self.joined.session.send_container_button(container, button);
             }
-            OverlayAction::Recipe(action) => match action {
-                RecipeAction::Place {
-                    container,
-                    recipe,
-                    max,
-                } => {
-                    self.menus.ghost_recipe = None;
-                    self.joined
-                        .session
-                        .send_place_recipe(container, recipe, max);
-                }
-                RecipeAction::Settings {
-                    book,
-                    open,
-                    filtering,
-                } => self
-                    .joined
-                    .session
-                    .send_recipe_book_settings(book, open, filtering),
-                RecipeAction::Seen(recipe) => self.joined.session.send_recipe_seen(recipe),
-                RecipeAction::ClearGhost => self.menus.ghost_recipe = None,
-                RecipeAction::ShowGhost { container, display } => {
-                    self.menus.ghost_recipe = Some((
-                        container,
-                        melon_gui::overlay::recipe_book::Ghost::Recipe(display),
-                    ));
-                }
-            },
+            OverlayAction::Recipe(action) => self.apply_recipe_action(action),
             OverlayAction::Sound(event) => self.audio.push(SoundInstance::for_ui(event)),
             OverlayAction::RenameItem(name) => self.joined.session.send_rename_item(&name),
             OverlayAction::SelectTrade(index) => self.joined.session.send_select_trade(index),
             OverlayAction::SetBeacon { primary, secondary } => {
                 self.joined.session.send_set_beacon(primary, secondary);
             }
+            OverlayAction::SetCommand(edit) => self.set_command(&edit),
             OverlayAction::CreativeSlots(sets) => {
                 for (slot, stack) in sets {
                     self.joined.session.send_creative_slot(slot, &stack);
@@ -462,6 +445,38 @@ impl InWorld {
             }
         }
         ScreenAction::None
+    }
+
+    /// What the recipe book asked for.
+    fn apply_recipe_action(&mut self, action: RecipeAction) {
+        match action {
+            RecipeAction::Place {
+                container,
+                recipe,
+                max,
+            } => {
+                self.menus.ghost_recipe = None;
+                self.joined
+                    .session
+                    .send_place_recipe(container, recipe, max);
+            }
+            RecipeAction::Settings {
+                book,
+                open,
+                filtering,
+            } => self
+                .joined
+                .session
+                .send_recipe_book_settings(book, open, filtering),
+            RecipeAction::Seen(recipe) => self.joined.session.send_recipe_seen(recipe),
+            RecipeAction::ClearGhost => self.menus.ghost_recipe = None,
+            RecipeAction::ShowGhost { container, display } => {
+                self.menus.ghost_recipe = Some((
+                    container,
+                    melon_gui::overlay::recipe_book::Ghost::Recipe(display),
+                ));
+            }
+        }
     }
 
     /// Several actions in order; the first one the app has to act on wins.
