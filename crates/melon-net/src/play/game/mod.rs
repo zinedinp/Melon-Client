@@ -2,6 +2,7 @@
 
 pub mod boss;
 mod decode;
+mod merchant;
 pub use melon_world::particle::wire as particle;
 pub mod recipes;
 pub mod scores;

@@ -7,6 +7,7 @@ pub mod loom;
 pub mod merchant;
 mod rules;
 pub mod stonecutting;
+mod trading;
 
 pub use bundle::BundleSound;
 pub use container::{

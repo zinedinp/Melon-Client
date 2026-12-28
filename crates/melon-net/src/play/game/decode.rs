@@ -2,7 +2,6 @@
 
 use anyhow::Result;
 use pumpkin_data::Block;
-use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
 
 use super::id;
@@ -11,7 +10,7 @@ use melon_protocol::reader::initial_capacity;
 use melon_world::border::BorderUpdate;
 use melon_world::clock::ClockUpdate;
 use melon_world::game_mode::GameMode;
-use melon_world::inventory::merchant::{Offer, Offers};
+use melon_world::inventory::merchant::Offers;
 use melon_world::level_settings::{LevelSetting, SpawnPoint};
 use melon_world::operator_block::{Kind, OperatorBlock};
 use melon_world::sign::{Sign, SignSide};
@@ -519,7 +518,7 @@ fn player_state(pid: i32, r: &mut Reader<'_>) -> Result<Option<GameEvent>> {
         },
         id::CB_MERCHANT_OFFERS => GameEvent::MerchantOffers {
             container: r.var_int()?,
-            offers: merchant_offers(r)?,
+            offers: super::merchant::offers(r)?,
         },
         id::CB_SET_CURSOR_ITEM => GameEvent::CursorItem(r.item_stack()?),
         id::CB_SET_PLAYER_INVENTORY => GameEvent::PlayerInventorySlot {
@@ -855,59 +854,6 @@ fn scores_or_chat(pid: i32, body: &[u8]) -> Option<GameEvent> {
             None
         }
     }
-}
-
-/// The offers of `ClientboundMerchantOffersPacket`.
-fn merchant_offers(r: &mut Reader<'_>) -> Result<Offers> {
-    let count = r.list_count()?;
-    let mut offers = Vec::with_capacity(initial_capacity(count));
-    for _ in 0..count {
-        let base_cost_a = item_cost(r)?;
-        let result = r.item_stack()?;
-        let cost_b = if r.bool()? {
-            item_cost(r)?
-        } else {
-            melon_world::inventory::empty()
-        };
-        let out_of_stock = r.bool()?;
-        let uses = r.i32_be()?;
-        let max_uses = r.i32_be()?;
-        let xp = r.i32_be()?;
-        let special_price_diff = r.i32_be()?;
-        let price_multiplier = r.f32_be()?;
-        let demand = r.i32_be()?;
-        offers.push(Offer {
-            base_cost_a,
-            cost_b,
-            result,
-            out_of_stock,
-            uses,
-            max_uses,
-            xp,
-            special_price_diff,
-            price_multiplier,
-            demand,
-        });
-    }
-    Ok(Offers {
-        offers,
-        level: r.var_int()?,
-        xp: r.var_int()?,
-        show_progress: r.bool()?,
-        can_restock: r.bool()?,
-    })
-}
-
-/// `ItemCost.STREAM_CODEC`.
-fn item_cost(r: &mut Reader<'_>) -> Result<ItemStack> {
-    let id = r.var_int()?;
-    let count = r.var_int()?.clamp(1, 99);
-    anyhow::ensure!(r.var_int()? == 0, "item cost with components");
-    let item = u16::try_from(id)
-        .ok()
-        .and_then(Item::from_id)
-        .ok_or_else(|| anyhow::anyhow!("unknown item {id}"))?;
-    Ok(ItemStack::new(count.wrapping_as::<u8>(), item))
 }
 
 #[cfg(test)]

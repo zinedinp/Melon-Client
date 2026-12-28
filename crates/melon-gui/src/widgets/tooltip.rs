@@ -36,6 +36,23 @@ pub(crate) fn beside_mouse(mouse: (f32, f32), text: (f32, f32), screen: (f32, f3
     (x, y.max(4.0))
 }
 
+/// Where the mouse is for [`beside_mouse`] to put a tooltip that fits at `at`.
+pub(crate) fn mouse_for(at: (f32, f32)) -> (f32, f32) {
+    (at.0 - 12.0, at.1 + 12.0)
+}
+
+/// `BelowOrAboveWidgetTooltipPositioner`, for a widget the keys focused.
+pub(crate) fn at_widget(widget: Rect, text: (f32, f32), screen: (f32, f32)) -> (f32, f32) {
+    let mut at = (widget.x + 3.0, widget.bottom() + 4.0);
+    if at.1 + text.1 + 3.0 > screen.1 {
+        at.1 = widget.y - text.1 - 4.0;
+    }
+    if at.0 + text.0 > screen.0 {
+        at.0 = (widget.right() - text.0 - 3.0).max(4.0);
+    }
+    at
+}
+
 /// `MenuTooltipPositioner`: right of the mouse, below the hovered `widget`
 pub(crate) fn by_widget(
     mouse: (f32, f32),
@@ -178,6 +195,18 @@ fn draw_plain_box(draw_list: &mut DrawList, white: TextureId, text: [f32; 4]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_focus_tooltip_sits_under_its_widget_or_over_it() {
+        let screen = (400.0, 300.0);
+        let text = (100.0, 8.0);
+        let at = at_widget(Rect::new(50.0, 60.0, 88.0, 20.0), text, screen);
+        assert_eq!(at, (53.0, 84.0));
+        assert_eq!(beside_mouse(mouse_for(at), text, screen), at);
+        let at = at_widget(Rect::new(300.0, 275.0, 88.0, 20.0), text, screen);
+        assert_eq!(at, (285.0, 263.0));
+        assert_eq!(beside_mouse(mouse_for(at), text, screen), at);
+    }
 
     #[test]
     fn menu_tooltips_sit_below_the_widget_or_above_it() {

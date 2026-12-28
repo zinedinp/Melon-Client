@@ -122,7 +122,7 @@ pub enum OverlayAction {
     /// The anvil's name field changed.
     RenameItem(String),
     /// The villager's offer to trade, by index.
-    SelectTrade(i32),
+    SelectTrade(usize),
     /// The beacon's chosen effects, by `MobEffect` registry id.
     SetBeacon {
         primary: Option<i32>,
@@ -241,6 +241,8 @@ pub struct OverlayDraw<'a> {
     /// The carried stack's top left while the keys lead (`extractCarriedItem`'s
     /// keyboard branch); `None`: at the mouse.
     pub carried_at: Option<(f32, f32)>,
+    /// The pointer is at the keys' or a controller's focus, not the mouse's.
+    pub keys_lead: bool,
 }
 
 /// A screen over the running world (vanilla's in-game `Screen`s that don't pause it).

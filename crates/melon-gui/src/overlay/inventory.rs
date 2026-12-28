@@ -23,7 +23,7 @@ use melon_base::gfx::TextureId;
 use melon_base::gfx::quad::DrawList;
 use melon_core::math::argb;
 use melon_render::Resources;
-use melon_settings::input::{Action, InputBind};
+use melon_settings::input::InputBind;
 use melon_world::inventory::{self, Inventory};
 use miraculix::cast::Cast;
 
@@ -416,8 +416,8 @@ impl Overlay for InventoryOverlay {
         if self.book.text(text) {
             return Vec::new();
         }
-        let chat = ctx.config.input.binds.get(Action::Chat);
-        if let Some(actions) = self.book.key(ctx.recipes, bind, chat, 0, ctx.shift) {
+        let binds = &ctx.config.input.binds;
+        if let Some(actions) = self.book.key(ctx.recipes, bind, binds, 0, ctx.shift) {
             return actions;
         }
         let Some(bind) = bind else {

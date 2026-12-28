@@ -1,4 +1,4 @@
-//! The scroll bar of the stonecutter, the loom and the villager's trade list.
+//! The scroll bars of the stonecutter and the loom, by rows, and of the trades, by pixels.
 
 use miraculix::cast::Cast;
 
@@ -59,9 +59,164 @@ impl Scroller {
     }
 }
 
+/// `AbstractScrollArea` with a thumb that is always as tall: a list scrolled by pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ScrollArea {
+    /// How tall the area (and its bar) and the thumb are.
+    view: f32,
+    thumb: f32,
+    /// `scrollAmount`.
+    amount: f32,
+    /// Where the mouse was last while it holds the thumb.
+    held: Option<f32>,
+}
+
+impl ScrollArea {
+    pub(crate) fn new(view: f32, thumb: f32) -> Self {
+        Self {
+            view,
+            thumb,
+            amount: 0.0,
+            held: None,
+        }
+    }
+
+    /// `maxScrollAmount` over a list `content` tall.
+    fn max(self, content: f32) -> f32 {
+        (content - self.view).max(0.0)
+    }
+
+    pub(crate) fn scrollable(self, content: f32) -> bool {
+        self.max(content) > 0.0
+    }
+
+    /// How many whole pixels the list is moved up.
+    pub(crate) fn offset(self) -> f32 {
+        self.amount.trunc()
+    }
+
+    /// `setScrollAmount`.
+    fn set(&mut self, amount: f32, content: f32) {
+        self.amount = amount.clamp(0.0, self.max(content));
+    }
+
+    /// `refreshScrollAmount`: the list may have become shorter.
+    pub(crate) fn refresh(&mut self, content: f32) {
+        self.set(self.amount, content);
+    }
+
+    /// `scrollBarY`: the thumb's top, from the bar's.
+    pub(crate) fn thumb_top(self, content: f32) -> f32 {
+        if self.scrollable(content) {
+            (self.offset() * (self.view - self.thumb) / self.max(content)).trunc()
+        } else {
+            0.0
+        }
+    }
+
+    /// The wheel, `pixels` up.
+    pub(crate) fn wheel(&mut self, pixels: f32, content: f32) {
+        self.set(self.amount - pixels, content);
+    }
+
+    /// `updateScrolling`: the mouse takes the thumb at `y`.
+    pub(crate) fn grab(&mut self, y: f32) {
+        self.held = Some(y);
+    }
+
+    pub(crate) fn release(&mut self) {
+        self.held = None;
+    }
+
+    /// `mouseDragged` to `y`, the area's top being at `top`: along with the mouse, to
+    /// the ends past them.
+    pub(crate) fn drag(&mut self, y: f32, top: f32, content: f32) {
+        let Some(last) = self.held.replace(y) else {
+            return;
+        };
+        if y < top {
+            self.set(0.0, content);
+        } else if y > top + self.view {
+            self.set(self.max(content), content);
+        } else {
+            let scale = self.max(content).max(1.0) / (self.view - self.thumb).max(1.0);
+            self.set(self.amount + (y - last) * scale, content);
+        }
+    }
+
+    /// `ScrollableLayout.Container.setFocused`: scrolls what lies from `top` to
+    /// `bottom` of the list into view, and `margin` more.
+    pub(crate) fn reveal(&mut self, (top, bottom): (f32, f32), margin: f32, content: f32) {
+        let above = top - self.offset();
+        let below = bottom - self.offset() - self.view;
+        if above < 0.0 {
+            self.set(self.amount + above - margin, content);
+        } else if below > 0.0 {
+            self.set(self.amount + below + margin, content);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The trades' bar over `rows` of 20 pixels.
+    fn trades(rows: u8) -> (ScrollArea, f32) {
+        (ScrollArea::new(139.0, 27.0), f32::from(rows) * 20.0)
+    }
+
+    #[test]
+    fn the_thumb_goes_from_the_top_to_the_bottom_of_its_bar() {
+        let (mut area, content) = trades(12);
+        assert_eq!(area.thumb_top(content), 0.0);
+        area.wheel(-20.0, content);
+        assert_eq!(area.offset(), 20.0);
+        assert_eq!(area.thumb_top(content), 22.0, "20 * 112 / 101");
+        area.wheel(-500.0, content);
+        assert_eq!((area.offset(), area.thumb_top(content)), (101.0, 112.0));
+        area.refresh(8.0 * 20.0);
+        assert_eq!(area.offset(), 21.0, "a shorter list");
+        area.wheel(500.0, content);
+        assert_eq!(area.offset(), 0.0);
+    }
+
+    #[test]
+    fn a_list_that_fits_does_not_scroll() {
+        let (mut area, content) = trades(6);
+        assert!(!area.scrollable(content));
+        area.wheel(-20.0, content);
+        assert_eq!((area.offset(), area.thumb_top(content)), (0.0, 0.0));
+        assert!(area.scrollable(140.0), "7 trades are a pixel too many");
+    }
+
+    #[test]
+    fn the_thumb_follows_the_mouse_that_holds_it() {
+        let (mut area, content) = trades(12);
+        area.drag(80.0, 18.0, content);
+        assert_eq!(area.offset(), 0.0, "not held");
+        area.grab(30.0);
+        area.drag(86.0, 18.0, content);
+        assert_eq!(area.offset(), 50.0, "half the way");
+        area.drag(158.0, 18.0, content);
+        assert_eq!(area.offset(), 101.0);
+        area.drag(17.0, 18.0, content);
+        assert_eq!(area.offset(), 0.0);
+        area.release();
+        area.drag(100.0, 18.0, content);
+        assert_eq!(area.offset(), 0.0);
+    }
+
+    #[test]
+    fn what_the_keys_reach_scrolls_into_view_with_a_row_to_spare() {
+        let (mut area, content) = trades(12);
+        area.reveal((100.0, 120.0), 20.0, content);
+        assert_eq!(area.offset(), 0.0, "in view");
+        area.reveal((140.0, 160.0), 20.0, content);
+        assert_eq!(area.offset(), 41.0);
+        area.reveal((20.0, 40.0), 20.0, content);
+        assert_eq!(area.offset(), 0.0);
+    }
 
     #[test]
     fn rows_past_the_visible_ones_round_up() {

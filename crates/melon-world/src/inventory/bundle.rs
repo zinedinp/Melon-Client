@@ -85,7 +85,7 @@ fn click_with(
 }
 
 /// `BundleItem`s carry the `minecraft:bundles` tag.
-fn is_bundle(stack: &ItemStack) -> bool {
+pub(super) fn is_bundle(stack: &ItemStack) -> bool {
     !stack.is_empty()
         && pumpkin_data::tag::Item::MINECRAFT_BUNDLES
             .1

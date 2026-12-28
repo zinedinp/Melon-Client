@@ -86,8 +86,20 @@ impl InWorld {
     /// `handleMerchantOffers`.
     pub(super) fn set_merchant_offers(&mut self, container: i32, offers: Offers) {
         if let Some(menu) = menu_with(&mut self.menus.open_container, container) {
-            menu.trades = Some(offers);
+            menu.set_offers(offers);
         }
+    }
+
+    /// `MerchantScreen.selectTrade`: the payment moves here as it will on the server.
+    pub(in crate::game) fn select_trade(&mut self, index: usize) {
+        let Some(menu) = &mut self.menus.open_container else {
+            return;
+        };
+        menu.select_trade(index);
+        menu.copy_player_into(&mut self.inventory);
+        self.joined
+            .session
+            .send_select_trade(index.saturating_as::<i32>());
     }
 
     /// `handleSetCursorItem`: not while the creative inventory, which holds

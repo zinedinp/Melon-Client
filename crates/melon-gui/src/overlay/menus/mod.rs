@@ -22,13 +22,14 @@ use crate::nav::{Direction, GroupHint, Node, Role};
 use crate::screen::TextEvent;
 use crate::sprite::GuiSprite;
 use crate::text::font::Font;
-use crate::widgets::Rect;
+use crate::widgets::{Rect, tooltip};
 use melon_assets::assets::Assets;
 use melon_base::gfx::TextureId;
 use melon_core::math::argb;
 use melon_render::Resources;
 use melon_settings::input::InputBind;
 use melon_world::inventory::{ContainerKind, OpenContainer};
+use melon_world::item_model::StackKey;
 use miraculix::cast::Cast;
 
 /// Where the panel is on screen and where the mouse is, for drawing and clicks.
@@ -177,8 +178,31 @@ impl MenuDraw<'_, '_> {
             .tooltip_lines(self.ui.draw_list, &lines, self.frame.cursor, self.ui.size);
     }
 
+    /// A tooltip of `text` at the widget `rect` of the panel, for the keys' focus.
+    pub(crate) fn focus_tooltip(&mut self, text: &str, rect: Rect) {
+        let Frame { left, top, .. } = self.frame;
+        let rect = Rect::new(left + rect.x, top + rect.y, rect.w, rect.h);
+        let lines = [crate::text::StyledText::plain(text)];
+        let (painter, screen) = (self.ui.painter, self.ui.size);
+        let block = tooltip::size(&painter.paint(crate::text::colors::WHITE), &lines);
+        let mouse = tooltip::mouse_for(tooltip::at_widget(rect, block, screen));
+        painter.tooltip_lines(self.ui.draw_list, &lines, mouse, screen);
+    }
+
+    /// Clips what is drawn until [`Self::unclip`] to `rect` of the panel.
+    pub(crate) fn clip(&mut self, rect: Rect) {
+        let Frame { left, top, .. } = self.frame;
+        self.ui
+            .draw_list
+            .set_scissor(Some([left + rect.x, top + rect.y, rect.w, rect.h]));
+    }
+
+    pub(crate) fn unclip(&mut self) {
+        self.ui.draw_list.set_scissor(None);
+    }
+
     /// `stack`'s icon alone at `(x, y)` of the panel (`fakeItem`).
-    pub(crate) fn icon(&mut self, stack: &ItemStack, x: f32, y: f32) {
+    pub(crate) fn icon(&mut self, stack: &(impl StackKey + ?Sized), x: f32, y: f32) {
         self.ui.painter.stack_with_count(
             self.ui.draw_list,
             stack,
@@ -206,7 +230,7 @@ impl MenuDraw<'_, '_> {
     }
 
     /// `stack` at `(x, y)` of the panel.
-    pub(crate) fn item(&mut self, stack: &ItemStack, x: f32, y: f32) {
+    pub(crate) fn item(&mut self, stack: &(impl StackKey + ?Sized), x: f32, y: f32) {
         self.ui.painter.stack(
             self.ui.draw_list,
             stack,
@@ -298,7 +322,8 @@ pub(crate) trait MenuScreen {
     }
 
     /// An arrow `dir` from node `index` of [`Self::nav_nodes`]: `true` when the
-    /// screen scrolled its list instead, the focus staying where it is.
+    /// screen scrolled its list instead, the focus staying where it is; `false` when
+    /// the arrow moves the focus, over the nodes as they are then.
     fn nav_scroll(&mut self, _index: usize, _dir: Direction, _menu: &OpenContainer) -> bool {
         false
     }

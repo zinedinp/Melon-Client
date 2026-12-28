@@ -396,7 +396,7 @@ impl InWorld {
             OverlayAction::Recipe(action) => self.apply_recipe_action(action),
             OverlayAction::Sound(event) => self.audio.push(SoundInstance::for_ui(event)),
             OverlayAction::RenameItem(name) => self.joined.session.send_rename_item(&name),
-            OverlayAction::SelectTrade(index) => self.joined.session.send_select_trade(index),
+            OverlayAction::SelectTrade(index) => self.select_trade(index),
             OverlayAction::SetBeacon { primary, secondary } => {
                 self.joined.session.send_set_beacon(primary, secondary);
             }

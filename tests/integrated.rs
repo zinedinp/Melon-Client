@@ -13,6 +13,8 @@ use miraculix::cast::Cast;
 mod command_blocks;
 #[path = "integrated/operator_blocks.rs"]
 mod operator_blocks;
+#[path = "integrated/trading.rs"]
+mod trading;
 
 /// A fresh world, its server, and a session joined to it. Dropping it
 struct TestWorld {
@@ -1673,7 +1675,7 @@ impl MenuWorld {
                 }
                 GameEvent::MerchantOffers { container, offers } => {
                     if let Some(menu) = self.menu.as_mut().filter(|m| m.id == container) {
-                        menu.trades = Some(offers);
+                        menu.set_offers(offers);
                     }
                 }
                 _ => {}

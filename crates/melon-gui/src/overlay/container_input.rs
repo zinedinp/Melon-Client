@@ -21,6 +21,15 @@ pub enum MouseButtonKind {
 }
 
 impl MouseButtonKind {
+    /// The button as a key bind names it.
+    pub(crate) fn bind_name(self) -> &'static str {
+        match self {
+            Self::Left => "key.mouse.left",
+            Self::Right => "key.mouse.right",
+            Self::Middle => "key.mouse.middle",
+        }
+    }
+
     /// `AbstractContainerScreen.getContainerClickButton`.
     pub(crate) fn click_button(self) -> i8 {
         match self {

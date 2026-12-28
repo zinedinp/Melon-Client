@@ -111,6 +111,8 @@ pub enum Action {
     Inventory,
     SwapOffhand,
     Drop,
+    /// `keyRepeatRecipeOrTrade`: the last recipe or trade once more.
+    RepeatRecipeOrTrade,
     Hotbar1,
     Hotbar2,
     Hotbar3,
@@ -159,6 +161,7 @@ impl Action {
         Self::Inventory,
         Self::SwapOffhand,
         Self::Drop,
+        Self::RepeatRecipeOrTrade,
         Self::Hotbar1,
         Self::Hotbar2,
         Self::Hotbar3,
@@ -202,6 +205,7 @@ impl Action {
             Self::Inventory => "key.inventory",
             Self::SwapOffhand => "key.swapOffhand",
             Self::Drop => "key.drop",
+            Self::RepeatRecipeOrTrade => "key.repeatRecipeOrTrade",
             Self::Hotbar1 => "key.hotbar.1",
             Self::Hotbar2 => "key.hotbar.2",
             Self::Hotbar3 => "key.hotbar.3",
@@ -254,6 +258,7 @@ impl Action {
             Self::Inventory
             | Self::SwapOffhand
             | Self::Drop
+            | Self::RepeatRecipeOrTrade
             | Self::Hotbar1
             | Self::Hotbar2
             | Self::Hotbar3
@@ -289,6 +294,7 @@ impl Action {
             Self::Inventory => "key.keyboard.e",
             Self::SwapOffhand => "key.keyboard.f",
             Self::Drop => "key.keyboard.q",
+            Self::RepeatRecipeOrTrade => "key.keyboard.r",
             Self::Hotbar1 => "key.keyboard.1",
             Self::Hotbar2 => "key.keyboard.2",
             Self::Hotbar3 => "key.keyboard.3",

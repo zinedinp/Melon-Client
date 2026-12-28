@@ -84,7 +84,11 @@ impl InWorld {
             nav::direction(bind),
         ) && self
             .with_overlay(ui, |overlay, ctx| overlay.nav_scroll(node, dir, ctx))
-            .unwrap_or(false)
+            .is_some_and(|scrolled| {
+                // The list may have moved under the focus for the arrow to go on.
+                self.nav.rebuild(self.nav_nodes());
+                scrolled
+            })
         {
             return Some(ScreenAction::None);
         }

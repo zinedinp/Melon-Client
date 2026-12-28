@@ -201,6 +201,7 @@ impl InWorld {
                 infinite_materials: self.game_mode.current.has_infinite_materials(),
                 entity_preview: self.preview.current,
                 carried_at,
+                keys_lead: self.nav.leads(),
             });
         }
         self.draw_mods(draw_list, assets, painter, lang, size);
@@ -255,14 +256,11 @@ impl InWorld {
             .map(|i| inventory.hotbar(i))
             .chain([&inventory.slots()[melon_world::inventory::OFFHAND_SLOT]])
             .all(&mut go);
-        if fixed && let Some(menu) = &self.menus.open_container {
-            let more = menu
-                .slots
-                .iter()
-                .all(|stack| stack.is_empty() || visit(stack));
-            if !more {
-                return;
-            }
+        if fixed
+            && let Some(menu) = &self.menus.open_container
+            && !menu.shown_stacks().all(|stack| visit(stack))
+        {
+            return;
         }
         if fixed && let Some(overlay) = &self.overlay {
             if !overlay.visit_stacks(inventory, visit) {
